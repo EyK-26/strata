@@ -13,7 +13,7 @@ import { FailedJobService } from '#core/queue/failedJobService';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { assertSafeOutboundUrl, isBlockedHostname } from '#core/security/safeUrl';
-import { parseScimTenantTokens } from '#core/security/scimTenantTokens';
+import { parseScimWorkspaceTokens } from '#core/security/scimWorkspaceTokens';
 import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
 import { rule, validateObject } from '#core/validation/rules';
 
@@ -85,9 +85,9 @@ describe('coverage gap helpers', () => {
 		expect(isBlockedHostname('8.8.8.8')).toBe(false);
 		expect(() => assertSafeOutboundUrl('https://0.0.0.0/hook')).toThrow(/blocked host/);
 
-		expect(() => parseScimTenantTokens('1:token-a,:bad,0:empty')).toThrow('Invalid');
-		expect(parseScimTenantTokens('1:token-a')).toEqual(new Map([[1, 'token-a']]));
-		expect(parseScimTenantTokens('   ')).toEqual(new Map());
+		expect(() => parseScimWorkspaceTokens('1:token-a,:bad,0:empty')).toThrow('Invalid');
+		expect(parseScimWorkspaceTokens('1:token-a')).toEqual(new Map([[1, 'token-a']]));
+		expect(parseScimWorkspaceTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
 		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
 		expect(resolveFieldEncryptionKeyring({})).toBeNull();

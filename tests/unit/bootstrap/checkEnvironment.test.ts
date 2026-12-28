@@ -53,7 +53,7 @@ const PRODUCTION = Object.freeze({
 	AWS_SECRET_ACCESS_KEY: 'secret',
 	AWS_BUCKET: 'bucket',
 	AUTH_DEV_HEADERS: 'false',
-	TENANT_DEV_HEADERS: 'false',
+	WORKSPACE_DEV_HEADERS: 'false',
 	TOKEN_HASH_PEPPER: 'p'.repeat(48),
 	SESSION_SECRET: 's'.repeat(48),
 	SIGNED_URL_SECRET: 'g'.repeat(48),
@@ -114,8 +114,8 @@ test('declared secrets reject placeholders at preflight and boot without disclos
 	expect(() => app.checkEnvironment({ ...unsafe, APP_ENV: 'local' })).not.toThrow();
 });
 
-test('RLS preflight checks the operations database before opening connections', () => {
-	const { checkEnvironment } = compose({ tenancy: 'rls' });
+test('preflight with workspaces checks the operations database before opening connections', () => {
+	const { checkEnvironment } = compose({ workspaces: true });
 
 	expect(() => checkEnvironment(DEPLOYED)).toThrow(
 		'Missing required settings: OPERATIONS_DATABASE_URL',
@@ -132,22 +132,25 @@ test('production and staging preflight and boot reject the same deterministic co
 	const operations = runtimeUrl.replace('runtime:', 'operations:');
 
 	for (const APP_ENV of ['production', 'staging']) {
-		for (const [tenancy, supplied, message] of [
+		for (const [workspaces, supplied, message] of [
 			[
-				'rls',
+				true,
 				{ OPERATIONS_DATABASE_URL: ' ' },
 				'Missing required settings: OPERATIONS_DATABASE_URL',
 			],
-			['rls', { OPERATIONS_DATABASE_URL: `${operations}_other` }, 'same PostgreSQL host'],
-			['rls', { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
-			[undefined, { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
+			[true, { OPERATIONS_DATABASE_URL: `${operations}_other` }, 'same PostgreSQL host'],
+			[true, { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
+			[
+				undefined,
+				{ OPERATIONS_DATABASE_URL: operations },
+				'only supported in an application with workspaces',
+			],
 			[undefined, { DB_POOL_MAX: '0' }, 'DB_POOL_MAX'],
 			[undefined, { QUEUE_DRIVER: 'invalid' }, 'QUEUE_DRIVER'],
-			[undefined, { TENANCY_DRIVER: 'rls' }, 'schema tenancy'],
 		] as const) {
 			const environment = { ...DEPLOYED, APP_ENV, ...supplied };
 
-			const app = compose(tenancy ? { tenancy } : {});
+			const app = compose(workspaces ? { workspaces } : {});
 
 			expect(() => app.checkEnvironment(environment)).toThrow(message);
 			await expect(app.boot({ environment })).rejects.toThrow(message);
@@ -156,7 +159,7 @@ test('production and staging preflight and boot reject the same deterministic co
 });
 
 test('preflight and boot report independent configuration failures together before resolving the database', async () => {
-	const app = compose({ tenancy: 'rls', mail: undefined });
+	const app = compose({ workspaces: true, mail: undefined });
 
 	const environment = {
 		...DEPLOYED,
@@ -213,7 +216,7 @@ test('driver factories share the frozen environment of a boot, and a check calls
 	const stopBeforeAcquisition = new Error('The storage driver is created before any connection.');
 
 	const app = compose({
-		tenancy: 'rls',
+		workspaces: true,
 		mail: (env) => {
 			read.push(env);
 
@@ -237,7 +240,7 @@ test('driver factories share the frozen environment of a boot, and a check calls
 	expect(read).toHaveLength(2);
 	expect(read[0]).toBe(read[1]);
 	expect(Object.isFrozen(read[0])).toBe(true);
-	expect(read[0]).toMatchObject({ CACHE_DRIVER: 'redis', TENANCY_DRIVER: 'rls' });
+	expect(read[0]).toMatchObject({ CACHE_DRIVER: 'redis' });
 	expect(read[0]?.DATABASE_URL).toBeUndefined();
 });
 
@@ -262,13 +265,13 @@ test.each([
 });
 
 test.each([
-	['http://127.0.0.1:3000', 'local', true, 'tenants.subdomains needs a domain name in APP_URL'],
-	['http://[::1]:3000', 'local', true, 'tenants.subdomains needs a domain name in APP_URL'],
-	['https://bad_host.example', 'production', false, 'Invalid tenant hostname'],
+	['http://127.0.0.1:3000', 'local', true, 'workspaces.subdomains needs a domain name in APP_URL'],
+	['http://[::1]:3000', 'local', true, 'workspaces.subdomains needs a domain name in APP_URL'],
+	['https://bad_host.example', 'production', false, 'Invalid workspace hostname'],
 ] as const)(
 	'preflight and boot refuse an APP_URL of %s that names no workspace host',
 	async (APP_URL, APP_ENV, subdomains, message) => {
-		const app = compose({ tenancy: 'rls', tenants: { subdomains }, mail: undefined });
+		const app = compose({ workspaces: { subdomains }, mail: undefined });
 
 		const environment = {
 			...PRODUCTION,
@@ -347,7 +350,7 @@ test('resolved runtime credentials fail before factories, provisioning, migratio
 				const effects: string[] = [];
 
 				const app = compose({
-					tenancy: 'rls',
+					workspaces: true,
 					mail: () => {
 						effects.push('mail');
 
@@ -416,7 +419,7 @@ test('a selected capability with missing settings stops HTTP boots and the check
 		'  - github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET',
 		'  - oidc: set OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET',
 		'  - saml: set SAML_IDP_SSO_URL, SAML_IDP_CERT, SAML_SP_ENTITY_ID, SAML_ACS_URL, SAML_IDP_ISSUER',
-		'  - scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+		'  - scim: set SCIM_WORKSPACE_TOKENS or SCIM_BEARER_TOKEN',
 	].join('\n');
 
 	expect(() => app.checkEnvironment(bare)).toThrow(new Error(expected));
@@ -487,7 +490,7 @@ test('only a boot that serves HTTP needs provider settings in production; what i
 
 	for (const missing of [
 		'set OAUTH_STATE_SECRET',
-		'set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on',
+		'set SCIM_BEARER_TOKEN or SCIM_WORKSPACE_TOKENS while SCIM is on',
 		'set SAML_IDP_CERT, SAML_IDP_SSO_URL',
 	]) {
 		expect(() => app.checkEnvironment(bare)).toThrow(missing);
@@ -547,13 +550,13 @@ test('a model with encrypted columns asks for the keyring without a boot', async
 });
 
 test.each([
-	['a directory token', { SCIM_TENANT_TOKENS: `2:${'t'.repeat(48)}` }, 'workspace 2'],
+	['a directory token', { SCIM_WORKSPACE_TOKENS: `2:${'t'.repeat(48)}` }, 'workspace 2'],
 	[
 		'a single sign-on setting',
 		{
 			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 2: { required: false } }),
 		},
-		'require workspace tenancy',
+		'need an application with workspaces',
 	],
 ])(
 	'without workspaces %s for another workspace fails the check, as a start',

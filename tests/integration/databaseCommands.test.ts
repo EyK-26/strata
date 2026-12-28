@@ -11,7 +11,7 @@ import {
 	withMigrationStatusDatabase,
 } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { quoteSqlIdentifier } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier } from '../../src/core/workspace/postgresAppRole';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
@@ -50,7 +50,11 @@ test('local pre-migration provisioning preserves a restricted login and rejects 
 
 		const role = new URL(database.runtimeUrl).username;
 
-		const options = { runtimeUrl: database.runtimeUrl, migrationUrl: database.url };
+		const options = {
+			runtimeUrl: database.runtimeUrl,
+			migrationUrl: database.url,
+			workspaces: false,
+		};
 
 		try {
 			await admin.unsafe('CREATE TABLE provisional_records (id int)');
@@ -106,6 +110,7 @@ test('provisioning refuses a database URL without a runtime login before connect
 		ensureDatabase({
 			runtimeUrl: 'postgresql://:secret@localhost/app',
 			migrationUrl: 'postgresql://admin@localhost/app',
+			workspaces: false,
 		}),
 	).rejects.toThrow('requires an explicit runtime login');
 });
@@ -116,6 +121,7 @@ test('PostgreSQL migration execution closes its own connection on success and fa
 
 		const controls = {
 			environment: { MIGRATION_DATABASE_URL: database.url },
+			workspaces: false,
 		};
 
 		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
@@ -173,13 +179,14 @@ test('provisioning rejects malformed and missing database names before native co
 		'postgresql://root@localhost/',
 		`postgresql://root@localhost/${'n'.repeat(64)}`,
 	]) {
-		await expect(ensureDatabase({ runtimeUrl })).rejects.toThrow();
+		await expect(ensureDatabase({ runtimeUrl, workspaces: false })).rejects.toThrow();
 	}
 
 	await expect(
 		ensureDatabase({
 			runtimeUrl: `postgresql://app:secret@localhost/${'n'.repeat(64)}`,
 			migrationUrl: 'postgresql://admin@localhost/unused',
+			workspaces: false,
 		}),
 	).rejects.toThrow('PostgreSQL limits identifiers to 63 bytes');
 });
@@ -205,7 +212,11 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
 
 		try {
-			await ensureDatabase({ runtimeUrl: runtime.href, migrationUrl: migration.href });
+			await ensureDatabase({
+				runtimeUrl: runtime.href,
+				migrationUrl: migration.href,
+				workspaces: false,
+			});
 			expect(
 				await withMigrationDatabase(
 					{ url: runtime.href },
@@ -216,7 +227,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 
 						return 7;
 					},
-					{ environment: { MIGRATION_DATABASE_URL: migration.href } },
+					{ environment: { MIGRATION_DATABASE_URL: migration.href }, workspaces: false },
 				),
 			).toBe(7);
 
@@ -243,6 +254,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 					},
 					{
 						environment: { MIGRATION_DATABASE_URL: migration.href },
+						workspaces: false,
 					},
 				),
 			).rejects.toBe(failure);

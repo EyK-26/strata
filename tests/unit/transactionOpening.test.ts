@@ -6,7 +6,7 @@ import { nativeTransaction } from '../../src/core/database/nativeTransactions';
 import { sendBehindBegin } from '../../src/core/database/postgresNative';
 import { transactionOpenedWith } from '../../src/core/database/transactionOpening';
 
-const statement = { text: 'SELECT set_config($1, $2, true)', params: ['app.tenant_id', '7'] };
+const statement = { text: 'SELECT set_config($1, $2, true)', params: ['app.workspace_id', '7'] };
 
 function protocol(begun: Promise<{ command: string }>, opened: Promise<readonly unknown[]>) {
 	const sent: string[] = [];

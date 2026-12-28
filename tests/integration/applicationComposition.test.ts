@@ -44,16 +44,18 @@ async function compose(
 	env: Record<string, string | undefined>,
 	{
 		invoke,
+		workspaces = false,
 		operations,
 	}: {
 		readonly invoke: PersistenceInvocation;
+		readonly workspaces?: boolean;
 		readonly operations?: PersistenceInvocation;
 	},
 ): Promise<Composed> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-composition-'));
 
 	cleanups.push(() => rm(root, { recursive: true, force: true }));
-	const services = applicationServices(env, invoke, root, { operations });
+	const services = applicationServices(env, invoke, root, { workspaces, operations });
 
 	let composed: Composed | undefined;
 
@@ -181,23 +183,20 @@ describe(name, () => {
 
 		const other = recordingInvoke().invoke;
 
-		const rls = 'RLS application services require an isolated operations invocation.';
+		const rls = 'An application with workspaces requires an isolated operations invocation.';
 
-		const plain = 'Operations database authority is only supported by RLS applications.';
+		const plain =
+			'Operations database authority is only supported in an application with workspaces.';
 
-		for (const [env, operations, message] of [
-			[{ TENANCY_DRIVER: 'rls' }, undefined, rls],
-			[{ TENANCY_DRIVER: 'rls' }, main, rls],
-			[{ TENANCY_DRIVER: 'none' }, other, plain],
-			[
-				{ TENANCY_DRIVER: 'none', OPERATIONS_DATABASE_URL: 'postgres://ops@db/app' },
-				undefined,
-				plain,
-			],
+		for (const [workspaces, env, operations, message] of [
+			[true, {}, undefined, rls],
+			[true, {}, main, rls],
+			[false, {}, other, plain],
+			[false, { OPERATIONS_DATABASE_URL: 'postgres://ops@db/app' }, undefined, plain],
 		] as const) {
-			await expect(compose({ ...base, ...env }, { invoke: main, operations })).rejects.toThrow(
-				new TypeError(message),
-			);
+			await expect(
+				compose({ ...base, ...env }, { invoke: main, workspaces, operations }),
+			).rejects.toThrow(new TypeError(message));
 		}
 	});
 
@@ -205,7 +204,7 @@ describe(name, () => {
 		const { calls, invoke } = recordingInvoke();
 
 		const { auditExport } = await compose(
-			{ ...base, TENANCY_DRIVER: 'none', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
+			{ ...base, SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
 			{ invoke },
 		);
 
@@ -218,14 +217,14 @@ describe(name, () => {
 		expect(exported[0]?.sql.join('\n')).toContain('FROM audit_log WHERE exported_at IS NULL');
 	});
 
-	test('RLS audit export uses the explicit operations transaction', async () => {
+	test('audit export with workspaces uses the explicit operations transaction', async () => {
 		const main = recordingInvoke();
 
 		const operations = recordingInvoke();
 
 		const { auditExport } = await compose(
-			{ ...base, TENANCY_DRIVER: 'rls', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
-			{ invoke: main.invoke, operations: operations.invoke },
+			{ ...base, SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
+			{ invoke: main.invoke, workspaces: true, operations: operations.invoke },
 		);
 
 		await runAuditExportTask(auditExport, main.invoke, operations.invoke);
@@ -236,12 +235,12 @@ describe(name, () => {
 		expect(exported[0]?.sql.join('\n')).toContain('FROM audit_log WHERE exported_at IS NULL');
 	});
 
-	test('under RLS only the framework jobs are admitted unsigned', async () => {
+	test('with workspaces only the framework jobs are admitted unsigned', async () => {
 		const { invoke } = recordingInvoke();
 
 		const { queueServices } = await compose(
-			{ ...base, TENANCY_DRIVER: 'rls' },
-			{ invoke, operations: recordingInvoke().invoke },
+			{ ...base },
+			{ invoke, workspaces: true, operations: recordingInvoke().invoke },
 		);
 
 		const admit = (job: string) =>

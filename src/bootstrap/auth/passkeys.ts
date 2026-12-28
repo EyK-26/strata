@@ -56,16 +56,16 @@ async function storeChallenge(
 	challenge: string,
 	owner: { id: number; auth_version: number } | null,
 	purpose: Purpose,
-	workspace: string,
+	workspaceId: number,
 ) {
 	await database.execute({
-		text: `INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace,auth_version,expires_at)
+		text: `INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace_id,auth_version,expires_at)
 			VALUES ($1,$2,$3,$4,$5,clock_timestamp() + interval '5 minutes')`,
 		params: [
 			challengeId(challenge),
 			owner?.id ?? null,
 			purpose,
-			workspace,
+			workspaceId,
 			owner?.auth_version ?? 0,
 		],
 	});
@@ -81,14 +81,14 @@ export async function passkeySignInOptions(
 	database: Database,
 	owner: { id: number; auth_version: number } | null,
 	purpose: 'session' | 'token',
-	workspace: string,
+	workspaceId: number,
 ) {
 	const options = await protocol.generateAuthenticationOptions({
 		rpID: new URL(config.appUrl).hostname,
 		userVerification: 'required',
 	});
 
-	await storeChallenge(database, options.challenge, owner, purpose, workspace);
+	await storeChallenge(database, options.challenge, owner, purpose, workspaceId);
 
 	return options;
 }
@@ -99,7 +99,7 @@ export function passkeyAccount(
 	config: Config,
 	database: Database,
 	account: { id: number; email: string; name?: string | null; auth_version: number },
-	workspace: string,
+	workspaceId: number,
 	/** The origin of the request's host, from `passkeyOrigin`. */
 	expectedOrigin: string,
 ) {
@@ -142,7 +142,7 @@ export function passkeyAccount(
 
 	async function begin(purpose: Purpose) {
 		if (purpose !== 'register') {
-			return passkeySignInOptions(protocol, config, database, account, purpose, workspace);
+			return passkeySignInOptions(protocol, config, database, account, purpose, workspaceId);
 		}
 
 		const options = await protocol.generateRegistrationOptions({
@@ -155,7 +155,7 @@ export function passkeyAccount(
 			excludeCredentials: (await devices()).map(({ id }) => ({ id })),
 		});
 
-		await storeChallenge(database, options.challenge, account, purpose, workspace);
+		await storeChallenge(database, options.challenge, account, purpose, workspaceId);
 
 		return options;
 	}
@@ -170,8 +170,8 @@ export function passkeyAccount(
 
 		const rows = await database.execute({
 			text: `DELETE FROM auth_passkey_challenges WHERE id = $1 AND user_id = $2 AND purpose = $3
-				AND workspace = $4 AND auth_version = $5 AND expires_at > clock_timestamp() RETURNING id`,
-			params: [challengeId(answered.challenge), user, purpose, workspace, account.auth_version],
+				AND workspace_id = $4 AND auth_version = $5 AND expires_at > clock_timestamp() RETURNING id`,
+			params: [challengeId(answered.challenge), user, purpose, workspaceId, account.auth_version],
 		});
 
 		return rows.length === 1 && answered.sameOrigin ? answered.challenge : undefined;

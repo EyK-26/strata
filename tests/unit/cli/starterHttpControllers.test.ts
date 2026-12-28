@@ -7,7 +7,7 @@ import { renderWorkTrackerHttp } from '../../helpers/workTracker/renderWorkTrack
 
 test('rendered routes and controllers parse and keep service resolution in constructors', () => {
 	for (const frontend of ['api', 'react'] as const) {
-		const plan = decide(parseFlags([`--frontend=${frontend}`, '--tenancy=rls']));
+		const plan = decide(parseFlags([`--frontend=${frontend}`, '--workspaces']));
 
 		const files = { ...renderHttpFiles(plan), ...renderWorkTrackerHttp().files };
 

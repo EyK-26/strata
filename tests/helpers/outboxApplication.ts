@@ -35,7 +35,7 @@ import { sessionSql } from './nativePersistenceApplication';
 
 type OutboxOptions = Omit<
 	Parameters<typeof createSqlOutboxBindings>[0],
-	'invoke' | 'connection' | 'tenancy'
+	'invoke' | 'connection' | 'workspaces'
 >;
 
 interface OutboxFaults {
@@ -62,13 +62,13 @@ interface OutboxFixture {
 	readonly invoke: PersistenceInvocation;
 	run<T>(
 		work: (database: DatabaseSession, policy: ScopedPolicy) => T | Promise<T>,
-		tenantId?: number,
+		workspaceId?: number,
 	): Promise<T>;
 	transaction<T>(
 		work: (selected: TransactionSession) => T | Promise<T>,
-		tenantId?: number,
+		workspaceId?: number,
 	): Promise<T>;
-	publish(outbox: SqlOutbox, id?: string, payload?: unknown, tenantId?: number): Promise<string>;
+	publish(outbox: SqlOutbox, id?: string, payload?: unknown, workspaceId?: number): Promise<string>;
 	inspect(outbox: SqlOutbox, id: string, listener: string): ReturnType<SqlOutbox['getDelivery']>;
 	delivery(): Promise<Array<{ status: string; attempts: number; error_code: string | null }>>;
 	migration(operation: 'up' | 'down'): Promise<void>;
@@ -85,7 +85,7 @@ async function withOutboxes<T>(
 	configuration: {
 		connection?: DatabaseConnectionOptions;
 		operations?: DatabaseConnectionOptions;
-		tenancy?: 'none' | 'rls';
+		workspaces?: boolean;
 		migrate?: boolean;
 		models?: DatabaseDefinition['models'];
 		services?: readonly ServiceDeclaration[];
@@ -110,12 +110,12 @@ async function withOutboxes<T>(
 	let primary: { error: unknown } | undefined;
 
 	try {
-		const tenancy =
-			configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'rls' : 'none');
+		const workspaces =
+			configuration.workspaces ?? options.some((option) => option.resolveWorkspace);
 
 		// Isolated protocol fixtures own two pools; external RLS fixtures supply their operator login.
 		const operations =
-			configuration.operations ?? (isolated && tenancy === 'rls' ? { ...connection } : undefined);
+			configuration.operations ?? (isolated && workspaces ? { ...connection } : undefined);
 
 		const operationsSession = createServiceToken<DatabaseSession>('fixture.outbox.operations');
 
@@ -144,7 +144,7 @@ async function withOutboxes<T>(
 				...option,
 				invoke,
 				connection: 'main',
-				tenancy,
+				workspaces,
 				...(operations
 					? { operations: { connection: 'operations', invoke: invokeOperations } }
 					: {}),
@@ -298,23 +298,23 @@ async function withOutboxes<T>(
 			bindings.map((binding) => scope.resolve(binding.token)),
 		);
 
-		const run: OutboxFixture['run'] = (callback, tenantId) =>
+		const run: OutboxFixture['run'] = (callback, workspaceId) =>
 			invoke(
 				{
 					kind: 'command',
 					actor: { kind: 'system', policy: 'outbox.fixture' },
-					...(tenantId ? { tenant: { id: tenantId } } : {}),
+					...(workspaceId ? { workspace: { id: workspaceId } } : {}),
 				},
 				(ports) => callback(ports.database, ports.policy),
 			);
 
-		const transaction: OutboxFixture['transaction'] = (callback, tenantId) =>
+		const transaction: OutboxFixture['transaction'] = (callback, workspaceId) =>
 			run(
 				(selected, scoped) =>
-					tenancy === 'rls' && tenantId !== undefined
-						? scoped.run(selected, { kind: 'tenant', tenantId }, callback)
+					workspaces && workspaceId !== undefined
+						? scoped.run(selected, { kind: 'workspace', workspaceId }, callback)
 						: selected.transaction(callback),
-				tenantId,
+				workspaceId,
 			);
 
 		const operate: OutboxFixture['run'] = (callback) =>
@@ -344,11 +344,14 @@ async function withOutboxes<T>(
 			invoke,
 			run,
 			transaction,
-			publish: (outbox, id = 'order:1', payload: unknown = { amount: 100 }, tenantId) =>
+			publish: (outbox, id = 'order:1', payload: unknown = { amount: 100 }, workspaceId) =>
 				transaction(
 					(selected) =>
-						outbox.publish(selected, 'orders.created', payload, { id, tenantId: tenantId ?? null }),
-					tenantId,
+						outbox.publish(selected, 'orders.created', payload, {
+							id,
+							workspaceId: workspaceId ?? null,
+						}),
+					workspaceId,
 				),
 			inspect: (outbox, id, listener) =>
 				inspect((selected) => outbox.getDelivery(selected, id, listener)),

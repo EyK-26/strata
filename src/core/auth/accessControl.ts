@@ -1,8 +1,8 @@
-import type { OrganizationMemberRole } from '../contracts/membership';
+import type { WorkspaceRole } from '../contracts/membership';
 
 import type { AuthUser } from './authContext';
 
-const ROLE_RANK: Readonly<Record<OrganizationMemberRole, number>> = Object.freeze({
+const ROLE_RANK: Readonly<Record<WorkspaceRole, number>> = Object.freeze({
 	member: 1,
 	admin: 2,
 	owner: 3,
@@ -12,10 +12,7 @@ function isGlobalAdmin(user: AuthUser | null): boolean {
 	return user?.role === 'admin';
 }
 
-function roleAllows(
-	role: OrganizationMemberRole | null | undefined,
-	minimum: OrganizationMemberRole,
-): boolean {
+function roleAllows(role: WorkspaceRole | null | undefined, minimum: WorkspaceRole): boolean {
 	if (!role) {
 		return false;
 	}

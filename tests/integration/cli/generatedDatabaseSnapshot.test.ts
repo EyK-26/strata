@@ -57,7 +57,7 @@ async function verifySnapshot(
 	generateProject({
 		projectName: 'snapshot',
 		targetDir: directory,
-		flags: parseFlags(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
+		flags: parseFlags(['snapshot', `--frontend=${frontend}`, '--yes']),
 		templateRoot: resolveTemplateRoot(),
 	});
 	await installApplicationPackages(directory);

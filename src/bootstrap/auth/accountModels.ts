@@ -25,7 +25,7 @@ export class ApiToken extends defineModel({
 		id: field.number(),
 		user_id: field.number(),
 		// The workspace a token acts in; null for a token of the account itself.
-		tenant_id: field.nullable(field.number()),
+		workspace_id: field.nullable(field.number()),
 		name: field.string(),
 		token_hash: field.string(),
 		abilities: field.string(),
@@ -37,7 +37,7 @@ export class ApiToken extends defineModel({
 }) {
 	static $fillable = [
 		'user_id',
-		'tenant_id',
+		'workspace_id',
 		'name',
 		'token_hash',
 		'abilities',

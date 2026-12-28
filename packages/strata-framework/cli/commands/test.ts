@@ -81,8 +81,10 @@ async function assertTestDatabases(root: string, environment: CommandInput['envi
 
 	const choices = await scaffoldChoices(root);
 
-	if (!testEnvironment(environment, { tenancy: choices?.tenancy === 'rls' ? 'rls' : undefined })) {
-		throw new Error('Configure TEST_DATABASE_URL and, for RLS, TEST_OPERATIONS_DATABASE_URL.');
+	if (!testEnvironment(environment, { workspaces: choices?.workspaces })) {
+		throw new Error(
+			'Configure TEST_DATABASE_URL and, with workspaces, TEST_OPERATIONS_DATABASE_URL.',
+		);
 	}
 }
 

@@ -32,7 +32,7 @@ type Measure = (
 interface Context {
 	measure: Measure;
 	request: (path: string, status: number, init?: RequestInit) => Promise<Response>;
-	headers: (tenant: number) => HeadersInit;
+	headers: (workspace: number) => HeadersInit;
 	origin: string;
 	environment: NodeJS.ProcessEnv;
 	app: BootstrappedApp;
@@ -198,12 +198,12 @@ export async function measureOrm(ctx: Context) {
 			{
 				kind: 'command',
 				actor: { kind: 'system', policy: 'shop.bench-orm' },
-				tenant: { id: 1 },
+				workspace: { id: 1 },
 			},
 			({ database, policy }) =>
-				policy.run(database, { kind: 'tenant', tenantId: 1 }, (tx) =>
+				policy.run(database, { kind: 'workspace', workspaceId: 1 }, (tx) =>
 					native.begin(async (sql) => {
-						await sql`SELECT set_config('app.tenant_id', '1', true), set_config('app.bypass_identifier', '', true)`;
+						await sql`SELECT set_config('app.workspace_id', '1', true), set_config('app.account_identifier', '', true)`;
 						const model = tx.model(Product);
 						const query = () => Product.query();
 						const casts = {
@@ -227,7 +227,7 @@ export async function measureOrm(ctx: Context) {
 								sql.unsafe<Values[]>(statement.text, statement.params).values();
 							const plain = () => query().orderBy(orderBy).limit(size);
 							const projected = () =>
-								plain().select('id', 'tenant_id', 'category_id', 'stock', 'thumbnail');
+								plain().select('id', 'workspace_id', 'category_id', 'stock', 'thumbnail');
 							const related = () => plain().with('category');
 							const raw = Array.from(await nativeRows());
 							const tuples = await nativeValues();
@@ -235,9 +235,9 @@ export async function measureOrm(ctx: Context) {
 							const withRelations = await related().get();
 							const resource = withRelations.map(toCatalogProduct);
 							const projectValues = () =>
-								tuples.map(([id, tenant_id, category_id, stock, thumbnail]) => ({
+								tuples.map(([id, workspace_id, category_id, stock, thumbnail]) => ({
 									id,
-									tenant_id,
+									workspace_id,
 									category_id,
 									stock,
 									thumbnail,
@@ -246,9 +246,9 @@ export async function measureOrm(ctx: Context) {
 								const rows = await nativeRows();
 								const keys = [...new Set(rows.map(({ category_id }) => category_id))];
 								const categories = await sql.unsafe<
-									Array<{ id: number; tenant_id: number; name: string }>
+									Array<{ id: number; workspace_id: number; name: string }>
 								>(
-									`SELECT id, tenant_id, name FROM categories WHERE id IN (${keys.map((_, i) => '$' + (i + 1)).join(',')})`,
+									`SELECT id, workspace_id, name FROM categories WHERE id IN (${keys.map((_, i) => '$' + (i + 1)).join(',')})`,
 									keys,
 								);
 								const byId = new Map(categories.map(({ id, name }) => [id, name]));
@@ -273,7 +273,7 @@ export async function measureOrm(ctx: Context) {
 								};
 							};
 							verifySlice(raw, size);
-							assert(raw.every((row) => row.tenant_id === 1));
+							assert(raw.every((row) => row.workspace_id === 1));
 							assert.deepEqual(projectValues(), raw);
 							assert.deepEqual(Array.from(await tx.execute<Row>(statement)), raw);
 							assert.deepEqual(await projected().get(), raw);

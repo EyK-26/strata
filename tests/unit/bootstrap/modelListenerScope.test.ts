@@ -6,7 +6,7 @@ import type {
 	AfterCommitModelRegistration,
 } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { defineModelListener, defineObserver } from '../../../src/bootstrap/listeners';
 
@@ -16,7 +16,7 @@ test.each([undefined, 7])('a change made in workspace %p is heard there', async 
 	const heard: (number | undefined)[] = [];
 
 	const [declaration] = defineModelListener(Note, 'created', () => {
-		heard.push(currentTenant()?.id);
+		heard.push(currentWorkspace()?.id);
 	}).services;
 
 	if (declaration?.kind !== 'factory') {
@@ -36,8 +36,8 @@ test.each([undefined, 7])('a change made in workspace %p is heard there', async 
 			() => ({ execution: { signal: new AbortController().signal } }) as AfterCommitModelContext,
 		);
 
-	await (changedIn ? runWithTenant({ id: changedIn, slug: 'here' }, register) : register());
-	await runWithTenant({ id: 99, slug: 'other' }, async () => commit?.());
+	await (changedIn ? runWithWorkspace({ id: changedIn, slug: 'here' }, register) : register());
+	await runWithWorkspace({ id: 99, slug: 'other' }, async () => commit?.());
 
 	expect(heard).toEqual([changedIn]);
 });

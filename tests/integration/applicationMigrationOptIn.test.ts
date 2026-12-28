@@ -49,7 +49,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			MAIL_FROM: 'noreply@example.test',
 			OTEL_SDK_DISABLED: 'true',
 			AUTH_DEV_HEADERS: 'false',
-			TENANT_DEV_HEADERS: 'false',
+			WORKSPACE_DEV_HEADERS: 'false',
 			TOKEN_HASH_PEPPER: 'p'.repeat(32),
 			SESSION_SECRET: 'migration-opt-in-session-secret-of-sufficient-length',
 			SIGNED_URL_SECRET: 'migration-opt-in-signing-secret-of-sufficient-length',

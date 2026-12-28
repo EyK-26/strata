@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { scimOverRedis } from '../helpers/scimThrottle';
@@ -18,7 +18,7 @@ describe('createScimThrottleMiddleware', () => {
 			store,
 			maxAttempts: 1,
 			decaySeconds: 60,
-			resolveTenant: () => 1,
+			resolveWorkspace: () => 1,
 			closed: () => closed,
 		});
 
@@ -73,7 +73,7 @@ describe('createScimThrottleMiddleware', () => {
 			store: createMemoryThrottleStore(),
 			maxAttempts: 1,
 			decaySeconds: 60,
-			resolveTenant: (token) => (token.startsWith('scim-bucket-') ? 1 : null),
+			resolveWorkspace: (token) => (token.startsWith('scim-bucket-') ? 1 : null),
 		});
 
 		const next = async () => Response.json({ ok: true });
@@ -98,7 +98,7 @@ describe('createScimThrottleMiddleware', () => {
 			store,
 			maxAttempts: 3,
 			decaySeconds: 60,
-			resolveTenant: (token) => (token === 'issued-scim-token' ? 7 : null),
+			resolveWorkspace: (token) => (token === 'issued-scim-token' ? 7 : null),
 		});
 
 		const next = async () => new Response('ok');
@@ -136,17 +136,17 @@ describe('createScimThrottleMiddleware', () => {
 });
 
 describe('SCIM distributed failure contracts', () => {
-	test('pre-auth buckets use the trusted SCIM token tenant rather than surrounding scope', async () => {
-		const previous = process.env.SCIM_TENANT_TOKENS;
+	test('pre-auth buckets use the trusted SCIM token workspace rather than surrounding scope', async () => {
+		const previous = process.env.SCIM_WORKSPACE_TOKENS;
 
-		process.env.SCIM_TENANT_TOKENS = '2:trusted-token';
+		process.env.SCIM_WORKSPACE_TOKENS = '2:trusted-token';
 		const counts = new Map<string, number>();
 
 		const keys: string[] = [];
 
 		const throttle = scimOverRedis({
 			redisUrl: 'unused',
-			resolveTenant: (token) => (token === 'trusted-token' ? 2 : null),
+			resolveWorkspace: (token) => (token === 'trusted-token' ? 2 : null),
 			maxAttempts: 1,
 			decaySeconds: 60,
 			redisClient: {
@@ -169,7 +169,7 @@ describe('SCIM distributed failure contracts', () => {
 
 		try {
 			for (const id of [1, 3]) {
-				const response = await runWithTenant({ id, slug: 'surrounding' }, () =>
+				const response = await runWithWorkspace({ id, slug: 'surrounding' }, () =>
 					throttle(request, async () => new Response('ok')),
 				);
 
@@ -179,7 +179,7 @@ describe('SCIM distributed failure contracts', () => {
 			expect(keys[0]).toBe(keys[1]);
 		} finally {
 			throttle.dispose();
-			restoreEnvVar('SCIM_TENANT_TOKENS', previous);
+			restoreEnvVar('SCIM_WORKSPACE_TOKENS', previous);
 		}
 	});
 

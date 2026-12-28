@@ -19,7 +19,7 @@ function writtenRls(migration: Migration): boolean | undefined {
  */
 export function assertAccountSchemaMatches(
 	migrations: readonly Migration[],
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 ): void {
 	const base = migrations.find((migration) => writtenRls(migration) !== undefined);
 
@@ -27,11 +27,11 @@ export function assertAccountSchemaMatches(
 		return;
 	}
 
-	const schemaTenancy = writtenRls(base) ? 'rls' : 'none';
-
-	if (schemaTenancy !== tenancy) {
+	if (writtenRls(base) !== workspaces) {
 		throw bootRefusal(
-			`The application's tenancy is "${tenancy}", but migration ${base.name} writes the account schema for tenancy "${schemaTenancy}": set the tenancy to match, or recreate the database from a schema written for "${tenancy}".`,
+			workspaces
+				? `The application has workspaces, but migration ${base.name} writes the account schema without them: remove \`workspaces\` from the definition, or recreate the database from a schema written with \`rls: true\`.`
+				: `The application has no workspaces, but migration ${base.name} writes the account schema with them: set \`workspaces\` in the definition, or recreate the database from a schema written with \`rls: false\`.`,
 		);
 	}
 }

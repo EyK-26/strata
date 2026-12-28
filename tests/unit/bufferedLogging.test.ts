@@ -14,8 +14,8 @@ import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMidd
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 import { createApplication } from '#core/runtime/application';
-import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
@@ -62,20 +62,22 @@ test('logger filters before serialization and writes authoritative context last'
 		},
 		() =>
 			runWithTraceContext({ traceId: 'owned-trace', spanId: 'owned-span' }, () =>
-				runWithTenant({ id: 7, slug: 'private-name', metadata: { secret: 'private-value' } }, () =>
-					logger.warn('constant message', {
-						level: 'debug',
-						channel: 'forged',
-						message: 'forged',
-						timestamp: 'forged',
-						requestId: 'forged',
-						traceId: 'forged',
-						spanId: 'forged',
-						tenantId: 99,
-						route: '/private/123',
-						count: 4,
-						nested: hostile,
-					}),
+				runWithWorkspace(
+					{ id: 7, slug: 'private-name', metadata: { secret: 'private-value' } },
+					() =>
+						logger.warn('constant message', {
+							level: 'debug',
+							channel: 'forged',
+							message: 'forged',
+							timestamp: 'forged',
+							requestId: 'forged',
+							traceId: 'forged',
+							spanId: 'forged',
+							workspaceId: 99,
+							route: '/private/123',
+							count: 4,
+							nested: hostile,
+						}),
 				),
 			),
 	);
@@ -89,7 +91,7 @@ test('logger filters before serialization and writes authoritative context last'
 			requestId: 'owned-request',
 			traceId: 'owned-trace',
 			spanId: 'owned-span',
-			tenantId: 7,
+			workspaceId: 7,
 			route: '/accounts/:id',
 			count: 4,
 			nested: {},

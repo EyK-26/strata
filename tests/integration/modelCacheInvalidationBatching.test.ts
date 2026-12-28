@@ -15,7 +15,7 @@ import {
 } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '#core/queue/index';
 import { createApplication } from '#core/runtime/application';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import {
 	createIsolatedPostgres,
@@ -199,21 +199,21 @@ test('rolled-back transactions and savepoints discard their pending invalidation
 	});
 });
 
-test('a shared transaction keeps tenant partitions separate', async () => {
+test('a shared transaction keeps workspace partitions separate', async () => {
 	await withInvalidation(async (database, _cache, invalidated) => {
 		await database.transaction(async (tx) => {
-			await runWithTenant({ id: 5, slug: 'five' }, async () => {
+			await runWithWorkspace({ id: 5, slug: 'five' }, async () => {
 				await tx.model(Organization).create({ id: 1 });
 				await tx.model(Report).create({ id: 1 });
 			});
-			await runWithTenant({ id: 6, slug: 'six' }, async () => {
+			await runWithWorkspace({ id: 6, slug: 'six' }, async () => {
 				await tx.model(Organization).create({ id: 2 });
 			});
 			expect(invalidated).toEqual([]);
 		});
 		expect(invalidated).toEqual([
-			{ tags: ['organizations', 'reports'], scope: 'tenant:5' },
-			{ tags: ['organizations'], scope: 'tenant:6' },
+			{ tags: ['organizations', 'reports'], scope: 'workspace:5' },
+			{ tags: ['organizations'], scope: 'workspace:6' },
 		]);
 	});
 });
@@ -284,10 +284,10 @@ test('a failed partition recovery does not abandon other committed invalidations
 	await withInvalidation(async (database, _cache, invalidated) => {
 		await expect(
 			database.transaction(async (tx) => {
-				await runWithTenant({ id: 5, slug: 'five' }, () =>
+				await runWithWorkspace({ id: 5, slug: 'five' }, () =>
 					tx.model(Organization).create({ id: 1 }),
 				);
-				await runWithTenant({ id: 6, slug: 'six' }, () => tx.model(Report).create({ id: 1 }));
+				await runWithWorkspace({ id: 6, slug: 'six' }, () => tx.model(Report).create({ id: 1 }));
 			}),
 		).rejects.toMatchObject({
 			code: 'DATABASE_POST_COMMIT_FAILED',
@@ -299,8 +299,8 @@ test('a failed partition recovery does not abandon other committed invalidations
 			},
 		});
 		expect(invalidated).toEqual([
-			{ tags: ['organizations'], scope: 'tenant:5' },
-			{ tags: ['reports'], scope: 'tenant:6' },
+			{ tags: ['organizations'], scope: 'workspace:5' },
+			{ tags: ['reports'], scope: 'workspace:6' },
 		]);
 	}, failure);
 });
@@ -488,7 +488,7 @@ test('inline invalidation recovers once through the queue and later commits do n
 	);
 });
 
-test('bulk cache effects follow changed rows, commit, savepoints and the actual tenant partition', async () => {
+test('bulk cache effects follow changed rows, commit, savepoints and the actual workspace partition', async () => {
 	await withInvalidation(async (database, cache, invalidated) => {
 		const organizations = database.model(Organization);
 
@@ -527,12 +527,12 @@ test('bulk cache effects follow changed rows, commit, savepoints and the actual 
 		expect(await cache.get('list')).toBeUndefined();
 		expect((await organizations.findOrFail(1)).get('name')).toBe('changed');
 		expect(await organizations.count()).toBe(1);
-		await runWithTenant({ id: 5, slug: 'five' }, async () => {
+		await runWithWorkspace({ id: 5, slug: 'five' }, async () => {
 			await database.transaction(async (tx) => {
 				expect(await tx.model(Organization).where({ id: 1 }).delete()).toBe(1);
 			});
 		});
 		expect(invalidated).toHaveLength(2);
-		expect(invalidated[1]).toEqual({ tags: ['organizations'], scope: 'tenant:5' });
+		expect(invalidated[1]).toEqual({ tags: ['organizations'], scope: 'workspace:5' });
 	});
 });

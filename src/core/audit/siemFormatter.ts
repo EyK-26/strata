@@ -6,7 +6,7 @@ interface SiemAuditEvent {
 	event_type: string;
 	/** Exact decimal text when the stored identifier exceeds Number.MAX_SAFE_INTEGER. */
 	actor_user_id: number | string | null;
-	tenant_id: number | null;
+	workspace_id: number | null;
 	trace_id: string | null;
 	action: string;
 	subject_type: string;
@@ -24,7 +24,7 @@ function formatSiemAuditEvent(
 		subject_type: string;
 		subject_id: number | string | null;
 		user_id: number | string | null;
-		tenant_id?: number | null;
+		workspace_id?: number | null;
 		trace_id?: string | null;
 		ip_address?: string | null;
 		user_agent?: string | null;
@@ -39,7 +39,7 @@ function formatSiemAuditEvent(
 		timestamp: input.created_at.toISOString(),
 		event_type: eventType,
 		actor_user_id: input.user_id,
-		tenant_id: input.tenant_id ?? null,
+		workspace_id: input.workspace_id ?? null,
 		trace_id: input.trace_id ?? null,
 		action: input.action,
 		subject_type: input.subject_type,

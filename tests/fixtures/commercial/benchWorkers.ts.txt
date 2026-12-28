@@ -8,7 +8,7 @@ import { Job, type JobContext } from '#core/queue/index';
 import { defineJob } from '#bootstrap/jobs';
 import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { streamRetryKey } from '#core/queue/redisStreamsProtocol';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 import { RedisClient } from 'bun';
 
 import application from './src/app.ts';
@@ -48,15 +48,15 @@ export const workerBenchListeners = ['stock', 'catalog'].map((name) =>
 			const start = performance.now();
 			peakListeners = Math.max(peakListeners, ++activeListeners);
 			try {
-				assert(event.tenantId === 1 || event.tenantId === 2);
-				const [row] = await database.execute<{ tenant_id: number; stock: number }>({
-					text: 'SELECT tenant_id, stock FROM products WHERE id=$1',
+				assert(event.workspaceId === 1 || event.workspaceId === 2);
+				const [row] = await database.execute<{ workspace_id: number; stock: number }>({
+					text: 'SELECT workspace_id, stock FROM products WHERE id=$1',
 					params: [3],
 				});
-				assert.deepEqual(row, { tenant_id: event.tenantId, stock: 10000 });
+				assert.deepEqual(row, { workspace_id: event.workspaceId, stock: 10000 });
 				const key = `${event.id}:${name}`;
-				await cache.put(key, event.tenantId, 120000);
-				assert.equal(await cache.get(key), event.tenantId);
+				await cache.put(key, event.workspaceId, 120000);
+				assert.equal(await cache.get(key), event.workspaceId);
 				signal.throwIfAborted();
 				assert(!observedListenerEffects.has(key));
 				observedListenerEffects.add(key);
@@ -168,15 +168,15 @@ async function measureOutbox({ measure, db, environment, apps, app, backlog, sam
 	assert((await outbox.application.stop()).successful);
 
 	const n = Math.min(samples, 12);
-	const publish = (id: string, tenantId: number, rollback = false) =>
+	const publish = (id: string, workspaceId: number, rollback = false) =>
 		app.invoke(
 			{
 				kind: 'command',
 				actor: { kind: 'system', policy: 'bench.outbox' },
-				tenant: { id: tenantId },
+				workspace: { id: workspaceId },
 			},
 			({ database, policy }) =>
-				policy.run(database, { kind: 'tenant', tenantId }, async (tx) => {
+				policy.run(database, { kind: 'workspace', workspaceId }, async (tx) => {
 					assert.equal(await app.outbox.publish(tx, outboxEvent, { id }, { id }), id);
 					if (rollback) throw new Error('Benchmark requested rollback');
 				}),
@@ -376,7 +376,7 @@ export async function measureQueue(
 			try {
 				assert(context);
 				assert.equal(context.attempt, 1);
-				assert.equal(context.tenant, undefined);
+				assert.equal(context.workspace, undefined);
 				started(id);
 				if (id === 'shutdown') {
 					shutdownEntered.resolve();
@@ -398,18 +398,18 @@ export async function measureQueue(
 			}
 		}
 	}
-	type TenantJob = { id: string; tenantId: number; mode: 'db' | 'retry' | 'lease' };
+	type WorkspaceJob = { id: string; workspaceId: number; mode: 'db' | 'retry' | 'lease' };
 	const attempts = new Map<string, { id: string; number: number }[]>();
 	let active = 0;
 	let maxActive = 0;
 	const visibilityMs = 150;
 	const handlerDelayMs = 350;
-	const TenantReceipt = defineJob({
-		name: 'bench.tenant.receipt',
+	const WorkspaceReceipt = defineJob({
+		name: 'bench.workspace.receipt',
 		maxAttempts: 2,
 		backoffMs: 25,
-		async handle({ id, tenantId, mode }: TenantJob, context, { cache }) {
-			assert.equal(context.tenant?.id, tenantId);
+		async handle({ id, workspaceId, mode }: WorkspaceJob, context, { cache }) {
+			assert.equal(context.workspace?.id, workspaceId);
 			started(id);
 			const history = attempts.get(id) ?? [];
 			const number = history.length + 1;
@@ -421,16 +421,16 @@ export async function measureQueue(
 			maxActive = Math.max(maxActive, ++active);
 			if (mode === 'lease' && active === leaseJobs) leaseGroupReady.resolve();
 			try {
-				assert(context.withTenantDatabase);
-				await context.withTenantDatabase(async (tx) => {
-					const [row] = await tx.execute<{ tenant_id: number; stock: number }>({
-						text: 'SELECT tenant_id, stock FROM products WHERE id=$1',
+				assert(context.withWorkspaceDatabase);
+				await context.withWorkspaceDatabase(async (tx) => {
+					const [row] = await tx.execute<{ workspace_id: number; stock: number }>({
+						text: 'SELECT workspace_id, stock FROM products WHERE id=$1',
 						params: [3],
 					});
-					assert.deepEqual(row, { tenant_id: tenantId, stock: 10000 });
+					assert.deepEqual(row, { workspace_id: workspaceId, stock: 10000 });
 				});
-				await cache.put('bench-queue-' + id, tenantId, 120000);
-				assert.equal(await cache.get('bench-queue-' + id), tenantId);
+				await cache.put('bench-queue-' + id, workspaceId, 120000);
+				assert.equal(await cache.get('bench-queue-' + id), workspaceId);
 				if (mode === 'lease') {
 					await leaseGroupReady.promise;
 					await Bun.sleep(handlerDelayMs);
@@ -445,12 +445,12 @@ export async function measureQueue(
 		pendingSince.set(id, performance.now());
 		return app.queue.dispatch(new Receipt(), { id }, { immediate: true });
 	};
-	const enqueue = (payload: TenantJob) =>
-		runWithTenant(
-			{ id: payload.tenantId, slug: payload.tenantId === 1 ? 'default' : 'other' },
+	const enqueue = (payload: WorkspaceJob) =>
+		runWithWorkspace(
+			{ id: payload.workspaceId, slug: payload.workspaceId === 1 ? 'default' : 'other' },
 			() => {
 				pendingSince.set(payload.id, performance.now());
-				return app.queue.dispatch(new TenantReceipt(), payload, { immediate: true });
+				return app.queue.dispatch(new WorkspaceReceipt(), payload, { immediate: true });
 			},
 		);
 	try {
@@ -459,7 +459,7 @@ export async function measureQueue(
 		apps.push(sequential);
 		for (const target of [sequential, app])
 			target.registry.register(Receipt.jobName, () => new Receipt());
-		app.registry.register(TenantReceipt.jobName, () => new TenantReceipt());
+		app.registry.register(WorkspaceReceipt.jobName, () => new WorkspaceReceipt());
 		// Credentials can enqueue invalidation before the benchmark begins.
 		const unmeasured = await depth();
 		for (let i = 0; i < unmeasured; i++) assert(await sequential.worker.processNext());
@@ -495,7 +495,7 @@ export async function measureQueue(
 		});
 		apps.push(worker);
 		worker.registry.register(Receipt.jobName, () => new Receipt());
-		worker.registry.register(TenantReceipt.jobName, () => new TenantReceipt());
+		worker.registry.register(WorkspaceReceipt.jobName, () => new WorkspaceReceipt());
 		const loop = worker.worker.start();
 		const loopFailure = loop.then(() => {
 			throw new Error('Redis worker stopped early');
@@ -535,7 +535,7 @@ export async function measureQueue(
 			Object.assign(result, {
 				workerConcurrency: parallelism,
 				settlementMs,
-				maxActiveTenantHandlers: maxActive,
+				maxActiveWorkspaceHandlers: maxActive,
 				admissionToHandlerMs: percentiles(queueLatencies.splice(0)),
 			});
 			assert.equal(await depth(), 0);
@@ -547,9 +547,9 @@ export async function measureQueue(
 		await empty();
 		queueLatencies.length = 0;
 		await runGroup('redis-bounded', samples, (_i, id) => dispatch(id));
-		async function tenantBatch(name: string, n: number, mode: TenantJob['mode']) {
+		async function workspaceBatch(name: string, n: number, mode: WorkspaceJob['mode']) {
 			const result = await runGroup(name, n, async (i, id) => {
-				await enqueue({ id, tenantId: 1 + (i % 2), mode });
+				await enqueue({ id, workspaceId: 1 + (i % 2), mode });
 			});
 			const counts = Array.from({ length: n }, (_value, i) => attempts.get(`${name}-${i}`)?.length);
 			const expected = mode === 'retry' ? 2 : 1;
@@ -565,10 +565,10 @@ export async function measureQueue(
 				Object.assign(result, { visibilityMs, injectedSleepMs: handlerDelayMs });
 			}
 		}
-		await tenantBatch('redis-tenant-db', samples, 'db');
-		if (sustained) await tenantBatch('redis-tenant-sustained', sustained, 'db');
-		await tenantBatch('redis-retry', leaseJobs, 'retry');
-		await tenantBatch('redis-lease', leaseJobs, 'lease');
+		await workspaceBatch('redis-workspace-db', samples, 'db');
+		if (sustained) await workspaceBatch('redis-workspace-sustained', sustained, 'db');
+		await workspaceBatch('redis-retry', leaseJobs, 'retry');
+		await workspaceBatch('redis-lease', leaseJobs, 'lease');
 		await dispatch('shutdown');
 		await wait('shutdown job admission', shutdownEntered.promise);
 		await redisMeasure(

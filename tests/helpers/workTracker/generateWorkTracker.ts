@@ -1,5 +1,5 @@
 /**
- * The work-tracker reference domain: a tenant-scoped commercial domain (organizations, projects,
+ * The work-tracker reference domain: a workspace-scoped commercial domain (organizations, projects,
  * tasks, an outbox listener) that acceptance tests add on top of a generated starter. It is not
  * part of the published generator; this helper writes its files and wires them into the
  * generated composition files.
@@ -63,8 +63,8 @@ function patch(
 function workTrackerPlan(options: Pick<GenerateOptions, 'flags'>): Decisions {
 	const plan = decide(options.flags);
 
-	if (!plan.rls) {
-		throw new Error('Work tracker requires user authentication and tenant isolation.');
+	if (!plan.workspaces) {
+		throw new Error('Work tracker requires user authentication and workspace isolation.');
 	}
 
 	return plan;

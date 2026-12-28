@@ -125,16 +125,17 @@ function defaultCall({ default: value }: FieldSpec): string {
 }
 
 /**
- * The schema builder lines that add `fields` to `table`. With `tenant`, unique constraints,
- * indexes and references are scoped to `tenant_id`, so one workspace can neither collide with
+ * The schema builder lines that add `fields` to `table`. With `workspace`, unique constraints,
+ * indexes and references are scoped to `workspace_id`, so one workspace can neither collide with
  * nor point at another's rows.
  */
-function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string[] {
+function migrationColumns(fields: readonly FieldSpec[], workspace: boolean): string[] {
 	const columns: string[] = [];
 
 	const constraints: string[] = [];
 
-	const tenantScoped = (name: string) => (tenant ? `["tenant_id", "${name}"]` : `"${name}"`);
+	const workspaceScoped = (name: string) =>
+		workspace ? `["workspace_id", "${name}"]` : `"${name}"`;
 
 	for (const spec of fields) {
 		const { name, nullable, relation } = spec;
@@ -155,7 +156,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 		if (!related) {
 			columns.push(`${columnCall(spec)}${nullability};`);
 		} else {
-			const scoped = tenant && related.tenant;
+			const scoped = workspace && related.workspace;
 
 			const conventional =
 				related.key === 'id' && (related.column === 'integer' || related.column === 'bigint');
@@ -163,7 +164,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 			if (conventional) {
 				const size = related.column === 'bigint' ? ', "bigint"' : '';
 
-				const constraint = scoped ? 'constrainedToTenant' : 'constrained';
+				const constraint = scoped ? 'constrainedToWorkspace' : 'constrained';
 
 				columns.push(
 					`table.foreignId("${name}"${size})${nullability}.${constraint}("${related.table}")${onDelete};`,
@@ -173,7 +174,7 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 				columns.push(`${columnCall(spec)}${nullability};`);
 				constraints.push(
 					scoped
-						? `table.foreignKey(["tenant_id", "${name}"], "${related.table}", ["tenant_id", "${related.key}"]);`
+						? `table.foreignKey(["workspace_id", "${name}"], "${related.table}", ["workspace_id", "${related.key}"]);`
 						: `table.foreignKey(["${name}"], "${related.table}", ["${related.key}"]${onDelete ? ', { onDelete: "set null" }' : ''});`,
 				);
 			}
@@ -187,9 +188,9 @@ function migrationColumns(fields: readonly FieldSpec[], tenant: boolean): string
 		}
 
 		if (spec.unique) {
-			constraints.push(`table.unique(${tenantScoped(constrained)});`);
+			constraints.push(`table.unique(${workspaceScoped(constrained)});`);
 		} else if (spec.index) {
-			constraints.push(`table.index(${tenantScoped(constrained)});`);
+			constraints.push(`table.index(${workspaceScoped(constrained)});`);
 		}
 	}
 
@@ -391,12 +392,12 @@ function renderRequest(
 	{
 		partial = false,
 		web = false,
-		tenant,
+		workspace,
 		model,
 	}: {
 		partial?: boolean;
 		web?: boolean;
-		tenant: boolean;
+		workspace: boolean;
 		/** With it, a `:unique` field is checked before the write. */
 		model?: { readonly name: string; readonly from: string };
 	},
@@ -408,7 +409,7 @@ function renderRequest(
 	}));
 
 	// An account id alone says nothing about this workspace: the reference must name a member.
-	const members = tenant
+	const members = workspace
 		? fields
 				.filter((spec) => isRequestField(spec) && spec.relation?.related.accountDirectory)
 				.map((spec) => spec.name)

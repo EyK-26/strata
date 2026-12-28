@@ -1,5 +1,5 @@
-import { resolveTenantCacheScope } from '#core/cache/tenantCacheScope';
 import type { CacheLike } from '#core/cache/tokens';
+import { resolveWorkspaceCacheScope } from '#core/cache/workspaceCacheScope';
 import { service, type ServiceDeclaration } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import type {
@@ -58,7 +58,7 @@ export function createModelCacheInvalidationEffects<
 					_mutation: Readonly<object> | number,
 					schedule: AfterCommitModelScheduler,
 				) {
-					const scope = resolveTenantCacheScope();
+					const scope = resolveWorkspaceCacheScope();
 
 					let collected: Map<string | null, Set<string>>;
 

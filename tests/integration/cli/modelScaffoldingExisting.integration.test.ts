@@ -21,7 +21,7 @@ describeScaffoldedApps('a resource of a model that exists', (project) => {
 		);
 		await succeed('make:model', 'Bin', '-m', '--fields=label:string,depot:belongsTo');
 
-		const rls = project.profile.tenancy === 'rls';
+		const rls = project.profile.workspaces;
 
 		await writeFile(
 			file('src/db/migrations/99990101000000_create_ledgers.ts'),
@@ -30,7 +30,7 @@ describeScaffoldedApps('a resource of a model that exists', (project) => {
 export default defineMigration({
   name: "99990101000000_create_ledgers",
   up(schema) {
-    schema.${rls ? 'createTenantTable' : 'create'}("ledgers", (table) => {
+    schema.${rls ? 'createWorkspaceTable' : 'create'}("ledgers", (table) => {
       table.id();
       table.string("code", 8).unique();
       table.string("title");

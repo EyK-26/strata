@@ -61,7 +61,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 
 	const chosenActor = { kind: 'system' as const, policy: 'explicit-job-policy' };
 
-	const chosenTenant = { id: 33 };
+	const chosenWorkspace = { id: 33 };
 
 	let sourceScope!: CommandScope;
 
@@ -109,26 +109,29 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 		{
 			kind: 'request',
 			actor: { kind: 'principal', claims: { sub: 'request-user' } },
-			tenant: { id: 11 },
+			workspace: { id: 11 },
 		},
 		async (scope) => {
 			sourceScope = scope;
 			sourceHandle = scope.resolve(Resource);
 			sourceOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-			job = app.run({ kind: 'job', actor: chosenActor, tenant: chosenTenant }, async (target) => {
-				targetHandle = target.resolve(Resource);
-				targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-				try {
-					sourceOperations.assertActive();
-				} catch (error) {
-					wrongOperation = error;
-				}
-				targetEntered.resolve();
-				await targetRelease.promise;
-				targetLiveAfterRelease = targetHandle.live;
+			job = app.run(
+				{ kind: 'job', actor: chosenActor, workspace: chosenWorkspace },
+				async (target) => {
+					targetHandle = target.resolve(Resource);
+					targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+					try {
+						sourceOperations.assertActive();
+					} catch (error) {
+						wrongOperation = error;
+					}
+					targetEntered.resolve();
+					await targetRelease.promise;
+					targetLiveAfterRelease = targetHandle.live;
 
-				return 42;
-			});
+					return 42;
+				},
+			);
 			jobOutcome = observe(job);
 			await sourceRelease.promise;
 
@@ -162,9 +165,9 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			'job authority is the explicitly chosen actor',
 		);
 		assert.deepEqual(
-			targetHandle.context.tenant,
-			chosenTenant,
-			'job tenant is explicitly chosen rather than inherited',
+			targetHandle.context.workspace,
+			chosenWorkspace,
+			'job workspace is explicitly chosen rather than inherited',
 		);
 		sourceRelease.resolve();
 		assert.deepEqual(
@@ -240,7 +243,7 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 		const request = app.run(
 			{
 				kind: 'request',
-				tenant: { id: 44 },
+				workspace: { id: 44 },
 				signal: controller.signal,
 				...(variant === 'deadline' ? { deadlineAtMs: Date.now() + 1500 } : {}),
 			},
@@ -299,9 +302,9 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 			);
 			assert.equal(unlinked.deadlineAtMs, undefined, 'uncoupled job has no inherited deadline');
 			assert.equal(
-				Object.hasOwn(unlinked, 'tenant'),
+				Object.hasOwn(unlinked, 'workspace'),
 				false,
-				'uncoupled job has no inherited tenant',
+				'uncoupled job has no inherited workspace',
 			);
 			assert.deepEqual(unlinked.actor, chosenActor);
 			assert.equal(linked.signal.aborted, true);

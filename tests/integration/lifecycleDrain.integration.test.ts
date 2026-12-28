@@ -73,9 +73,9 @@ describe.skipIf(!restricted || !migration)(
 
 					expect(role.rolsuper).toBe(false);
 					expect(role.rolbypassrls).toBe(false);
-					await admin.unsafe(`CREATE TABLE ${table} (tenant_id INTEGER NOT NULL, value INTEGER);
+					await admin.unsafe(`CREATE TABLE ${table} (workspace_id INTEGER NOT NULL, value INTEGER);
           ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
-          CREATE POLICY scope ON ${table} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);
+          CREATE POLICY scope ON ${table} USING (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer);
           GRANT SELECT,INSERT ON ${table} TO "${role.role}"`);
 					server = serveUnder(lifecycle, {
 						port: 0,
@@ -86,7 +86,7 @@ describe.skipIf(!restricted || !migration)(
 									request.signal.addEventListener('abort', disconnected, { once: true });
 									try {
 										await pool.begin(async (transaction) => {
-											await transaction.unsafe("SELECT set_config('app.tenant_id','1',true)");
+											await transaction.unsafe("SELECT set_config('app.workspace_id','1',true)");
 											await transaction.unsafe(`INSERT INTO ${table} VALUES (1,42)`);
 											entered();
 											await gate;

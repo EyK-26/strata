@@ -23,7 +23,7 @@ import { readTable } from './makeModelFromTable.ts';
 import { resolveFields } from './relations.ts';
 
 /** The columns the framework maintains: no field of a request or a response. */
-const BOOKKEEPING = ['tenant_id', 'created_at', 'updated_at', 'deleted_at'];
+const BOOKKEEPING = ['workspace_id', 'created_at', 'updated_at', 'deleted_at'];
 
 interface ExistingModel {
 	readonly table: string;
@@ -102,7 +102,7 @@ async function referencing(column: ColumnDescription, references: string): Promi
 async function existingModel(
 	className: string,
 	segments: readonly string[],
-	{ rls, environment }: Pick<CommandInput, 'environment'> & { readonly rls: boolean },
+	{ workspaces, environment }: Pick<CommandInput, 'environment'> & { readonly workspaces: boolean },
 ): Promise<ExistingModel> {
 	const model = await modelClass(className, segments);
 
@@ -122,9 +122,9 @@ async function existingModel(
 
 	const columns = new Map((description.columns ?? []).map((column) => [column.name, column]));
 
-	if (rls && !(description.rls && columns.has('tenant_id'))) {
+	if (workspaces && !(description.rls && columns.has('workspace_id'))) {
 		throw new Error(
-			`Table ${table} is not tenant-isolated: make:resource writes a resource of workspace records. Create the table with createTenantTable, or write the resource yourself.`,
+			`Table ${table} is not workspace-isolated: make:resource writes a resource of workspace records. Create the table with createWorkspaceTable, or write the resource yourself.`,
 		);
 	}
 
@@ -210,7 +210,7 @@ async function existingModel(
 			table,
 			key: 'id',
 			keyType: 'number',
-			tenant: rls,
+			workspace: workspaces,
 		},
 	});
 

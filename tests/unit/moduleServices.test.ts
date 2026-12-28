@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { hasValidSignature } from '#core/http/signedUrl';
-import { runWithTenant, runWithWorkspaceHost } from '#core/tenant/tenantContext';
+import { runWithWorkspace, runWithWorkspaceHost } from '#core/workspace/workspaceContext';
 
 import { LINKS_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';
@@ -75,13 +75,15 @@ test('a link of a workspace is signed for it and made inside it', async () => {
 	const { signedUrl } = linkServices({
 		workspaceOrigin: createWorkspaceOrigin('https://shop.example.test:8443/', {
 			subdomains: true,
-			resolveTenantId: async (host) => Number(/^workspace-(\d+)\./.exec(host)?.[1]) || null,
+			resolveWorkspaceId: async (host) => Number(/^workspace-(\d+)\./.exec(host)?.[1]) || null,
 		}),
 	});
 
 	await expect(signedUrl('files.show', file)).rejects.toThrow('inside a workspace');
 
-	const link = (await runWithTenant(workspace(3), () => signedUrl('files.show', file))) as string;
+	const link = (await runWithWorkspace(workspace(3), () =>
+		signedUrl('files.show', file),
+	)) as string;
 
 	expect(link).toStartWith('https://workspace-3.shop.example.test:8443/files/a?');
 	expect(hasValidSignature(link, 'link-signing-secret', { workspace: 3 })).toBeTrue();
@@ -96,12 +98,12 @@ test("a link leads to the request's host, for work in that request's workspace a
 
 	const make = (id: number) =>
 		runWithWorkspaceHost(2, 'acme.example.test', () =>
-			runWithTenant(workspace(id), () => signedUrl('files.show', file)),
+			runWithWorkspace(workspace(id), () => signedUrl('files.show', file)),
 		) as Promise<string>;
 
 	expect(new URL(await make(2)).origin).toBe('https://acme.example.test:8443');
 	expect(new URL(await make(1)).origin).toBe('https://shop.example.test:8443');
-	await expect(make(3)).rejects.toThrow('set tenants.subdomains');
+	await expect(make(3)).rejects.toThrow('set workspaces.subdomains');
 });
 
 test('url is the absolute form of a route, with its query', async () => {
@@ -120,12 +122,12 @@ test('url leads to the host of the current workspace, and is made inside one', a
 	const { url } = linkServices({
 		workspaceOrigin: createWorkspaceOrigin('https://shop.example.test:8443/', {
 			subdomains: true,
-			resolveTenantId: async (host) => Number(/^workspace-(\d+)\./.exec(host)?.[1]) || null,
+			resolveWorkspaceId: async (host) => Number(/^workspace-(\d+)\./.exec(host)?.[1]) || null,
 		}),
 	});
 
 	await expect(url('dashboard')).rejects.toThrow('inside a workspace');
-	expect(await runWithTenant(workspace(3), () => url('dashboard'))).toBe(
+	expect(await runWithWorkspace(workspace(3), () => url('dashboard'))).toBe(
 		'https://workspace-3.shop.example.test:8443/elsewhere',
 	);
 });

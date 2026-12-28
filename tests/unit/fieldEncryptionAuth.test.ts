@@ -170,11 +170,11 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		KMS_ENCRYPTION_KEYRING: JSON.stringify(configuration()),
 	};
 
-	expect(() => assertProductionSecrets(env, { accounts: {} })).not.toThrow();
+	expect(() => assertProductionSecrets(env, { workspaces: false, accounts: {} })).not.toThrow();
 	expect(() =>
 		assertProductionSecrets(
 			{ ...env, KMS_ENCRYPTION_KEYRING: 'private-invalid' },
-			{ accounts: {} },
+			{ workspaces: false, accounts: {} },
 		),
 	).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
 });

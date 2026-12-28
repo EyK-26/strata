@@ -11,7 +11,7 @@ import RedisCacheStore, {
 import { ScopedCacheStore } from './scopedCacheStore';
 import SimpleCache, { validateSimpleCacheOptions } from './simpleCache';
 import type { CacheStore } from './store';
-import { resolveTenantCacheScope } from './tenantCacheScope';
+import { resolveWorkspaceCacheScope } from './workspaceCacheScope';
 
 const CACHE_DRIVERS = ['array', 'redis'] as const;
 
@@ -33,11 +33,11 @@ interface CreateCacheStoreOptions {
 	redis?: Readonly<RedisCacheOptions>;
 	namespace?: string;
 	/**
-	 * Partition entries by the active tenant (default true). Work outside any tenant
-	 * uses the application-wide cache. Set false only when keys are tenant-qualified
+	 * Partition entries by the active workspace (default true). Work outside any workspace
+	 * uses the application-wide cache. Set false only when keys are workspace-qualified
 	 * by the application itself.
 	 */
-	tenantScoped?: boolean;
+	workspaceScoped?: boolean;
 }
 
 /** Validated snapshot: the namespace is resolved and the redis driver carries its URL. */
@@ -61,7 +61,7 @@ function snapshotCacheStoreOptions(options: Readonly<CreateCacheStoreOptions>): 
 	const descriptors = Object.getOwnPropertyDescriptors(options);
 
 	// Omitted optional settings and explicit undefined have the same meaning.
-	for (const key of ['redisUrl', 'redis', 'namespace', 'tenantScoped', 'maxEntries']) {
+	for (const key of ['redisUrl', 'redis', 'namespace', 'workspaceScoped', 'maxEntries']) {
 		const descriptor = descriptors[key];
 
 		if (descriptor && 'value' in descriptor && descriptor.value === undefined) {
@@ -81,8 +81,8 @@ function snapshotCacheStoreOptions(options: Readonly<CreateCacheStoreOptions>): 
 
 	validateCacheNamespace(namespace);
 
-	if (copied.tenantScoped !== undefined && typeof copied.tenantScoped !== 'boolean') {
-		throw new TypeError('Cache tenantScoped must be a boolean.');
+	if (copied.workspaceScoped !== undefined && typeof copied.workspaceScoped !== 'boolean') {
+		throw new TypeError('Cache workspaceScoped must be a boolean.');
 	}
 
 	if (copied.driver === 'redis') {
@@ -115,9 +115,9 @@ function createCacheStore(options: Readonly<CreateCacheStoreOptions>): CacheStor
 
 	const store = createDriverStore(copied);
 
-	return copied.tenantScoped === false
+	return copied.workspaceScoped === false
 		? store
-		: new ScopedCacheStore(store, resolveTenantCacheScope);
+		: new ScopedCacheStore(store, resolveWorkspaceCacheScope);
 }
 
 function createDriverStore(copied: CacheStoreSnapshot): CacheStore {

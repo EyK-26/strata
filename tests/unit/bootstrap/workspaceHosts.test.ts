@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 
 import {
 	resolveApplicationHostname,
-	resolveApplicationPublicTenancy,
-} from '../../../src/bootstrap/application/tenantHosts';
+	resolveWorkspaceSelection,
+} from '../../../src/bootstrap/application/workspaceHosts';
 import { createWorkspaceOrigin } from '../../../src/bootstrap/workspaceOrigin';
 
 const slugs = new Map([
@@ -15,13 +15,13 @@ const slugs = new Map([
 const bySlug = async (slug: string) => slugs.get(slug) ?? null;
 
 function hosts(appUrl: string, mapped?: Readonly<Record<string, number>>) {
-	const tenancy = resolveApplicationPublicTenancy(
+	const selection = resolveWorkspaceSelection(
 		resolveApplicationHostname(appUrl, { production: true, subdomains: true }),
-		mapped && { resolveTenantId: async (host) => mapped[host] ?? null },
+		mapped && { resolveWorkspaceId: async (host) => mapped[host] ?? null },
 		bySlug,
 	);
 
-	return (host: string) => tenancy?.resolveTenantId(host);
+	return (host: string) => selection?.resolveWorkspaceId(host);
 }
 
 test('a subdomain of the APP_URL host names a workspace by its slug', async () => {
@@ -59,17 +59,17 @@ test('outside a request, a link leads to a host that resolves to its workspace',
 	const appUrl = 'https://press.example:8443';
 
 	const custom = (mapped: Readonly<Record<string, number>>) => ({
-		resolveTenantId: async (host: string) => mapped[host] ?? null,
+		resolveWorkspaceId: async (host: string) => mapped[host] ?? null,
 	});
 
 	const subdomains = (mapped?: Readonly<Record<string, number>>) =>
-		resolveApplicationPublicTenancy('press.example', mapped && custom(mapped), bySlug);
+		resolveWorkspaceSelection('press.example', mapped && custom(mapped), bySlug);
 
 	const origin = async (
-		tenancy: Parameters<typeof createWorkspaceOrigin>[1],
+		selection: Parameters<typeof createWorkspaceOrigin>[1],
 		id: number,
 		slug = 'acme',
-	) => (await createWorkspaceOrigin(appUrl, tenancy)({ id, slug }, undefined)).origin;
+	) => (await createWorkspaceOrigin(appUrl, selection)({ id, slug }, undefined)).origin;
 
 	expect(await origin(subdomains(), 2)).toBe('https://acme.press.example:8443');
 	// Cookies are one host's: workspace 1 stays where it signs in.
@@ -81,7 +81,7 @@ test('outside a request, a link leads to a host that resolves to its workspace',
 	expect(await origin(undefined, 1)).toBe(appUrl);
 	expect(await origin(custom({ 'press.example': 1 }), 1)).toBe(appUrl);
 
-	for (const [tenancy, id] of [
+	for (const [selection, id] of [
 		[undefined, 2],
 		[custom({ 'press.example': 1 }), 2],
 		[custom({ 'press.example': 2 }), 1],
@@ -89,7 +89,9 @@ test('outside a request, a link leads to a host that resolves to its workspace',
 		// The subdomain the slug names is mapped to another workspace.
 		[subdomains({ 'acme.press.example': 3 }), 2],
 	] as const) {
-		await expect(origin(tenancy, id)).rejects.toThrow(`No host is known to serve workspace ${id}`);
+		await expect(origin(selection, id)).rejects.toThrow(
+			`No host is known to serve workspace ${id}`,
+		);
 	}
 
 	await expect(origin(subdomains(), 4, 'Not A Label')).rejects.toThrow('cannot name a subdomain');

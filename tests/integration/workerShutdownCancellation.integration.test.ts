@@ -61,7 +61,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
 			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 		});

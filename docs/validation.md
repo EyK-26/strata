@@ -118,7 +118,7 @@ On an update, leave out the row itself:
 
 These run after the other rules pass. Keep a unique index in the database too, since two
 requests can pass the check at once. When the index refuses a write, and it covers one field of the
-route's input (besides `tenant_id`), the answer is the same 422 for that field, on JSON and forms.
+route's input (besides `workspace_id`), the answer is the same 422 for that field, on JSON and forms.
 With workspaces, the index must keep its default name. Otherwise the answer is 409.
 
 In a workspace application, `activeWorkspaceMember()` from

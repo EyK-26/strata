@@ -274,7 +274,7 @@ describe('strata install', () => {
 			const model = 'class User extends defineAccountModel() {}\n';
 
 			const app = application({
-				...(rls ? { 'src/app.ts': definition('  tenancy: "rls",\n') } : {}),
+				...(rls ? { 'src/app.ts': definition('  workspaces: true,\n') } : {}),
 				'src/db/migrations/0001_account_schema.ts': schema,
 				'src/models/User.ts': model,
 			});
@@ -372,13 +372,13 @@ describe('configuration property edits', () => {
 
 describe('strata install billing and webhooks', () => {
 	test.each([
-		['billing', 'createBillingSchemaMigration', 'none', false],
-		['webhooks', 'createWebhooksSchemaMigration', 'rls', true],
+		['billing', 'createBillingSchemaMigration', false],
+		['webhooks', 'createWebhooksSchemaMigration', true],
 	])(
 		'%s switches the application definition and writes its migration once',
-		async (name, factory, _tenancy, rls) => {
+		async (name, factory, rls) => {
 			const app = application({
-				'src/app.ts': definition(rls ? '  tenancy: "rls",\n' : ''),
+				'src/app.ts': definition(rls ? '  workspaces: true,\n' : ''),
 				// Naming the factory in a comment is not calling it.
 				'src/db/migrations/0003_notes.ts': `// ${factory}("x")\n/* ${factory}() */\n`,
 			});
@@ -391,7 +391,7 @@ describe('strata install billing and webhooks', () => {
 				`export default ${factory}("0004_${name}_schema", {\n  rls: ${rls},\n});`,
 			);
 			expect(app.read('src/app.ts')).toBe(
-				definition(rls ? '  tenancy: "rls",\n' : '').replace(
+				definition(rls ? '  workspaces: true,\n' : '').replace(
 					'  auth,\n',
 					`  auth,\n  ${name}: true,\n`,
 				),
@@ -483,7 +483,7 @@ describe('strata install reads the loaded definition', () => {
 	const names = CAPABILITIES.map(({ name }) => name);
 
 	/** Every choice written so that only its value says what it is. */
-	const shorthand = (choices: string) => definition('  tenancy,\n  frontend,\n', choices);
+	const shorthand = (choices: string) => definition('  workspaces,\n  frontend,\n', choices);
 
 	const migrations = {
 		'src/db/migrations/0001_framework.ts': '',
@@ -491,10 +491,10 @@ describe('strata install reads the loaded definition', () => {
 			'createAccountSchemaMigration("0002_account_schema", { rls: true });\n',
 	};
 
-	test.each(names)('%s follows a tenancy and frontend written as shorthand', async (name) => {
+	test.each(names)('%s follows workspaces and a frontend written as shorthand', async (name) => {
 		const app = application({
 			...migrations,
-			'src/app.ts': shorthand('const tenancy = "rls";\nconst frontend = "react";'),
+			'src/app.ts': shorthand('const workspaces = true;\nconst frontend = "react";'),
 		});
 
 		await app.run(name);
@@ -515,7 +515,7 @@ describe('strata install reads the loaded definition', () => {
 		'%s is refused where the shorthand frontend is not React',
 		async (name) => {
 			const app = application({
-				'src/app.ts': shorthand('const tenancy = undefined;\nconst frontend = undefined;'),
+				'src/app.ts': shorthand('const workspaces = undefined;\nconst frontend = undefined;'),
 			});
 
 			await expect(app.run(name)).rejects.toThrow('needs the React frontend');
@@ -578,13 +578,15 @@ describe('strata install reads the loaded definition', () => {
 	);
 
 	test.each([
-		['  tenancy: "rls",\n', 'false', 'has tenancy "rls" in this environment'],
-		['', 'true', 'does not have tenancy "rls" in this environment'],
+		['  workspaces: true,\n', 'false', 'has workspaces in this environment'],
+		['  workspaces: { subdomains: true },\n', 'false', 'has workspaces in this environment'],
+		['', 'true', 'does not have workspaces in this environment'],
+		['  workspaces: false,\n', 'true', 'does not have workspaces in this environment'],
 	])(
-		'tenancy %j over tables written with rls: %s is refused',
-		async (tenancy, written, message) => {
+		'workspaces %j over tables written with rls: %s is refused',
+		async (workspaces, written, message) => {
 			const app = application({
-				'src/app.ts': definition(tenancy),
+				'src/app.ts': definition(workspaces),
 				'src/db/migrations/0001_framework.ts': `export default createFrameworkSchemaMigration("0001_framework", {
   rls: ${written},
 });

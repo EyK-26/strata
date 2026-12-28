@@ -1,7 +1,7 @@
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole.ts';
+import { quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole.ts';
 
 export async function postgresIdentity(sql: Pick<SQL, 'unsafe'>) {
 	const [identity] = await sql.unsafe(`SELECT current_database() AS database,

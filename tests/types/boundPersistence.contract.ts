@@ -90,20 +90,21 @@ export function boundPersistenceContracts(
 	void [declarations, readRows, selectedRow, entity, found, run, projection];
 }
 
-export function establishedTenantContract(
+export function establishedWorkspaceContract(
 	established: import('#bootstrap/persistenceContracts').EstablishedRequest,
 ) {
-	const tenant: import('#core/tenant/tenantContext').TenantContext = established.tenant;
+	const workspace: import('#core/workspace/workspaceContext').WorkspaceContext =
+		established.workspace;
 
-	const id: number = established.tenant.id;
+	const id: number = established.workspace.id;
 
-	const slug: string = established.tenant.slug;
+	const slug: string = established.workspace.slug;
 
-	// @ts-expect-error Successfully established HTTP metadata never has a null tenant.
-	const missing: typeof established.tenant = null;
+	// @ts-expect-error Successfully established HTTP metadata never has a null workspace.
+	const missing: typeof established.workspace = null;
 
-	// @ts-expect-error A tenant cannot be omitted from a public established request.
-	const omitted: typeof established.tenant = undefined;
+	// @ts-expect-error A workspace cannot be omitted from a public established request.
+	const omitted: typeof established.workspace = undefined;
 
-	void [tenant, id, slug, missing, omitted];
+	void [workspace, id, slug, missing, omitted];
 }

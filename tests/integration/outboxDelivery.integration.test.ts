@@ -17,7 +17,7 @@ import { Logger, runWithLogger } from '#core/logging/logger';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { DATABASE_NOW } from '../../src/core/events/outbox/support';
 import { ownerBrand } from '../../src/core/events/outbox/types';
-import { currentTenant } from '../../src/core/tenant/tenantContext';
+import { currentWorkspace } from '../../src/core/workspace/workspaceContext';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -27,7 +27,7 @@ import {
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 import { refusedSqlError } from '../helpers/refusedSqlError';
 
-const tenant = { id: 42, slug: 'outbox', plan: 'free' as const, region: 'eu' as const };
+const workspace = { id: 42, slug: 'outbox', plan: 'free' as const, region: 'eu' as const };
 
 const listener = (handle: DurableListener['handle'], name = 'receipt'): DurableListener => ({
 	name,
@@ -118,7 +118,7 @@ describe('durable SQL outbox', () => {
 		expect(() =>
 			createSqlOutboxBindings({
 				connection: 'main',
-				tenancy: 'none',
+				workspaces: false,
 				invoke: async () => {
 					throw new Error('Malformed bindings must not invoke storage');
 				},
@@ -460,7 +460,7 @@ describe('durable SQL outbox', () => {
 						id: 'order:1',
 						name: 'orders.created',
 						version: 1,
-						tenantId: null,
+						workspaceId: null,
 						payload: { amount: 100 },
 					},
 				]);
@@ -482,7 +482,7 @@ describe('durable SQL outbox', () => {
 
 			await expect(
 				fixture.transaction(async (selected) => {
-					await outbox.publish(selected, 'orders.created', 1, { tenantId: null });
+					await outbox.publish(selected, 'orders.created', 1, { workspaceId: null });
 					throw new Error('rollback');
 				}),
 			).rejects.toThrow('rollback');
@@ -490,11 +490,11 @@ describe('durable SQL outbox', () => {
 			await fixture.transaction(async (selected) => {
 				await expect(
 					selected.transaction(async (selected) => {
-						await outbox.publish(selected, 'orders.created', 2, { tenantId: null });
+						await outbox.publish(selected, 'orders.created', 2, { workspaceId: null });
 						throw new Error('nested');
 					}),
 				).rejects.toThrow('nested');
-				await outbox.publish(selected, 'orders.created', 3, { tenantId: null });
+				await outbox.publish(selected, 'orders.created', 3, { workspaceId: null });
 				await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
 				await expect(outbox.retry('order:1', 'receipt')).rejects.toThrow(
 					'outside business transactions',
@@ -523,7 +523,7 @@ describe('durable SQL outbox', () => {
 
 				await second.transaction(async (selected) => {
 					await expect(
-						outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
+						outbox.publish(selected, 'orders.created', {}, { workspaceId: null }),
 					).rejects.toThrow('scope');
 					await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow('scope');
 				});
@@ -561,7 +561,7 @@ describe('durable SQL outbox', () => {
 			gate.resolve();
 			expect(await bounded(stale)).toBe(false);
 			await expect(
-				outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
+				outbox.publish(expired, 'orders.created', {}, { workspaceId: null }),
 			).rejects.toThrow();
 			await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
 			expect(await fixture.delivery()).toEqual([]);
@@ -596,7 +596,7 @@ describe('durable SQL outbox', () => {
 							selected,
 							'orders.created',
 							{ amount: 100 },
-							{ id: 'order:1', version: 2, tenantId: null },
+							{ id: 'order:1', version: 2, workspaceId: null },
 						),
 					),
 				).rejects.toThrow('Conflicting');
@@ -948,23 +948,23 @@ describe('durable SQL outbox', () => {
 			);
 		},
 	);
-	test('captured tenant is resolved and missing/incorrect tenants fail closed', async () => {
+	test('captured workspace is resolved and missing/incorrect workspaces fail closed', async () => {
 		const seen: number[] = [];
 
 		await withOutboxes(
 			[
 				{
 					maxAttempts: 1,
-					resolveTenant: async () => tenant,
+					resolveWorkspace: async () => workspace,
 					listeners: [
 						listener(async (event) => {
-							seen.push(Number(event.tenantId));
+							seen.push(Number(event.workspaceId));
 						}),
 					],
 				},
 				{
 					maxAttempts: 1,
-					resolveTenant: async () => null,
+					resolveWorkspace: async () => null,
 					listeners: [
 						listener(async () => {
 							throw new Error('must not run');
@@ -981,18 +981,18 @@ describe('durable SQL outbox', () => {
 
 				const { publish, delivery } = fixture;
 
-				await publish(outbox, 'order:1', { amount: 100 }, tenant.id);
+				await publish(outbox, 'order:1', { amount: 100 }, workspace.id);
 				await outbox.processNext();
 				expect(seen).toEqual([42]);
 
-				await publish(unavailable, 'order:2', { amount: 100 }, tenant.id);
+				await publish(unavailable, 'order:2', { amount: 100 }, workspace.id);
 				await unavailable.processNext();
 				expect((await delivery())[1]?.status).toBe('failed');
 			},
 		);
 	});
-	test('listeners run as a detached tenant snapshot, not the resolver object', async () => {
-		const shared = { id: tenant.id, slug: 'shared', metadata: { plan: 'pro' } };
+	test('listeners run as a detached workspace snapshot, not the resolver object', async () => {
+		const shared = { id: workspace.id, slug: 'shared', metadata: { plan: 'pro' } };
 
 		const seen: unknown[] = [];
 
@@ -1000,13 +1000,13 @@ describe('durable SQL outbox', () => {
 			[
 				{
 					maxAttempts: 1,
-					resolveTenant: async () => shared,
+					resolveWorkspace: async () => shared,
 					listeners: [
 						listener(async () => {
 							// A resolver cache handing the same object to other work mutates it.
 							shared.id = 99;
 							shared.metadata.plan = 'free';
-							const active = currentTenant();
+							const active = currentWorkspace();
 
 							seen.push(active, Object.isFrozen(active), active === shared);
 						}),
@@ -1020,10 +1020,10 @@ describe('durable SQL outbox', () => {
 					throw Error('Missing fixture coordinator');
 				}
 
-				await fixture.publish(outbox, 'order:1', { amount: 100 }, tenant.id);
+				await fixture.publish(outbox, 'order:1', { amount: 100 }, workspace.id);
 				await outbox.processNext();
 				expect(seen).toEqual([
-					{ id: tenant.id, slug: 'shared', metadata: { plan: 'pro' } },
+					{ id: workspace.id, slug: 'shared', metadata: { plan: 'pro' } },
 					true,
 					false,
 				]);
@@ -1539,7 +1539,7 @@ describe('durable SQL outbox', () => {
 				await fixture.transaction(async (selected) => {
 					await sessionSql(selected).unsafe('INSERT INTO business VALUES (1)');
 					await expectNativeFailure(
-						outbox.publish(selected, 'orders.created', 1, { tenantId: null }),
+						outbox.publish(selected, 'orders.created', 1, { workspaceId: null }),
 						'delivery rejected',
 					);
 				});
@@ -1906,31 +1906,31 @@ describe('durable SQL outbox', () => {
 
 				await expect(
 					fixture.run((database) =>
-						outbox.publish(database as never, 'orders.created', 1, { tenantId: null }),
+						outbox.publish(database as never, 'orders.created', 1, { workspaceId: null }),
 					),
 				).rejects.toThrow('transaction');
 				await expect(publish(outbox, 'bad id')).rejects.toThrow('identifier');
 				await expect(publish(outbox, 'valid', undefined)).rejects.toThrow('oversized');
 				await expect(
 					fixture.transaction((selected) =>
-						outbox.publish(selected, 'orders.created', undefined, { tenantId: null }),
+						outbox.publish(selected, 'orders.created', undefined, { workspaceId: null }),
 					),
 				).rejects.toThrow('payload');
 				await expect(
 					fixture.transaction((selected) =>
-						outbox.publish(selected, 'missing', 1, { tenantId: null }),
+						outbox.publish(selected, 'missing', 1, { workspaceId: null }),
 					),
 				).rejects.toThrow('No durable');
 				await expect(
 					fixture.transaction((selected) =>
-						outbox.publish(selected, 'orders.created', 1, { version: 0, tenantId: null }),
+						outbox.publish(selected, 'orders.created', 1, { version: 0, workspaceId: null }),
 					),
 				).rejects.toThrow('positive integer');
 				expect(() =>
 					createSqlOutboxBindings({
 						invoke: fixture.invoke,
 						connection: 'main',
-						tenancy: 'none',
+						workspaces: false,
 						leaseMs: 10,
 						listeners: [],
 					}),
@@ -1939,7 +1939,7 @@ describe('durable SQL outbox', () => {
 					createSqlOutboxBindings({
 						invoke: fixture.invoke,
 						connection: 'main',
-						tenancy: 'none',
+						workspaces: false,
 						maxAttempts: 0,
 						listeners: [],
 					}),
@@ -1948,7 +1948,7 @@ describe('durable SQL outbox', () => {
 					createSqlOutboxBindings({
 						invoke: fixture.invoke,
 						connection: 'main',
-						tenancy: 'none',
+						workspaces: false,
 						listeners: [listener(async () => {}), listener(async () => {})],
 					}),
 				).toThrow('unique');
@@ -1965,7 +1965,7 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 		throw new Error('Invalid declarations must never invoke application work');
 	};
 
-	const options = { invoke, connection: 'main', tenancy: 'none' as const, listeners: [] };
+	const options = { invoke, connection: 'main', workspaces: false, listeners: [] };
 
 	for (const invalid of [
 		undefined,
@@ -1975,11 +1975,11 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 		{ ...options, invoke: {} },
 		{ ...options, connection: undefined },
 		{ ...options, connection: ' ' },
-		{ ...options, tenancy: undefined },
-		{ ...options, tenancy: 'unsupported' },
+		{ ...options, workspaces: undefined },
+		{ ...options, workspaces: 'unsupported' },
 	]) {
 		expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
-			'Explicit outbox owner, connection and tenancy are required.',
+			'Explicit outbox owner, connection and workspaces are required.',
 		);
 	}
 
@@ -2056,11 +2056,11 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 
 	Object.defineProperty(branded, ownerBrand, { value: branded });
 	Object.freeze(branded);
-	expect(() => new SqlOutbox({ owner: branded, tenancy: 'rls', listeners: [] } as never)).toThrow(
-		'RLS outbox requires a distinct operations connection.',
+	expect(() => new SqlOutbox({ owner: branded, workspaces: true, listeners: [] } as never)).toThrow(
+		'An outbox with workspaces requires a distinct operations connection.',
 	);
 	for (const owner of [undefined, null, {}, Object.freeze({})]) {
-		expect(() => new SqlOutbox({ owner, tenancy: 'none', listeners: [] } as never)).toThrow(
+		expect(() => new SqlOutbox({ owner, workspaces: false, listeners: [] } as never)).toThrow(
 			'Outbox requires its original graph-owned identity.',
 		);
 	}
@@ -2121,7 +2121,7 @@ test('public selected publication rejects malformed immutable origin and option 
 		const binding = createSqlOutboxBindings({
 			invoke: (input, work) => canonical(input, work),
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			listeners: [listener(async () => {})],
 		});
 
@@ -2154,18 +2154,20 @@ test('public selected publication rejects malformed immutable origin and option 
 			for (const origin of origins) {
 				const before = statements;
 
-				// Malformed tenants never reach the outbox: admission rejects the envelope.
+				// Malformed workspaces never reach the outbox: admission rejects the envelope.
 				await expect(
-					canonical({ kind: 'command', tenant: origin as never }, () => {
+					canonical({ kind: 'command', workspace: origin as never }, () => {
 						throw new Error('must not run');
 					}),
-				).rejects.toThrow(/Execution tenant requires a positive integer id|Unknown execution data/);
+				).rejects.toThrow(
+					/Execution workspace requires a positive integer id|Unknown execution data/,
+				);
 				expect(statements).toBe(before);
 			}
 
 			let getterEffects = 0;
 
-			const accessor = Object.defineProperty({}, 'tenantId', {
+			const accessor = Object.defineProperty({}, 'workspaceId', {
 				get() {
 					getterEffects++;
 
@@ -2173,9 +2175,9 @@ test('public selected publication rejects malformed immutable origin and option 
 				},
 			});
 
-			await canonical({ kind: 'command', tenant: { id: 42 } }, (ports) =>
+			await canonical({ kind: 'command', workspace: { id: 42 } }, (ports) =>
 				ports.database.transaction(async (selected) => {
-					for (const options of [Object.create({ tenantId: 42 }), accessor]) {
+					for (const options of [Object.create({ workspaceId: 42 }), accessor]) {
 						const before = statements;
 
 						await expect(
@@ -2191,8 +2193,8 @@ test('public selected publication rejects malformed immutable origin and option 
 					const before = statements;
 
 					await expect(
-						outbox.publish(selected, 'orders.created', {}, { tenantId: 43 }),
-					).rejects.toThrow('Outbox publication tenant must match its immutable execution.');
+						outbox.publish(selected, 'orders.created', {}, { workspaceId: 43 }),
+					).rejects.toThrow('Outbox publication workspace must match its immutable execution.');
 					expect(statements).toBe(before);
 					const coercible = {
 						get length() {
@@ -2215,10 +2217,15 @@ test('public selected publication rejects malformed immutable origin and option 
 							outbox.getDelivery(selected, 'valid-origin', value as never),
 						).rejects.toThrow('Invalid durable event/listener identifier.');
 						await expect(
-							outbox.publish(selected, value as never, {}, { tenantId: 42 }),
+							outbox.publish(selected, value as never, {}, { workspaceId: 42 }),
 						).rejects.toThrow('Invalid durable event/listener identifier.');
 						await expect(
-							outbox.publish(selected, 'orders.created', {}, { tenantId: 42, id: value as never }),
+							outbox.publish(
+								selected,
+								'orders.created',
+								{},
+								{ workspaceId: 42, id: value as never },
+							),
 						).rejects.toThrow('Invalid durable event/listener identifier.');
 						expect(statements).toBe(before);
 						expect(getterEffects).toBe(0);
@@ -2235,10 +2242,10 @@ test('public selected publication rejects malformed immutable origin and option 
 			await owner.run(async (db) => {
 				expect(
 					await db.execute({
-						text: 'SELECT id,tenant_id::int AS tenant_id FROM strata_outbox_event',
+						text: 'SELECT id,workspace_id::int AS workspace_id FROM strata_outbox_event',
 						params: [],
 					}),
-				).toEqual([{ id: 'valid-origin', tenant_id: 42 }]);
+				).toEqual([{ id: 'valid-origin', workspace_id: 42 }]);
 			});
 		} finally {
 			await owner.close();
@@ -2310,7 +2317,7 @@ test('outbox binding captures each public option once and uses only the validate
 	await withIsolatedPostgres(async (database) => {
 		let canonical: PersistenceInvocation;
 
-		const reads = { invoke: 0, connection: 0, tenancy: 0, listeners: 0 };
+		const reads = { invoke: 0, connection: 0, workspaces: 0, listeners: 0 };
 
 		let effects = 0;
 
@@ -2333,10 +2340,10 @@ test('outbox binding captures each public option once and uses only the validate
 
 				return reads.connection === 1 ? 'main' : 'missing';
 			},
-			get tenancy() {
-				reads.tenancy++;
+			get workspaces() {
+				reads.workspaces++;
 
-				return reads.tenancy === 1 ? 'none' : 'unsupported';
+				return reads.workspaces === 1 ? false : 'unsupported';
 			},
 			get listeners() {
 				reads.listeners++;
@@ -2347,7 +2354,7 @@ test('outbox binding captures each public option once and uses only the validate
 
 		const binding = createSqlOutboxBindings(options as never);
 
-		expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
+		expect(reads).toEqual({ invoke: 1, connection: 1, workspaces: 1, listeners: 1 });
 		const owner = await createNativePersistenceApplication(
 			{
 				preparation: [binding.token],
@@ -2364,12 +2371,12 @@ test('outbox binding captures each public option once and uses only the validate
 			await owner.run((db) => createOutboxMigration('captured').up(sessionSql(db)));
 			await canonical({ kind: 'command' }, (ports) =>
 				ports.database.transaction((selected) =>
-					outbox.publish(selected, 'orders.created', {}, { tenantId: null, id: 'captured' }),
+					outbox.publish(selected, 'orders.created', {}, { workspaceId: null, id: 'captured' }),
 				),
 			);
 			expect(await outbox.processNext()).toBe(true);
 			expect(effects).toBe(1);
-			expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
+			expect(reads).toEqual({ invoke: 1, connection: 1, workspaces: 1, listeners: 1 });
 			await owner.run(async (db) => {
 				expect(await outbox.getDelivery(db, 'captured', 'receipt')).toEqual({
 					status: 'completed',
@@ -2380,7 +2387,7 @@ test('outbox binding captures each public option once and uses only the validate
 		} finally {
 			await owner.close();
 		}
-		for (const field of ['invoke', 'connection', 'tenancy'] as const) {
+		for (const field of ['invoke', 'connection', 'workspaces'] as const) {
 			let count = 0;
 
 			const invalid = {
@@ -2388,7 +2395,7 @@ test('outbox binding captures each public option once and uses only the validate
 					throw new Error('Invalid binding cannot run');
 				},
 				connection: 'main',
-				tenancy: 'none',
+				workspaces: false,
 				listeners: [],
 			};
 
@@ -2401,7 +2408,7 @@ test('outbox binding captures each public option once and uses only the validate
 				},
 			});
 			expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
-				'Explicit outbox owner, connection and tenancy are required.',
+				'Explicit outbox owner, connection and workspaces are required.',
 			);
 			expect(count).toBe(1);
 		}
@@ -2422,7 +2429,7 @@ test('delegated original invocation protocol faults bound retries and preserve u
 
 		const binding = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			listeners: [
 				listener(async () => {
 					effects++;

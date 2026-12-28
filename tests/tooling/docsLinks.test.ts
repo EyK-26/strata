@@ -31,7 +31,7 @@ describe('docs link check', () => {
 	test('derives GitHub heading anchors, including repeated headings', () => {
 		expect(headingSlug('Run `bun strata dev`')).toBe('run-bun-strata-dev');
 		expect(headingSlug('Opt-in SQL outbox observations')).toBe('opt-in-sql-outbox-observations');
-		expect(headingSlug('Tenancy & RLS (PostgreSQL)')).toBe('tenancy--rls-postgresql');
+		expect(headingSlug('Workspaces & RLS (PostgreSQL)')).toBe('workspaces--rls-postgresql');
 		expect([...anchorsOf('# A\n\n## B\n\n## B\n\n```\n# C\n```\n')]).toEqual(['a', 'b', 'b-1']);
 	});
 

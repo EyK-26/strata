@@ -54,7 +54,7 @@ function fixture(
 				},
 				memberships: async () => [],
 				workspaceAbilities: () => [],
-				tenant: async () => ({ id: 1, slug: 'fixture' }),
+				workspace: async () => ({ id: 1, slug: 'fixture' }),
 			}),
 		}),
 	);

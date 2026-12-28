@@ -4,7 +4,7 @@ import type { SelectedSession } from '#core/contracts/persistence';
 /** Runs `work` with a setting of the transaction, which has its previous value afterwards. */
 async function withSetting<T>(
 	db: SelectedSession,
-	name: 'app.tenant_id' | 'app.bypass_identifier',
+	name: 'app.workspace_id' | 'app.account_identifier',
 	value: number | string,
 	work: () => Promise<T>,
 ): Promise<T> {
@@ -35,11 +35,11 @@ export const inAccountScope = <T>(
 	db: SelectedSession,
 	identifier: number | string,
 	work: () => Promise<T>,
-): Promise<T> => withSetting(db, 'app.bypass_identifier', identifier, work);
+): Promise<T> => withSetting(db, 'app.account_identifier', identifier, work);
 
 /** Runs `work` where the transaction also names this workspace. */
 export const inWorkspaceScope = <T>(
 	db: SelectedSession,
-	tenantId: number,
+	workspaceId: number,
 	work: () => Promise<T>,
-): Promise<T> => withSetting(db, 'app.tenant_id', tenantId, work);
+): Promise<T> => withSetting(db, 'app.workspace_id', workspaceId, work);

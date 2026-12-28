@@ -25,7 +25,7 @@ type Kernel = ReturnType<typeof createHttpKernel>;
 
 /** The page names the browser account routes render, for the features that are on. */
 export function accountPages({
-	rls,
+	workspaces,
 	mfa,
 	emailVerification,
 }: AccountRouteFeatures): readonly string[] {
@@ -35,7 +35,7 @@ export function accountPages({
 		'forgot-password',
 		'reset-password',
 		'account',
-		...(rls ? ['invitation', 'members'] : []),
+		...(workspaces ? ['invitation', 'members'] : []),
 		...(emailVerification ? ['verify-email'] : []),
 		...(mfa ? ['mfa-challenge', 'mfa-setup', 'confirm-password'] : []),
 	];
@@ -53,10 +53,10 @@ export function accountBrowserRoutes(
 		throw new TypeError('Browser account routes need flash messages.');
 	}
 
-	const { rls, mfa, emailVerification, passkeys, github, oidc, saml } = features;
+	const { workspaces, mfa, emailVerification, passkeys, github, oidc, saml } = features;
 
 	const controller = new AccountWebController({ ...services, flash }, views, {
-		rls,
+		workspaces,
 		emailVerification,
 		passkeys,
 		github,
@@ -116,7 +116,7 @@ export function accountBrowserRoutes(
 		},
 	};
 
-	if (rls) {
+	if (workspaces) {
 		const members = new MembersWebController({ ...services, flash }, views);
 
 		// The rules of the JSON routes of the workspace's memberships.

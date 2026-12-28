@@ -90,7 +90,7 @@ async function accountEmails(
 }
 
 async function withApp(
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	verify: (app: string, admin: SQL) => Promise<void>,
 	frontend: 'react' | 'api' = 'react',
 	features: readonly string[] = [],
@@ -109,7 +109,7 @@ async function withApp(
 		const flags = parseFlags([
 			'app',
 			`--frontend=${frontend}`,
-			`--tenancy=${tenancy}`,
+			...(workspaces ? ['--workspaces'] : []),
 			'--api-tokens',
 			'--registration',
 			...features,
@@ -131,8 +131,7 @@ async function withApp(
 			APP_KEY_PREFIX: name,
 			FRONTEND_MODE: frontend,
 			AUTH_DEV_HEADERS: 'false',
-			TENANCY_DRIVER: tenancy,
-			TENANT_DEV_HEADERS: tenancy === 'rls' ? 'true' : 'false',
+			WORKSPACE_DEV_HEADERS: workspaces ? 'true' : 'false',
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -156,7 +155,7 @@ async function withApp(
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			operations = await createOperationsRole(a.href);
 			process.env.OPERATIONS_DATABASE_URL = operations.url;
 		}
@@ -196,9 +195,11 @@ async function client(
 	email: string,
 	password: string,
 	proofs?: readonly string[],
-	tenant?: number,
+	workspace?: number,
 ) {
-	const workspace: Record<string, string> = tenant ? { 'x-tenant-id': String(tenant) } : {};
+	const workspaceHeader: Record<string, string> = workspace
+		? { 'x-workspace-id': String(workspace) }
+		: {};
 
 	let proofIndex = 0;
 
@@ -226,7 +227,7 @@ async function client(
 			redirect: 'manual',
 			signal: options.signal,
 			headers: {
-				...workspace,
+				...workspaceHeader,
 				origin,
 				cookie,
 				accept: form ? 'text/html' : 'application/json',
@@ -274,7 +275,7 @@ async function client(
 			request('/api/v1/auth/me').then((r) => r.status),
 			...bearers.map((bearer) =>
 				fetch(`${origin}/api/v1/auth/me`, {
-					headers: { ...workspace, authorization: `Bearer ${bearer}` },
+					headers: { ...workspaceHeader, authorization: `Bearer ${bearer}` },
 				}).then((r) => r.status),
 			),
 		]);
@@ -313,9 +314,9 @@ async function client(
 }
 
 test.skipIf(!adminSource || !runtimeSource)(
-	'generated enrollment without tenancy rolls back every write boundary and recovers an unreceived success without replaying secrets',
+	'generated enrollment without workspaces rolls back every write boundary and recovers an unreceived success without replaying secrets',
 	async () =>
-		withApp('none', async (app, admin) => {
+		withApp(false, async (app, admin) => {
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const {
@@ -589,7 +590,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 test.skipIf(!adminSource || !runtimeSource)(
 	'generated Postgres RLS enrollment races disclose only the winning recovery page before and after MFA reset',
 	async () =>
-		withApp('rls', async (app, admin) => {
+		withApp(true, async (app, admin) => {
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const {
@@ -660,7 +661,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(role.rolsuper).toBe(false);
 				expect(role.rolbypassrls).toBe(false);
 				await admin.unsafe(
-					"INSERT INTO tenant (id,slug) VALUES (2,'race-initial'),(3,'neighbor'),(4,'race-replacement')",
+					"INSERT INTO workspaces (id,slug) VALUES (2,'race-initial'),(3,'neighbor'),(4,'race-replacement')",
 				);
 				const password = 'Initial!Password123';
 
@@ -677,20 +678,20 @@ test.skipIf(!adminSource || !runtimeSource)(
 				);
 
 				await admin.unsafe(
-					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(3,$1,'member','active')",
+					"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES(3,$1,'member','active')",
 					[neighbor.get('id')],
 				);
 
 				// Development workspace selection supplies neither identity nor unscoped SQL access.
 				expect(
 					(
-						await fetch(`${origin}/api/v1/auth/me?tenant_id=3&bypass_rls=true`, {
-							headers: { 'x-tenant-id': '3' },
+						await fetch(`${origin}/api/v1/auth/me?workspace_id=3&bypass_rls=true`, {
+							headers: { 'x-workspace-id': '3' },
 						})
 					).status,
 				).toBe(401);
 				const denied = await boot.invoke(
-					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.no-url-tenant-grant' } },
+					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.no-url-workspace-grant' } },
 					({ database }: ExecutionPersistence) =>
 						database.execute({ text: 'SELECT id FROM users', params: [] }),
 				);
@@ -704,7 +705,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				for (const replacement of [false, true]) {
 					const email = `race-${replacement}@example.test`;
 
-					const tenant = replacement ? 4 : 2;
+					const workspace = replacement ? 4 : 2;
 
 					const user = await run(async (database) =>
 						selectedUsers(database).create(
@@ -721,12 +722,12 @@ test.skipIf(!adminSource || !runtimeSource)(
 					const id = Number(user.get('id'));
 
 					await admin.unsafe(
-						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES($1,$2,'member','active')",
-						[tenant, id],
+						"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES($1,$2,'member','active')",
+						[workspace, id],
 					);
 
 					if (replacement) {
-						const initial = await client(origin, email, password, undefined, tenant);
+						const initial = await client(origin, email, password, undefined, workspace);
 
 						expect((await initial.confirm()).status).toBe(302);
 						const previousProposal = await initial.setup();
@@ -749,8 +750,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, undefined, tenant),
-						client(origin, email, password, undefined, tenant),
+						client(origin, email, password, undefined, workspace),
+						client(origin, email, password, undefined, workspace),
 					]);
 
 					for (const actor of actors) {
@@ -838,7 +839,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					expect(await actors[1 - winner]?.statuses()).toEqual([401, 401]);
 
 					expect(await other.statuses()).toEqual([200, 200]);
-					const login = await client(origin, email, password, codes, tenant);
+					const login = await client(origin, email, password, codes, workspace);
 
 					expect(await login.statuses()).toEqual([200, 200]);
 				}
@@ -855,7 +856,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace grants follow live membership, assurance and explicit token scope',
 	async () =>
-		withApp('rls', async (app, db) => {
+		withApp(true, async (app, db) => {
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
@@ -873,13 +874,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const password = 'Initial!Password123';
 
-				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
+				await db.unsafe("INSERT INTO workspaces(id,slug) VALUES(2,'other')");
 				await db.unsafe(
 					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at) VALUES('Lead',$1,$2,$3,true,now())",
 					[stored.email, stored.email_lookup, await hashPassword(password)],
 				);
 				await db.unsafe(
-					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES (1,1,'owner','active'),(2,1,'member','active')",
+					"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES (1,1,'owner','active'),(2,1,'member','active')",
 				);
 				const initial = await client(origin, email, password, undefined, 1);
 
@@ -917,36 +918,36 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const csrf = await jsonCsrfHeaders(origin);
 
-				const issue = async (tenant: number, index: number, abilities: string[]) =>
+				const issue = async (workspace: number, index: number, abilities: string[]) =>
 					fetch(`${origin}/api/v1/auth/tokens`, {
 						method: 'POST',
-						headers: { ...csrf.headers, 'x-tenant-id': String(tenant) },
+						headers: { ...csrf.headers, 'x-workspace-id': String(workspace) },
 						body: JSON.stringify({ email, password, mfa_code: codes[index], abilities }),
 					});
 
 				const session = await fetch(`${origin}/api/v1/auth/login`, {
 					method: 'POST',
-					headers: { ...csrf.headers, 'x-tenant-id': '1' },
+					headers: { ...csrf.headers, 'x-workspace-id': '1' },
 					body: JSON.stringify({ email, password, mfa_code: codes[0] }),
 				});
 
 				expect(session.status).toBe(200);
 				const cookie = mergeCookies(session, csrf.cookie);
 
-				const visit = (tenant: number, token?: string) =>
+				const visit = (workspace: number, token?: string) =>
 					fetch(`${origin}/api/v1/auth/me`, {
 						headers: {
-							'x-tenant-id': String(tenant),
+							'x-workspace-id': String(workspace),
 							...(token ? { authorization: `Bearer ${token}` } : { cookie }),
 						},
 					});
 
-				const manage = (tenant: number, token?: string) =>
+				const manage = (workspace: number, token?: string) =>
 					fetch(`${origin}/api/v1/workspace/memberships`, {
 						method: 'POST',
 						headers: {
 							'content-type': 'application/json',
-							'x-tenant-id': String(tenant),
+							'x-workspace-id': String(workspace),
 							...(token
 								? { authorization: `Bearer ${token}` }
 								: { origin, cookie, 'x-csrf-token': csrfCookieValue(cookie) ?? '' }),
@@ -983,19 +984,19 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect((await manage(1, token)).status).toBe(404);
 				expect((await manage(2, token)).status).toBe(403);
 				await db.unsafe('UPDATE users SET is_admin=false');
-				await db.unsafe("UPDATE workspace_memberships SET role='admin' WHERE tenant_id=1");
+				await db.unsafe("UPDATE workspace_memberships SET role='admin' WHERE workspace_id=1");
 				expect(await grants(await visit(1, token))).toEqual(['workspace:manage']);
 				expect((await issue(1, 4, ['workspace:manage'])).status).toBe(200);
 				await db.unsafe('UPDATE users SET email_verified_at=NULL');
 				expect(await grants(await visit(1, token))).toEqual([]);
 				await db.unsafe('UPDATE users SET email_verified_at=now()');
-				await db.unsafe("UPDATE workspace_memberships SET role='member' WHERE tenant_id=1");
+				await db.unsafe("UPDATE workspace_memberships SET role='member' WHERE workspace_id=1");
 				expect(await grants(await visit(1, token))).toEqual([]);
 				expect((await manage(1, token)).status).toBe(403);
-				await db.unsafe("UPDATE workspace_memberships SET status='suspended' WHERE tenant_id=1");
+				await db.unsafe("UPDATE workspace_memberships SET status='suspended' WHERE workspace_id=1");
 				expect((await manage(1, token)).status).toBe(403);
 				expect((await issue(1, 5, ['profile:read'])).status).toBe(403);
-				await db.unsafe('DELETE FROM workspace_memberships WHERE tenant_id=1');
+				await db.unsafe('DELETE FROM workspace_memberships WHERE workspace_id=1');
 				expect((await visit(1, token)).status).toBe(401);
 				expect((await manage(1)).status).toBe(403);
 				const account = await visit(1);
@@ -1016,7 +1017,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 test.skipIf(!adminSource || !runtimeSource)(
 	'generated RLS invitations reveal no account and admit only the invited email',
 	async () =>
-		withApp('rls', async (app, db) => {
+		withApp(true, async (app, db) => {
 			await encryptAccountEmails(app);
 
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
@@ -1058,7 +1059,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const hashed = await hashPassword(password);
 
-				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
+				await db.unsafe("INSERT INTO workspaces(id,slug) VALUES(2,'other')");
 				const account = async (name: string, verified = true) => {
 					const columns = emailColumns(`${name}@example.test`);
 
@@ -1076,7 +1077,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					const post = async (path: string, body: object) => {
 						const response = await fetch(`${origin}${path}`, {
 							method: 'POST',
-							headers: { ...headers, cookie, 'x-tenant-id': '1' },
+							headers: { ...headers, cookie, 'x-workspace-id': '1' },
 							body: JSON.stringify(body),
 						});
 
@@ -1093,7 +1094,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					return {
 						list: async () => {
 							const response = await fetch(`${origin}/api/v1/workspace/invitations`, {
-								headers: { cookie, 'x-tenant-id': '1' },
+								headers: { cookie, 'x-workspace-id': '1' },
 							});
 
 							const body = (await response.json()) as {
@@ -1147,7 +1148,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const memberships = (id: number) =>
 					db.unsafe(
-						'SELECT tenant_id, role, status FROM workspace_memberships WHERE user_id=$1 ORDER BY tenant_id',
+						'SELECT workspace_id, role, status FROM workspace_memberships WHERE user_id=$1 ORDER BY workspace_id',
 						[id],
 					);
 
@@ -1170,7 +1171,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const awayId = await account('away');
 
 				await db.unsafe(
-					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES (2,$1,'member','active')",
+					"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES (2,$1,'member','active')",
 					[awayId],
 				);
 
@@ -1246,13 +1247,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				expect((await invitee.accept()).status).toBe(200);
 				expect(await memberships(knownId)).toEqual([
-					{ tenant_id: 1, role: 'member', status: 'active' },
+					{ workspace_id: 1, role: 'member', status: 'active' },
 				]);
 				expect(await invitee.accept()).toEqual(none);
 				expect((await (await visitor('away')).accept()).status).toBe(200);
 				expect(await memberships(awayId)).toEqual([
-					{ tenant_id: 1, role: 'admin', status: 'active' },
-					{ tenant_id: 2, role: 'member', status: 'active' },
+					{ workspace_id: 1, role: 'admin', status: 'active' },
+					{ workspace_id: 2, role: 'member', status: 'active' },
 				]);
 
 				// An account registered after its invitation can accept it too.
@@ -1341,7 +1342,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				// One workspace mails a bounded number of addresses in a window.
 				await db.unsafe(`INSERT INTO workspace_invitations
-					(tenant_id, email_lookup, email, role, created_at, expires_at, mailed_at)
+					(workspace_id, email_lookup, email, role, created_at, expires_at, mailed_at)
 					SELECT 1, 'filler-' || n, 'filler', 'member', now(), now(), now()
 					FROM generate_series(1, 50) n`);
 				expect((await owner.command(invite('one-too-many'))).status).toBe(429);
@@ -1368,7 +1369,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const unreadableId = readable.body.invitations[1]?.id ?? '';
 
 				const elsewhere = await db.unsafe(
-					`INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+					`INSERT INTO workspace_invitations (workspace_id, email_lookup, email, role, created_at, expires_at)
 					VALUES (2, 'elsewhere', 'enc:v2:retired:AAAA', 'member', now(), now() + interval '1 day')
 					RETURNING id`,
 				);
@@ -1379,7 +1380,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(await invitations()).toBe(3);
 				expect((await owner.command(revokeById(unreadableId))).status).toBe(200);
 				expect(await invitations()).toBe(2);
-				await db.unsafe('DELETE FROM workspace_invitations WHERE tenant_id = 2');
+				await db.unsafe('DELETE FROM workspace_invitations WHERE workspace_id = 2');
 
 				// Listing removes what is over once its mail window has passed, without an invitation.
 				const rows = async () =>
@@ -1410,7 +1411,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await owner.command(invite('known'));
 				expect(await invitee.accept()).toEqual(none);
 				expect(await memberships(knownId)).toEqual([
-					{ tenant_id: 1, role: 'member', status: 'suspended' },
+					{ workspace_id: 1, role: 'member', status: 'suspended' },
 				]);
 
 				// The invitation names an address: another address no longer matches.
@@ -1440,7 +1441,7 @@ for (const frontend of ['react', 'api'] as const) {
 		`generated ${frontend} MFA setup asks for confirmation and keeps one secret`,
 		async () =>
 			withApp(
-				'none',
+				false,
 				async (app, db) => {
 					Object.assign(process.env, {
 						GITHUB_CLIENT_ID: 'fixture-client',

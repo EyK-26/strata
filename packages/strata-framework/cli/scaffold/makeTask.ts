@@ -10,15 +10,15 @@ async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void>
 
 	const task = toKebabCase(parts.join('-'));
 
-	const rls = (await scaffoldChoices())?.tenancy === 'rls';
+	const workspaces = (await scaffoldChoices())?.workspaces;
 
 	const content = `import type { ApplicationSchedule } from "@getstrata/framework/schedule";
 
 export function register${name}(schedule: ApplicationSchedule): void {
-  schedule.${rls ? 'forEachTenant' : 'task'}("@daily", "${task}", async ({ database, signal }) => {
+  schedule.${workspaces ? 'forEachWorkspace' : 'task'}("@daily", "${task}", async ({ database, signal }) => {
     signal.throwIfAborted();
 
-    // Replace this query with ${rls ? 'work for the selected workspace' : 'the scheduled work'}.
+    // Replace this query with ${workspaces ? 'work for the selected workspace' : 'the scheduled work'}.
     await database.execute({ text: "SELECT 1", params: [] });
   });
 }

@@ -1,4 +1,4 @@
-import { assertSafeIdentifier } from '../../tenant/tenantRlsPolicy.ts';
+import { assertSafeIdentifier } from '../../workspace/workspaceRlsPolicy.ts';
 
 /** A table whose rows stop a rollback: every row, or those `holding` selects. */
 type GuardedTable = string | Readonly<{ name: string; holding: string }>;

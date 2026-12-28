@@ -143,7 +143,7 @@ class CompositeGuard implements AuthGuard {
 }
 
 interface AuthManagerOptions {
-	/** Optional pre-selection ceiling for stored token scopes in workspace applications. */
+	/** Optional pre-selection ceiling for stored token scopes in an application with workspaces. */
 	credentialCeiling?: () => readonly string[];
 	/** Current trusted role grants, captured once. Missing roles are passed as an empty string. */
 	roleAbilities?: RoleAbilityResolver;

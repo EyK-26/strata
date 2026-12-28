@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ScopedPolicy } from '#core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
+import { createIdentifierLookups } from '#core/workspace/scopedDatabasePolicy';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 
@@ -30,9 +30,9 @@ function shared(database: DatabaseSession, policy: ScopedPolicy) {
 }
 
 async function read(child: TransactionSession) {
-	const [row] = await child.execute<{ identifier: string; tenant: string; backend: number }>({
-		text: `SELECT current_setting('app.bypass_identifier', true) AS identifier,
-      current_setting('app.tenant_id', true) AS tenant, txid_current()::text AS backend`,
+	const [row] = await child.execute<{ identifier: string; workspace: string; backend: number }>({
+		text: `SELECT current_setting('app.account_identifier', true) AS identifier,
+      current_setting('app.workspace_id', true) AS workspace, txid_current()::text AS backend`,
 		params: [],
 	});
 
@@ -42,7 +42,7 @@ async function read(child: TransactionSession) {
 const pinned = (identifier: string) => ({ kind: 'identifier', identifier }) as const;
 
 describe('lookups that share a transaction', () => {
-	test('each runs under its own identifier and no tenant, in one transaction', () =>
+	test('each runs under its own identifier and no workspace, in one transaction', () =>
 		onOneConnection(async (database, policy) => {
 			const lookups = shared(database, policy);
 
@@ -51,7 +51,7 @@ describe('lookups that share a transaction', () => {
 				await lookups.policy.run(database, pinned(' second '), read),
 			]);
 
-			expect(rows.map((row) => [row?.identifier, row?.tenant])).toEqual([
+			expect(rows.map((row) => [row?.identifier, row?.workspace])).toEqual([
 				['first', ''],
 				['second', ''],
 			]);

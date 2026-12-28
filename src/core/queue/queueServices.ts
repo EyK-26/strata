@@ -7,19 +7,20 @@ import type { DatabaseSession } from '../database/session';
 import { withoutRequestLanguage } from '../language/language';
 import { describeThrownValue } from '../logging/transportErrorCodes';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
+import type { WorkspaceResolver } from '../workspace/requestWorkspace';
 import {
-	runWithTenant,
-	snapshotTenantContext,
-	type TenantContext,
-	tenantContext,
-} from '../tenant/tenantContext';
-import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
+	runWithWorkspace,
+	snapshotWorkspaceContext,
+	type WorkspaceContext,
+	workspaceContext,
+} from '../workspace/workspaceContext';
+import { runWithWorkspaceDatabase } from '../workspace/workspaceDatabaseScope';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobAttemptContext } from './job';
 import type { QueueJobIdentityFields } from './jobEnvelope';
-import { QueueJobTenantError } from './jobTenantError';
+import { QueueJobWorkspaceError } from './jobWorkspaceError';
 import { type QueueHandoff, QueueHandoffError, type QueueIdentity } from './queueHandoff';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { FailedJobId } from './types';
@@ -58,7 +59,7 @@ interface QueueServices extends Pick<
 > {
 	assertStorageReady(): Promise<void>;
 	countForMetrics(): Promise<number>;
-	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
+	/** Verify identity and execution shape without opening an execution or resolving a workspace. */
 	admit(job: QueueJobIdentityFields, context: JobAttemptContext): QueueAttemptAdmission;
 	runAttempt(
 		envelope: QueueJobIdentityFields,
@@ -67,16 +68,13 @@ interface QueueServices extends Pick<
 	): Promise<void>;
 }
 
-/** Resolves a tenant id from the application's tenant source; `null` when it does not exist. */
-type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
-
 interface QueueInvocationConfig {
-	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
+	/** Failure storage may use a separate session. Workspace jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache'>>;
 	readonly invoke: QueueInvocation;
-	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
-	readonly resolveTenant?: QueueTenantResolver;
+	/** Required for jobs whose verified envelope names a workspace; they fail closed without it. */
+	readonly resolveWorkspace?: WorkspaceResolver;
 	readonly attemptEnvelope: (
 		job: QueueJobIdentityFields,
 		context: JobAttemptContext,
@@ -86,29 +84,32 @@ interface QueueInvocationConfig {
 }
 
 /**
- * A job's envelope names its tenant by id only. The tenant is resolved from the application's
- * tenant source before the attempt runs, so the job sees current tenant data, and a job for a
- * tenant that no longer exists fails instead of running with partial identity.
+ * A job's envelope names its workspace by id only. The workspace is resolved from the application's
+ * workspace source before the attempt runs, so the job sees current workspace data, and a job for a
+ * workspace that no longer exists fails instead of running with partial identity.
  */
-async function resolveJobTenant(
-	tenant: ExecutionEnvelope['tenant'],
-	resolve: QueueTenantResolver | undefined,
-): Promise<TenantContext | undefined> {
-	if (tenant === undefined) {
+async function resolveJobWorkspace(
+	workspace: ExecutionEnvelope['workspace'],
+	resolve: WorkspaceResolver | undefined,
+): Promise<WorkspaceContext | undefined> {
+	if (workspace === undefined) {
 		return undefined;
 	}
 
 	if (!resolve) {
-		throw new QueueJobTenantError('Queue jobs with a tenant require a tenant resolver.', true);
+		throw new QueueJobWorkspaceError(
+			'Queue jobs with a workspace require a workspace resolver.',
+			true,
+		);
 	}
 
-	let resolved: TenantContext | null;
+	let resolved: WorkspaceContext | null;
 
 	try {
-		resolved = await resolve(tenant.id);
+		resolved = await resolve(workspace.id);
 	} catch (error) {
-		throw new QueueJobTenantError(
-			`Queue job tenant lookup failed: ${describeThrownValue(error, 'message')}`,
+		throw new QueueJobWorkspaceError(
+			`Queue job workspace lookup failed: ${describeThrownValue(error, 'message')}`,
 			false,
 			{
 				cause: error,
@@ -116,16 +117,16 @@ async function resolveJobTenant(
 		);
 	}
 
-	let snapshot: TenantContext | null;
+	let snapshot: WorkspaceContext | null;
 
 	// Copying the answer reads its accessors and clones its metadata, either of which can
 	// throw. An answer that cannot be copied is unusable output, not a failed lookup, so it
 	// fails permanently like any other invalid answer.
 	try {
-		snapshot = snapshotTenantContext(resolved);
+		snapshot = snapshotWorkspaceContext(resolved);
 	} catch (error) {
-		throw new QueueJobTenantError(
-			`Queue job tenant is unusable: ${describeThrownValue(error, 'message')}`,
+		throw new QueueJobWorkspaceError(
+			`Queue job workspace is unusable: ${describeThrownValue(error, 'message')}`,
 			true,
 			{
 				cause: error,
@@ -133,26 +134,26 @@ async function resolveJobTenant(
 		);
 	}
 
-	if (!snapshot || snapshot.id !== tenant.id) {
-		throw new QueueJobTenantError('Queue job tenant could not be resolved.', true);
+	if (!snapshot || snapshot.id !== workspace.id) {
+		throw new QueueJobWorkspaceError('Queue job workspace could not be resolved.', true);
 	}
 
 	return snapshot;
 }
 
 /**
- * Jobs carrying a verified tenant run inside that tenant's context, as HTTP requests and
- * outbox listeners do, so tenant-aware services (cache partitions, throttles) see it. A job
+ * Jobs carrying a verified workspace run inside that workspace's context, as HTTP requests and
+ * outbox listeners do, so workspace-aware services (cache partitions, throttles) see it. A job
  * that runs inside a request does not speak the request's language.
  */
-function runInJobTenant<T>(
-	tenant: TenantContext | undefined,
-	work: (tenant: TenantContext | undefined) => Promise<T>,
+function runInJobWorkspace<T>(
+	workspace: WorkspaceContext | undefined,
+	work: (workspace: WorkspaceContext | undefined) => Promise<T>,
 ): Promise<T> {
 	return withoutRequestLanguage(() =>
-		tenant === undefined
-			? tenantContext.exit(() => work(undefined))
-			: Promise.resolve(runWithTenant(tenant, () => work(tenant))),
+		workspace === undefined
+			? workspaceContext.exit(() => work(undefined))
+			: Promise.resolve(runWithWorkspace(workspace, () => work(workspace))),
 	);
 }
 
@@ -161,7 +162,7 @@ function createFailedJobService(database: DatabaseSession): FailedJobService {
 }
 
 function createQueueServices(config: QueueInvocationConfig): QueueServices {
-	const { invoke, attemptEnvelope, recoveryEnvelope, validateReplay, resolveTenant } = config;
+	const { invoke, attemptEnvelope, recoveryEnvelope, validateReplay, resolveWorkspace } = config;
 
 	const jobContext = Object.freeze({ ...config.jobContext });
 
@@ -247,11 +248,11 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		) => {
 			const envelope = attemptEnvelope(job, context);
 
-			return resolveJobTenant(envelope.tenant, resolveTenant).then((resolved) =>
+			return resolveJobWorkspace(envelope.workspace, resolveWorkspace).then((resolved) =>
 				invoke(
 					envelope,
 					({ database, policy }, execution) =>
-						runInJobTenant(resolved, (tenant) => {
+						runInJobWorkspace(resolved, (workspace) => {
 							const attempt = {
 								jobId: context.jobId,
 								attempt: context.attempt,
@@ -260,10 +261,10 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 								signal: context.signal,
 								cache: jobContext.cache,
 								actor: envelope.actor,
-								tenant,
+								workspace,
 							};
 
-							if (!tenant) {
+							if (!workspace) {
 								return work({ ...attempt, database, policy }, execution);
 							}
 
@@ -275,8 +276,8 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 								{
 									...attempt,
 									policy,
-									withTenantDatabase: (callback) =>
-										runWithTenantDatabase(database, policy, tenant, callback),
+									withWorkspaceDatabase: (callback) =>
+										runWithWorkspaceDatabase(database, policy, workspace, callback),
 								},
 								execution,
 							);
@@ -289,15 +290,15 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 }
 
 export interface SystemQueueServicesOptions {
-	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
+	/** Failure storage may use a separate session. Workspace jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache'>>;
 	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */
 	readonly handoff?: QueueHandoff;
 	/** Unsigned jobs admitted when a handoff verifier is configured. */
 	readonly systemJobs?: readonly string[];
-	/** Resolves the tenant named by a verified handoff. */
-	readonly resolveTenant?: QueueTenantResolver;
+	/** Resolves the workspace named by a verified handoff. */
+	readonly resolveWorkspace?: WorkspaceResolver;
 }
 
 /** With a verifier, unsigned work is admitted only for the explicit copied system-job allowlist. */
@@ -305,7 +306,7 @@ function createSystemQueueServices(
 	invoke: QueueInvocation,
 	options: SystemQueueServicesOptions = {},
 ): QueueServices {
-	const { jobContext = {}, handoff, systemJobs = [], resolveTenant } = options;
+	const { jobContext = {}, handoff, systemJobs = [], resolveWorkspace } = options;
 
 	if (
 		!Array.isArray(systemJobs) ||
@@ -336,7 +337,7 @@ function createSystemQueueServices(
 		invoke,
 		invokeRecovery: options.invokeRecovery,
 		jobContext,
-		...(resolveTenant ? { resolveTenant } : {}),
+		...(resolveWorkspace ? { resolveWorkspace } : {}),
 		validateReplay: (record) => {
 			establishIdentity({
 				name: record.job_name,
@@ -363,5 +364,5 @@ function createSystemQueueServices(
 	});
 }
 
-export type { QueueInvocation, QueueInvocationConfig, QueueServices, QueueTenantResolver };
+export type { QueueInvocation, QueueInvocationConfig, QueueServices };
 export { createFailedJobService, createQueueServices, createSystemQueueServices };

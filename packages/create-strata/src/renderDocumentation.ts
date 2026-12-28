@@ -1,4 +1,4 @@
-import { MINIMUM_POSTGRES_MAJOR } from '#core/tenant/enableTenantRls';
+import { MINIMUM_POSTGRES_MAJOR } from '#core/workspace/enableWorkspaceRls';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import {
@@ -52,7 +52,7 @@ function renderIntegrationsReadme(decisions: Decisions): string {
 			? '- SAML sign-in (`/auth/saml`, metadata at `/auth/saml/metadata`): set `OAUTH_STATE_SECRET` and the `SAML_*` settings. Use HTTPS outside loopback.'
 			: null,
 		extras.scim
-			? `- SCIM provisioning at \`/scim/v2\`: set \`SCIM_BEARER_TOKEN\`${decisions.rls ? ', and `SCIM_TENANT_TOKENS` for other workspaces' : ''}.`
+			? `- SCIM provisioning at \`/scim/v2\`: set \`SCIM_BEARER_TOKEN\`${decisions.workspaces ? ', and `SCIM_WORKSPACE_TOKENS` for other workspaces' : ''}.`
 			: null,
 		extras.billing
 			? '- Stripe billing: set `STRIPE_WEBHOOK_SECRET` and send subscription events to `POST /billing/webhooks/stripe`. Link each customer with `services.billing.linkCustomer`, name the plan of each price with `billing: { plans }` in `src/app.ts`, and gate features with `services.billing.subscription()`.'
@@ -76,20 +76,20 @@ See the [guides](${GUIDES}/README.md) on single sign-on, SCIM, billing, webhooks
 }
 
 /** The first production administrator, then what a local one needs. */
-function renderFirstAdmin({ rls }: Decisions): string {
-	const tenant = rls ? ' --tenant 1' : '';
+function renderFirstAdmin({ workspaces }: Decisions): string {
+	const workspace = workspaces ? ' --workspace 1' : '';
 
 	return `Create the first administrator after migrating, with a password from a private file (16 characters or more):
 
 \`\`\`sh
-${rls ? 'bun strata workspace:create approved-slug   # prints the workspace ID for --tenant\n' : ''}bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${tenant} < /run/secrets/initial_admin_password
+${workspaces ? 'bun strata workspace:create approved-slug   # prints the workspace ID for --workspace\n' : ''}bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${workspace} < /run/secrets/initial_admin_password
 \`\`\`
 
 Administrators verify their email and enroll MFA before using privileges. On a disposable local database, add \`--local-mfa\` to do both at once.`;
 }
 
 function renderAccountsReadme(decisions: Decisions): string {
-	const { cookie, token: bearer, rls, extras } = decisions;
+	const { cookie, token: bearer, workspaces, extras } = decisions;
 
 	const login = cookie
 		? 'JSON clients fetch `GET /api/v1/auth/csrf`, keep the cookie and send the token as `X-CSRF-Token`; refresh it after sign-in and sign-out.'
@@ -100,12 +100,12 @@ function renderAccountsReadme(decisions: Decisions): string {
 		: '';
 
 	const pages = cookie
-		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\`, \`/account\` and \`/account/mfa\`.${rls ? ' Invitation mails link to `/invitation`, and owners and administrators manage members on `/members`.' : ''}`
+		? `The account pages are in \`resources/js/pages/auth\`: \`/login\`, \`/register\`, \`/forgot-password\`, \`/login/mfa\`, \`/account\` and \`/account/mfa\`.${workspaces ? ' Invitation mails link to `/invitation`, and owners and administrators manage members on `/members`.' : ''}`
 		: '';
 
 	return `## Accounts and sign-in
 
-\`src/config/auth.ts\` selects what the framework serves. Public registration is ${extras.registration ? 'on' : rls ? 'off; an invitation link still registers its address' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${extras.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${rls ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}${rls ? ` [Members and access](${GUIDES}/workspace-members.md) says who may call a route and how people join.` : ''}
+\`src/config/auth.ts\` selects what the framework serves. Public registration is ${extras.registration ? 'on' : workspaces ? 'off; an invitation link still registers its address' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${extras.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${workspaces ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}${workspaces ? ` [Members and access](${GUIDES}/workspace-members.md) says who may call a route and how people join.` : ''}
 
 ${renderFirstAdmin(decisions)}
 
@@ -146,7 +146,7 @@ Services listen on localhost only. If a port is taken (a local Postgres, or anot
 }
 
 function renderProductionReadme(projectName: string, decisions: Decisions): string {
-	const { cookie, rls, redis, extras } = decisions;
+	const { cookie, workspaces, redis, extras } = decisions;
 
 	const image = dockerImageName(projectName);
 
@@ -158,22 +158,22 @@ function renderProductionReadme(projectName: string, decisions: Decisions): stri
 
 	const logins = [
 		`\`${GENERATED_POSTGRES_APP_ROLE}\` (the app)`,
-		...(rls ? [`\`${operationsRoleName(projectName)}\` (\`OPERATIONS_DATABASE_URL\`)`] : []),
+		...(workspaces ? [`\`${operationsRoleName(projectName)}\` (\`OPERATIONS_DATABASE_URL\`)`] : []),
 	].join(' and ');
 
 	const start = `\`docker compose --profile prod up -d app${decisions.redisQueue ? ' queue' : ''}\``;
 
-	const startSteps = rls
+	const startSteps = workspaces
 		? `3. Run \`docker compose --profile prod run --rm migrate\`.
 4. [Grant the operations login](${GUIDES}/database-roles.md#grant-the-operations-login) its rights, in \`docker compose exec postgres psql -U postgres -d ${appDatabaseName(projectName)}\`. On a new database the server and workers cannot start without them.
 5. Run ${start}.`
 		: `3. Run \`docker compose --profile prod run --rm migrate\`, then ${start}.`;
 
-	const tenancy = decisions.rls
+	const workspaceNotes = decisions.workspaces
 		? `
 - \`DATABASE_URL\` is a \`NOBYPASSRLS\` role (\`${GENERATED_POSTGRES_APP_ROLE}\`), and \`OPERATIONS_DATABASE_URL\` a separate non-superuser \`BYPASSRLS\` login to the same database.
-- Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Set \`tenants.subdomains\` in \`src/app.ts\` to serve each workspace at \`<slug>.\` in front of that host, or \`tenants.publicHost\` for custom domains.
-- Reference tenant-owned tables with tenant-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [workspaces](${GUIDES}/workspaces.md).`
+- Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Set \`workspaces.subdomains\` in \`src/app.ts\` to serve each workspace at \`<slug>.\` in front of that host, or \`workspaces.publicHost\` for custom domains.
+- Reference workspace-owned tables with workspace-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [workspaces](${GUIDES}/workspaces.md).`
 		: '';
 
 	return `## Deploy
@@ -185,10 +185,10 @@ docker build -t ${image} .
 docker run --rm --env-file .env.production --env-file .env.migrate ${image} bun ./node_modules/.bin/strata migrate
 docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${image}
 \`\`\`
-${rls ? `\nAfter the first \`migrate\`, [grant the operations login](${GUIDES}/database-roles.md#grant-the-operations-login) its rights before you start the server.\n` : ''}
+${workspaces ? `\nAfter the first \`migrate\`, [grant the operations login](${GUIDES}/database-roles.md#grant-the-operations-login) its rights before you start the server.\n` : ''}
 To run it against the Compose services, production needs an \`APP_URL\` that is not localhost (\`http://app.localhost:3000\` works) and passwords of its own, since the development ones are refused:
 
-1. Create the login${rls ? 's' : ''}, ${logins}, as in [database roles](${GUIDES}/database-roles.md), with ${rls ? 'passwords of their own' : 'a password of its own'}. One that \`bun run db:migrate\` already made needs only a new password: \`docker compose exec postgres psql -U postgres -c "ALTER ROLE <role> PASSWORD '<password>'"\`. Give \`postgres\` one the same way${redis ? ', and Redis one with `REDIS_PASSWORD` in `.env`' : ''}.
+1. Create the login${workspaces ? 's' : ''}, ${logins}, as in [database roles](${GUIDES}/database-roles.md), with ${workspaces ? 'passwords of their own' : 'a password of its own'}. One that \`bun run db:migrate\` already made needs only a new password: \`docker compose exec postgres psql -U postgres -c "ALTER ROLE <role> PASSWORD '<password>'"\`. Give \`postgres\` one the same way${redis ? ', and Redis one with `REDIS_PASSWORD` in `.env`' : ''}.
 2. Put the new passwords in the URLs of \`.env\` too: development and tests use the same services.
 ${startSteps}
 
@@ -205,7 +205,7 @@ Run \`APP_ENV=production bun strata secrets:check\` with the deployment environm
 - \`APP_DATABASE_URL\`, when set, is the runtime URL instead of \`DATABASE_URL\`.
 - Keep migration credentials (\`MIGRATION_DATABASE_URL\`) out of the HTTP and worker environment.
 - Set \`CORS_ALLOWED_ORIGINS\` for cross-origin browsers and \`TRUSTED_PROXIES\` behind a proxy.
-- Keep \`AUTH_DEV_HEADERS=false\` and \`TENANT_DEV_HEADERS=false\`.${tenancy}
+- Keep \`AUTH_DEV_HEADERS=false\` and \`WORKSPACE_DEV_HEADERS=false\`.${workspaceNotes}
 
 Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. See [deployment](${GUIDES}/deployment.md) and [database roles](${GUIDES}/database-roles.md).
 `;
@@ -235,7 +235,7 @@ It needs PostgreSQL, which \`${COMPOSE_UP}\` starts.
 ${next.join('\n')}
 \`\`\`
 
-${decisions.react ? 'Open http://localhost:3000.' : 'Check the API at http://localhost:3000/ready.'} The local server listens on 127.0.0.1 only; set \`HOST=0.0.0.0\` to open it to other machines. ${decisions.rls ? 'On an empty local database, `db:migrate` creates the default workspace (ID 1). It does not create accounts. ' : ''}\`env:init\` creates a private \`.env\` from \`.env.example\`; keep it out of version control.
+${decisions.react ? 'Open http://localhost:3000.' : 'Check the API at http://localhost:3000/ready.'} The local server listens on 127.0.0.1 only; set \`HOST=0.0.0.0\` to open it to other machines. ${decisions.workspaces ? 'On an empty local database, `db:migrate` creates the default workspace (ID 1). It does not create accounts. ' : ''}\`env:init\` creates a private \`.env\` from \`.env.example\`; keep it out of version control.
 
 ${renderSupportingToolsReadme(decisions)}
 ## A first resource
@@ -247,7 +247,7 @@ bun strata route:list --path=products
 \`\`\`
 
 This writes a model, migration, requests, controller, resource presenter, policy, factory, seeder,
-feature test and routes. The policy allows ${decisions.rls ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
+feature test and routes. The policy allows ${decisions.workspaces ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
 
 \`\`\`ts
 import { DB } from "@getstrata/framework/database";
@@ -256,7 +256,7 @@ import { Product } from "./models/Product.ts";
 const products = await Product.where({ name: "Notebook" }).get();
 await DB.transaction(() => Product.create({ name: "Notebook" }));
 \`\`\`
-${decisions.rls ? '\nBusiness routes run in the workspace transaction. In commands, select it with `withWorkspace`. Keep `tenant_id` out of request validation and fillable fields.\n' : ''}
+${decisions.workspaces ? '\nBusiness routes run in the workspace transaction. In commands, select it with `withWorkspace`. Keep `workspace_id` out of request validation and fillable fields.\n' : ''}
 After a migration changes a table, \`bun strata model:check\` reports what differs and \`bun strata model:sync Product\` rewrites the model's fields.
 
 ## Layout
@@ -284,7 +284,7 @@ A feature test talks HTTP to the application, for example after \`make:resource 
 \`\`\`ts
 ${FEATURE_TEST_EXAMPLE}\`\`\`
 
-\`bun run test\` gives each test 30 s and reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ''}${decisions.ci ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
+\`bun run test\` gives each test 30 s and reads \`TEST_DATABASE_URL\`${decisions.workspaces ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.workspaces ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ''}${decisions.ci ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
 
 ## OpenAPI
 
@@ -298,7 +298,7 @@ ${renderProductionReadme(projectName, decisions)}
 | Frontend | \`${decisions.react ? 'react' : 'api'}\` |
 | Database | \`postgres\` |
 | Auth | \`${authLabel(decisions)}\` |
-| Tenancy | \`${decisions.rls ? 'rls' : 'none'}\` |
+| Workspaces | \`${decisions.workspaces ? 'yes' : 'no'}\` |
 | Cache | \`${decisions.redisCache ? 'redis' : 'array'}\` |
 | Queue | \`${decisions.redisQueue ? 'redis' : 'sync'}\` |
 | Mail | \`${decisions.smtp ? 'smtp' : 'log'}\` |

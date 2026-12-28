@@ -4,7 +4,7 @@ import { generateTotp } from '#core/security/totp';
 
 import { exampleAppFlags } from '../../../scripts/exampleApps.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
-import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
+import { quoteSqlIdentifier } from '../../../src/core/workspace/enableWorkspaceRls';
 import { installOnCheckout } from '../../helpers/checkoutFramework';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureUserObserver } from '../../helpers/fixtureObserver';
@@ -126,16 +126,15 @@ const ENV_KEYS = [
 	'KMS_ENCRYPTION_KEYRING',
 	'LOGIN_RATE_LIMIT_PER_WINDOW',
 	'SCIM_BEARER_TOKEN',
-	'SCIM_TENANT_TOKENS',
+	'SCIM_WORKSPACE_TOKENS',
 	'REDIS_URL',
 	'DATABASE_URL',
 	'APP_URL',
 	'APP_ENV',
 	'FRONTEND_MODE',
 	'AUTH_DEV_HEADERS',
-	'TENANT_DEV_HEADERS',
+	'WORKSPACE_DEV_HEADERS',
 	'AUTH_BASIC_ENABLED',
-	'TENANCY_DRIVER',
 	'SESSION_SECRET',
 	'SIGNED_URL_SECRET',
 	'CSRF_SECRET',
@@ -223,14 +222,14 @@ function generateFromArgs(directory: string, argv: string[]): string {
 	return join(directory, name);
 }
 
-for (const tenancy of ['none', 'rls'] as const) {
-	test(`test migrations and HTTP tests isolate development data with ${tenancy} tenancy`, async () => {
+for (const workspaces of [false, true]) {
+	test(`test migrations and HTTP tests isolate development data ${workspaces ? 'with' : 'without'} workspaces`, async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
-			`isolation-${tenancy}`,
+			`isolation-${workspaces}`,
 			'--frontend=api',
-			`--tenancy=${tenancy}`,
+			...(workspaces ? ['--workspaces'] : []),
 			'--yes',
 		]);
 
@@ -271,7 +270,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 			APP_DATABASE_URL: devRuntime.href,
 			MIGRATION_DATABASE_URL: developmentUrl,
 			TEST_DATABASE_URL: runtime.href,
-			TEST_OPERATIONS_DATABASE_URL: tenancy === 'rls' ? operations.href : undefined,
+			TEST_OPERATIONS_DATABASE_URL: workspaces ? operations.href : undefined,
 			TEST_MIGRATION_DATABASE_URL: testUrl,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -305,7 +304,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 		}
 
 		try {
-			if (tenancy === 'none') {
+			if (!workspaces) {
 				await development.unsafe(
 					`CREATE ROLE "${runtime.username}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${runtime.password}'`,
 				);
@@ -442,9 +441,9 @@ describe('create-strata generate', () => {
 
 		expect(bootstrap).toContain('from "@getstrata/framework/application"');
 		expect(bootstrap).toContain('defineApplication({');
-		// An API application without tenancy or metrics names none of them.
+		// An API application without workspaces or metrics names none of them.
 		expect(bootstrap).not.toContain('frontend:');
-		expect(bootstrap).not.toContain('tenancy:');
+		expect(bootstrap).not.toContain('workspaces:');
 		expect(bootstrap).not.toContain('metrics:');
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('guards: ["api"]');
 		expect(bootstrap).toContain('auth,');
@@ -541,57 +540,54 @@ describe('create-strata generate', () => {
 
 		const enterprise = decide(exampleAppFlags('strata-enterprise'));
 
-		expect(enterprise.rls).toBe(true);
+		expect(enterprise.workspaces).toBe(true);
 		expect(authLabel(enterprise)).toBe('cookie-token');
 	});
 
-	test('--tenancy=rls writes a tenant table', async () => {
+	test('--workspaces writes a workspace table', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['tenant-rls', '--tenancy=rls', '--yes']);
+		const app = generateFromArgs(root, ['workspace-rls', '--workspaces', '--yes']);
 
 		expect(await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8')).toContain(
 			'rls: true',
 		);
 		const schema = await accountSchemaSql(true);
 
-		expect(schema).toContain('CREATE TABLE tenant');
-		expect(schema).toContain('tenant_id');
+		expect(schema).toContain('CREATE TABLE workspaces');
+		expect(schema).toContain('workspace_id');
 
-		const env = await readFile(join(app, '.env.example'), 'utf8');
-
-		expect(env).not.toContain('TENANCY_DRIVER=');
-		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('tenancy: "rls",');
+		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('workspaces: true,');
 	});
 
-	test('postgres rls writes a tenant table and keeps the database name from DATABASE_URL', async () => {
+	test('postgres rls writes a workspace table and keeps the database name from DATABASE_URL', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'acme',
 			'--frontend=react',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--saml',
 			'--yes',
 		]);
 
 		const schema = await accountSchemaSql(true);
 
-		expect(schema).toContain('CREATE TABLE tenant');
+		expect(schema).toContain('CREATE TABLE workspaces');
 		expect(schema).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY');
-		expect(schema).toContain('PRIMARY KEY (tenant_id, user_id)');
+		expect(schema).toContain('PRIMARY KEY (workspace_id, user_id)');
 		expect(schema).toContain('LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$');
-		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
+		expect(schema).toContain('REFERENCES workspace_memberships (workspace_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('auth_saml_assertions');
 		const routes = await generatedRouteInventory([
 			'--frontend=react',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--saml',
 		]);
 
@@ -619,17 +615,17 @@ describe('create-strata generate', () => {
 				.filter((line) => /\/_strata_acme_[0-9a-f]{12}_test$/.test(line))
 				.map((line) => line.slice(0, line.indexOf('='))),
 		).toEqual(['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_OPERATIONS_DATABASE_URL']);
-		// RLS migrations grant the runtime role what src/db/runtimeGrants.ts declares.
+		// With workspaces, migrations grant the runtime role what src/db/runtimeGrants.ts declares.
 		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');
 	});
 
-	test('an RLS app serves as the runtime role and probes its migrations', async () => {
+	test('an app with workspaces serves as the runtime role and probes its migrations', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'acme-docker',
 			'--frontend=react',
-			'--tenancy=rls',
+			'--workspaces',
 			'--yes',
 		]);
 
@@ -686,7 +682,7 @@ describe('create-strata generate', () => {
 			'model-app',
 			'--frontend=react',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--scim',
 			'--yes',
 		]);
@@ -915,7 +911,6 @@ export default probeModule;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
@@ -953,7 +948,6 @@ export default probeModule;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
@@ -1026,7 +1020,6 @@ export default probeModule;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
@@ -1138,14 +1131,14 @@ export default probeModule;
 		});
 	});
 
-	test('generated RLS tenancy resolves repeated SCIM and authenticated requests', async () => {
+	test('a generated app with workspaces resolves repeated SCIM and authenticated requests', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
-			'tenant-runtime',
+			'workspace-runtime',
 			'--frontend=api',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--scim',
 			'--yes',
 		]);
@@ -1160,16 +1153,15 @@ export default probeModule;
 			...databaseEnvironment,
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'api',
-			TENANCY_DRIVER: 'rls',
 			AUTH_DEV_HEADERS: 'false',
 			AUTH_BASIC_ENABLED: 'true',
-			TENANT_DEV_HEADERS: 'true',
-			SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
+			WORKSPACE_DEV_HEADERS: 'true',
+			SESSION_SECRET: 'dev-workspace-secret-at-least-32-characters',
 			MAIL_DRIVER: 'log',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			SCIM_BEARER_TOKEN: '',
-			SCIM_TENANT_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
+			SCIM_WORKSPACE_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
 			REDIS_URL: '',
 		});
 		const { boot: bootGenerated } = await loadGeneratedApp(app);
@@ -1202,15 +1194,15 @@ export default probeModule;
 			}
 
 			run = fixtureRun({ invoke: command.operations });
-			await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
+			await executeFixture(run, 'INSERT INTO workspaces(slug) VALUES($1)', ['second']);
 			const password = await hashPassword('Initial!Password123');
 
 			const first = await run(async (database) =>
 				database.model(User).create(
 					{ name: 'First' },
 					{
-						email: 'tenant-first@example.test',
-						email_lookup: 'tenant-first@example.test',
+						email: 'workspace-first@example.test',
+						email_lookup: 'workspace-first@example.test',
 						password,
 						is_admin: false,
 					},
@@ -1221,8 +1213,8 @@ export default probeModule;
 				database.model(User).create(
 					{ name: 'Second' },
 					{
-						email: 'tenant-second@example.test',
-						email_lookup: 'tenant-second@example.test',
+						email: 'workspace-second@example.test',
+						email_lookup: 'workspace-second@example.test',
 						password,
 						is_admin: false,
 					},
@@ -1231,7 +1223,7 @@ export default probeModule;
 
 			await executeFixture(
 				run,
-				"INSERT INTO workspace_memberships (tenant_id,user_id,role,status) VALUES (1,$1,'member','active'),(2,$2,'member','active') ON CONFLICT DO NOTHING",
+				"INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES (1,$1,'member','active'),(2,$2,'member','active') ON CONFLICT DO NOTHING",
 				[first.get('id'), second.get('id')],
 			);
 
@@ -1294,8 +1286,8 @@ export default probeModule;
 				expect((await scim('fixture-missing')).status).toBe(401);
 				const protectedResponse = await fetch(`${origin}/api/v1/auth/me`, {
 					headers: {
-						authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
-						'x-tenant-id': '2',
+						authorization: `Basic ${btoa('workspace-second@example.test:Initial!Password123')}`,
+						'x-workspace-id': '2',
 					},
 				});
 
@@ -1305,8 +1297,8 @@ export default probeModule;
 
 			const outside = await fetch(`${origin}/api/v1/auth/me`, {
 				headers: {
-					'x-tenant-id': '1',
-					authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+					'x-workspace-id': '1',
+					authorization: `Basic ${btoa('workspace-second@example.test:Initial!Password123')}`,
 				},
 			});
 
@@ -1314,9 +1306,9 @@ export default probeModule;
 			expect(await outside.json()).toMatchObject({ id: second.get('id') });
 			const refused = await fetch(`${origin}/api/v1/auth/login`, {
 				method: 'POST',
-				headers: { 'content-type': 'application/json', 'x-tenant-id': '1' },
+				headers: { 'content-type': 'application/json', 'x-workspace-id': '1' },
 				body: JSON.stringify({
-					email: 'tenant-second@example.test',
+					email: 'workspace-second@example.test',
 					password: 'Initial!Password123',
 					abilities: ['workspace:manage'],
 				}),
@@ -1330,7 +1322,7 @@ export default probeModule;
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
 				schemas,
-				userName: 'tenant-created@example.test',
+				userName: 'workspace-created@example.test',
 				displayName: 'Created',
 			});
 
@@ -1338,10 +1330,10 @@ export default probeModule;
 			expect(
 				await executeFixture(
 					run,
-					'SELECT m.tenant_id, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
-					['tenant-created@example.test'],
+					'SELECT m.workspace_id, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
+					['workspace-created@example.test'],
 				),
-			).toEqual([{ tenant_id: 2, status: 'active' }]);
+			).toEqual([{ workspace_id: 2, status: 'active' }]);
 			expect(
 				(
 					await scim('fixture-first', `Users/${created.body.id}`, 'PUT', {
@@ -1354,25 +1346,25 @@ export default probeModule;
 			expect(
 				(
 					await run(async (database) =>
-						database.model(User).where({ email: 'tenant-created@example.test' }).first(),
+						database.model(User).where({ email: 'workspace-created@example.test' }).first(),
 					)
 				)?.get('email'),
-			).toBe('tenant-created@example.test');
+			).toBe('workspace-created@example.test');
 		} finally {
 			await command?.context.dispose();
 			await boot.context.dispose();
 		}
 	});
 
-	for (const tenancy of ['none', 'rls'] as const) {
-		test(`generated SCIM mutations reject unsupported changes without partial writes (tenancy ${tenancy})`, async () => {
+	for (const workspaces of [false, true]) {
+		test(`generated SCIM mutations reject unsupported changes without partial writes (workspaces ${workspaces})`, async () => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [
 				'scim-runtime',
 				'--frontend=api',
 				'--api-tokens',
-				`--tenancy=${tenancy}`,
+				...(workspaces ? ['--workspaces'] : []),
 				'--scim',
 				'--yes',
 			]);
@@ -1381,26 +1373,24 @@ export default probeModule;
 			process.chdir(app);
 			const databaseUrl = await isolatedDatabaseUrl();
 
-			const databaseEnvironment =
-				tenancy === 'rls'
-					? await isolatedRlsEnvironment(databaseUrl)
-					: {
-							...isolatedRuntimeEnvironment(databaseUrl),
-							OPERATIONS_DATABASE_URL: '',
-						};
+			const databaseEnvironment = workspaces
+				? await isolatedRlsEnvironment(databaseUrl)
+				: {
+						...isolatedRuntimeEnvironment(databaseUrl),
+						OPERATIONS_DATABASE_URL: '',
+					};
 
 			Object.assign(process.env, {
 				...databaseEnvironment,
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'api',
-				TENANCY_DRIVER: tenancy,
 				AUTH_DEV_HEADERS: 'false',
 				SESSION_SECRET: 'dev-scim-secret-at-least-32-characters',
 				MAIL_DRIVER: 'log',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				SCIM_BEARER_TOKEN: '',
-				SCIM_TENANT_TOKENS: `1:fixture-scim-one${tenancy === 'rls' ? ',2:fixture-scim-two' : ''}`,
+				SCIM_WORKSPACE_TOKENS: `1:fixture-scim-one${workspaces ? ',2:fixture-scim-two' : ''}`,
 				REDIS_URL: '',
 			});
 			const observer = await fixtureUserObserver(app);
@@ -1449,7 +1439,7 @@ export default probeModule;
 
 			process.env.APP_URL = origin;
 			try {
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					expect(boot.operations).toBeUndefined();
 					command = await bootGenerated({
 						mode: 'command',
@@ -1464,17 +1454,16 @@ export default probeModule;
 				}
 
 				// Without workspaces a directory manages workspace 1, and no other workspace exists.
-				const [workspace, directory, other] =
-					tenancy === 'rls'
-						? ([2, 'fixture-scim-two', 'fixture-scim-one'] as const)
-						: ([1, 'fixture-scim-one', 'fixture-scim-two'] as const);
+				const [workspace, directory, other] = workspaces
+					? ([2, 'fixture-scim-two', 'fixture-scim-one'] as const)
+					: ([1, 'fixture-scim-one', 'fixture-scim-two'] as const);
 
-				if (tenancy === 'rls') {
-					const missingTenant = await request('Users', 'GET', undefined, 'fixture-scim-two');
+				if (workspaces) {
+					const missingWorkspace = await request('Users', 'GET', undefined, 'fixture-scim-two');
 
-					expect(missingTenant.status).toBe(401);
-					expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
+					expect(missingWorkspace.status).toBe(401);
+					expect(missingWorkspace.body.detail).toBe('SCIM workspace not found.');
+					await executeFixture(run, 'INSERT INTO workspaces(slug) VALUES($1)', ['second']);
 				}
 
 				const password = await hashPassword('Initial!Password123');
@@ -1562,7 +1551,7 @@ export default probeModule;
 
 				expect((await request(`Users/${id}`)).status).toBe(200);
 				expect((await request(`Users/${id}`, 'GET', undefined, other)).status).toBe(
-					tenancy === 'rls' ? 404 : 401,
+					workspaces ? 404 : 401,
 				);
 				for (const body of [
 					patch([{ op: 'replace', path: 'active', value: '0' }]),
@@ -1741,10 +1730,10 @@ export default probeModule;
 				expect(
 					await executeFixture(
 						run,
-						'SELECT p.tenant_id FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = $1',
+						'SELECT p.workspace_id FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = $1',
 						['created@example.test'],
 					),
-				).toEqual([{ tenant_id: workspace }]);
+				).toEqual([{ workspace_id: workspace }]);
 				const replaced = await request(`Users/${id}`, 'PUT', {
 					schemas,
 					userName: 'replaced@example.test',
@@ -1789,7 +1778,6 @@ export default probeModule;
 			...isolatedRuntimeEnvironment(databaseUrl),
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'react',
-			TENANCY_DRIVER: 'none',
 			AUTH_DEV_HEADERS: 'false',
 			LOGIN_RATE_LIMIT_PER_WINDOW: '6',
 			APP_KEY_PREFIX: `verification-${crypto.randomUUID()}`,
@@ -2214,7 +2202,6 @@ export default probeModule;
 		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.MAIL_DRIVER = 'log';
@@ -2568,7 +2555,6 @@ export default probeModule;
 		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.MAIL_DRIVER = 'log';
@@ -2767,7 +2753,6 @@ export default probeModule;
 		process.env.APP_KEY_PREFIX = `token-expiry-${crypto.randomUUID()}`;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		delete process.env.SESSION_SECRET;
 		process.env.SIGNED_URL_SECRET = crypto.randomUUID();
@@ -3020,7 +3005,6 @@ export default module;
 		...isolatedRuntimeEnvironment(databaseUrl),
 		APP_ENV: 'local',
 		FRONTEND_MODE: 'api',
-		TENANCY_DRIVER: 'none',
 		MAIL_DRIVER: 'log',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',

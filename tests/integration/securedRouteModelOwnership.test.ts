@@ -35,9 +35,9 @@ import { byId, byKey } from '../helpers/recordFinders';
 
 type Params = { id: string };
 
-type Row = { id: number; tenant_id: number; name: string; updated_at: string };
+type Row = { id: number; workspace_id: number; name: string; updated_at: string };
 
-const row: Row = { id: 1, tenant_id: 1, name: 'owned', updated_at: '2026-01-01' };
+const row: Row = { id: 1, workspace_id: 1, name: 'owned', updated_at: '2026-01-01' };
 
 function request(
 	method = 'GET',
@@ -342,10 +342,10 @@ for (const kind of ['numeric', 'key'] as const) {
 const widgets = defineTable<Row, 'id'>({
 	name: 'widgets',
 	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'name', 'updated_at'],
+	columns: ['id', 'workspace_id', 'name', 'updated_at'],
 });
 
-test('two actual composed applications retain their own gate, selected tenant and captured ETag flags', async () => {
+test('two actual composed applications retain their own gate, selected workspace and captured ETag flags', async () => {
 	const cleanups: Array<() => Promise<void>> = [],
 		failures: unknown[] = [];
 
@@ -353,7 +353,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 	async function compose(
 		name: string,
-		tenantId: number,
+		workspaceId: number,
 		etagEnabled: boolean,
 		allowUpdate: boolean,
 	) {
@@ -393,10 +393,10 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		await invoke({ kind: 'command' }, async ({ database }) => {
 			await database.execute({
-				text: 'CREATE TABLE widgets(id INTEGER PRIMARY KEY,tenant_id INTEGER,name TEXT,updated_at TEXT)',
+				text: 'CREATE TABLE widgets(id INTEGER PRIMARY KEY,workspace_id INTEGER,name TEXT,updated_at TEXT)',
 				params: [],
 			});
-			await database.table(widgets).create({ ...row, tenant_id: tenantId, name });
+			await database.table(widgets).create({ ...row, workspace_id: workspaceId, name });
 		});
 		let controlled: ReturnType<typeof deferred> | undefined,
 			entered: ReturnType<typeof deferred> | undefined;
@@ -411,10 +411,10 @@ test('two actual composed applications retain their own gate, selected tenant an
 			user: AuthUser | null,
 			model: unknown,
 		) => {
-			assert.ok(model && typeof model === 'object' && 'tenant_id' in model);
+			assert.ok(model && typeof model === 'object' && 'workspace_id' in model);
 			assert.equal(resource, 'widget');
-			assert.equal(user?.id, tenantId + 40);
-			assert.equal(model.tenant_id, tenantId);
+			assert.equal(user?.id, workspaceId + 40);
+			assert.equal(model.workspace_id, workspaceId);
 
 			if (action === 'update') {
 				entered?.resolve();
@@ -444,18 +444,18 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		const http: HttpPersistenceOptions = {
 			features,
-			tenancy: 'rls',
+			workspaces: true,
 			production: false,
-			allowTenantDevHeaders: true,
+			allowWorkspaceDevHeaders: true,
 			metadata: () => ({
 				authenticate: async () => ({
 					status: 'authenticated',
-					user: { isActive: true, authVersion: 0, id: tenantId + 40, role: 'member' },
+					user: { isActive: true, authVersion: 0, id: workspaceId + 40, role: 'member' },
 					credentialSource: 'basic',
 				}),
-				memberships: async () => [{ organization_id: tenantId, role: 'member' }],
+				memberships: async () => [{ workspace_id: workspaceId, role: 'member' }],
 				workspaceAbilities: () => [],
-				tenant: async (id) => ({ id, slug: name }),
+				workspace: async (id) => ({ id, slug: name }),
 			}),
 		};
 
@@ -482,7 +482,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 									const record = (
 										await records
 											.clone()
-											.where({ id, tenant_id: ports.established.tenant.id })
+											.where({ id, workspace_id: ports.established.workspace.id })
 											.get()
 									)[0];
 
@@ -540,15 +540,15 @@ test('two actual composed applications retain their own gate, selected tenant an
 		assert.equal((await a.route('view')(request('GET', { 'if-none-match': tag }))).status, 304);
 		process.env.FEATURE_ETAG = 'true';
 		const bRead = await b.route('view')(
-			request('GET', { 'if-none-match': tag, 'x-tenant-id': '2' }),
+			request('GET', { 'if-none-match': tag, 'x-workspace-id': '2' }),
 		);
 
 		assert.equal(bRead.status, 200);
 		assert.equal(bRead.headers.get('etag'), null);
 		const otherBody: unknown = await bRead.json();
 
-		assert.ok(otherBody !== null && typeof otherBody === 'object' && 'tenant_id' in otherBody);
-		assert.equal(otherBody.tenant_id, 2);
+		assert.ok(otherBody !== null && typeof otherBody === 'object' && 'workspace_id' in otherBody);
+		assert.equal(otherBody.workspace_id, 2);
 		const aBefore = a.handlers(),
 			bBefore = b.handlers(),
 			aControl = a.control(),
@@ -564,7 +564,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 		});
 
 		const bPending = Promise.resolve(
-			b.route('update')(request('PATCH', { 'x-tenant-id': '2' })),
+			b.route('update')(request('PATCH', { 'x-workspace-id': '2' })),
 		).then((value) => {
 			bSettled = true;
 

@@ -17,10 +17,10 @@ async function run(app: StrataAppConfig, { args, options, environment }: Command
 		throw new Error('db:seed accepts one nonempty seeder name or no arguments.');
 	}
 
-	const tenant = options.tenant === undefined ? undefined : String(options.tenant);
+	const workspace = options.workspace === undefined ? undefined : String(options.workspace);
 
-	if (tenant !== undefined && !/^[1-9]\d*$/.test(tenant)) {
-		throw new Error('--tenant must be a positive integer.');
+	if (workspace !== undefined && !/^[1-9]\d*$/.test(workspace)) {
+		throw new Error('--workspace must be a positive integer.');
 	}
 
 	let file: string | undefined;
@@ -35,7 +35,7 @@ async function run(app: StrataAppConfig, { args, options, environment }: Command
 
 	const seed = await seedEntry(app, file);
 
-	await seed(environment, tenant === undefined ? undefined : Number(tenant));
+	await seed(environment, workspace === undefined ? undefined : Number(workspace));
 }
 
 export { run };

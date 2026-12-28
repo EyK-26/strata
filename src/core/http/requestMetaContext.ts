@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { AuthUser } from '../auth/authContext';
-import type { OrganizationMemberRole } from '../contracts/membership';
+import type { WorkspaceRole } from '../contracts/membership';
 import type { HttpError } from '../errors/http';
 import type { Language } from '../language/translate';
 import type { WebErrorView } from '../view/webErrorView';
@@ -39,15 +39,15 @@ type RequestMeta = {
 	/** The declared verb a form post runs as (`?_method=PUT`); absent on every other request. */
 	formMethod?: string;
 	/** Request-local diagnostic receipt; preserved through metadata copies, never authority. */
-	logCorrelation?: { tenantId?: number };
+	logCorrelation?: { workspaceId?: number };
 	/** Display snapshot and deferred browser cookie cleanup. Never an authorization source. */
 	presentation?: {
 		user?: AuthUser | null;
 		workspace?: {
 			id: number;
 			slug: string;
-			role: OrganizationMemberRole | null;
-			effectiveRole: OrganizationMemberRole | null;
+			role: WorkspaceRole | null;
+			effectiveRole: WorkspaceRole | null;
 		};
 		expiredSession?: { readonly name: string; readonly expiredHeader: string };
 		/** The route needs sign-in or was sent a token, so its answer is private unless it says otherwise. */

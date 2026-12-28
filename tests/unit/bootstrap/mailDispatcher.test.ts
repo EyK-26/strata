@@ -201,7 +201,7 @@ test('a failed reset logs why outside production, and only its kind in productio
 	}
 });
 
-test('account mail work runs as a draining system command for its tenant', async () => {
+test('account mail work runs as a draining system command for its workspace', async () => {
 	const calls: unknown[] = [];
 
 	const done = Promise.withResolvers<void>();
@@ -225,7 +225,7 @@ test('account mail work runs as a draining system command for its tenant', async
 		[
 			{
 				kind: 'command',
-				tenant: { id: 7 },
+				workspace: { id: 7 },
 				actor: { kind: 'system', policy: 'auth.account-mail' },
 			},
 			{ drainOnStop: true },

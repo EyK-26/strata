@@ -87,7 +87,7 @@ function harness() {
 				principals[request.headers.get('x-principal') as Principal](),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async (id) => ({ id, slug: 'default' }),
+			workspace: async (id) => ({ id, slug: 'default' }),
 		}),
 	});
 

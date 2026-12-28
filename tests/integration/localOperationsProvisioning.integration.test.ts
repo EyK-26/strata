@@ -41,13 +41,13 @@ postgresTest('local operations isolate runtime, schema and cross-database privil
 			password: f.password,
 		});
 		await f.admin.unsafe(`
-			CREATE TABLE scoped_items(id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, value TEXT);
-			INSERT INTO scoped_items(tenant_id,value) VALUES(1,'one'),(2,'two');
+			CREATE TABLE scoped_items(id SERIAL PRIMARY KEY, workspace_id INTEGER NOT NULL, value TEXT);
+			INSERT INTO scoped_items(workspace_id,value) VALUES(1,'one'),(2,'two');
 			ALTER TABLE scoped_items ENABLE ROW LEVEL SECURITY;
 			ALTER TABLE scoped_items FORCE ROW LEVEL SECURITY;
-			CREATE POLICY tenant_only ON scoped_items
-				USING(tenant_id = current_setting('fixture.tenant',true)::INTEGER)
-				WITH CHECK(tenant_id = current_setting('fixture.tenant',true)::INTEGER);
+			CREATE POLICY workspace_only ON scoped_items
+				USING(workspace_id = current_setting('fixture.workspace',true)::INTEGER)
+				WITH CHECK(workspace_id = current_setting('fixture.workspace',true)::INTEGER);
 		`);
 		const beforeMigration = resolveLocalOperationsRole({
 			runtimeUrl: runtimeUrl.href,
@@ -79,7 +79,7 @@ postgresTest('local operations isolate runtime, schema and cross-database privil
 		expect((await postgresIdentity(f.runtime)).rolbypassrls).toBe(false);
 		expect(await f.runtime.unsafe('SELECT value FROM scoped_items')).toEqual([]);
 		await f.runtime.begin(async (tx) => {
-			await tx.unsafe("SELECT set_config('fixture.tenant','1',true)");
+			await tx.unsafe("SELECT set_config('fixture.workspace','1',true)");
 			expect(await tx.unsafe('SELECT value FROM scoped_items')).toEqual([{ value: 'one' }]);
 		});
 		expect(await operations.unsafe('SELECT value FROM scoped_items ORDER BY id')).toEqual([
@@ -87,8 +87,8 @@ postgresTest('local operations isolate runtime, schema and cross-database privil
 			{ value: 'two' },
 		]);
 		await operations.unsafe(
-			`UPDATE scoped_items SET value='updated-two' WHERE tenant_id=2;
-      INSERT INTO scoped_items(tenant_id,value) VALUES(3,'three')`,
+			`UPDATE scoped_items SET value='updated-two' WHERE workspace_id=2;
+      INSERT INTO scoped_items(workspace_id,value) VALUES(3,'three')`,
 		);
 		await f.admin.unsafe('CREATE TABLE future_items(id SERIAL PRIMARY KEY, value TEXT)');
 		await operations.unsafe("INSERT INTO future_items(value) VALUES('future')");

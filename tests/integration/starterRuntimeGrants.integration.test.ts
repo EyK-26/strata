@@ -52,8 +52,6 @@ async function runtimePrivileges(sql: SQL, role: string): Promise<Record<string,
 	return Object.fromEntries(rows.map((row) => [row.relname, `${row.table} | ${row.sequence}`]));
 }
 
-const RLS_ENVIRONMENT = Object.freeze({ APP_ENV: 'test', TENANCY_DRIVER: 'rls' });
-
 function runtimeUrl(role: string, database: string): string {
 	return `postgresql://${role}:unused@localhost/${database}`;
 }
@@ -80,7 +78,7 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	stripe_customer: 'SELECT,INSERT | ',
 	stripe_webhook_event: 'INSERT | ',
 	subscription: 'SELECT,INSERT,UPDATE | subscription_id_seq:USAGE,SELECT',
-	tenant: ' | tenant_id_seq:',
+	workspaces: ' | workspaces_id_seq:',
 	users: 'SELECT,INSERT,UPDATE,DELETE | users_id_seq:USAGE,SELECT',
 	webhook_deliveries: 'SELECT,INSERT | webhook_deliveries_id_seq:USAGE,SELECT',
 	webhooks: 'SELECT,INSERT,UPDATE | webhooks_id_seq:USAGE,SELECT',
@@ -93,7 +91,7 @@ postgresAdminTest('a generated RLS app receives the runtime privileges it declar
 	await withPostgresProvisioningFixture(async (f) => {
 		const database = f.databases[0];
 
-		await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+		await withGeneratedStarterMigrations(true, async (migrations, app) => {
 			await migrate(f.admin, migrations);
 
 			const runtimeGrants = await generatedRuntimeGrants(app);
@@ -101,15 +99,15 @@ postgresAdminTest('a generated RLS app receives the runtime privileges it declar
 			await grantMigrationDatabaseRoles(
 				f.admin,
 				runtimeUrl(f.runtimeRole, database),
-				RLS_ENVIRONMENT,
-				{ runtimeGrants },
+				{ APP_ENV: 'test' },
+				{ workspaces: true, runtimeGrants },
 			);
 			// Every migrate applies the grants again.
 			await grantMigrationDatabaseRoles(
 				f.admin,
 				runtimeUrl(f.runtimeRole, database),
-				RLS_ENVIRONMENT,
-				{ runtimeGrants },
+				{ APP_ENV: 'test' },
+				{ workspaces: true, runtimeGrants },
 			);
 		});
 
@@ -141,7 +139,6 @@ postgresAdminTest(
 
 			const environment = {
 				APP_ENV: 'test',
-				TENANCY_DRIVER: 'rls',
 				MIGRATION_DATABASE_URL: migration.href,
 			};
 
@@ -150,7 +147,7 @@ postgresAdminTest(
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
 					operationsUrl: operations.href,
-					rls: true,
+					workspaces: true,
 					runtimeGrants,
 				});
 
@@ -162,7 +159,7 @@ postgresAdminTest(
 						ALTER TABLE ledger ENABLE ROW LEVEL SECURITY;
 						ALTER TABLE ledger FORCE ROW LEVEL SECURITY;
 						CREATE POLICY ledger_all ON ledger USING (true) WITH CHECK (true);`),
-				{ environment, runtimeGrants },
+				{ environment, workspaces: true, runtimeGrants },
 			);
 
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe('SELECT | ledger_id_seq:');
@@ -174,9 +171,10 @@ postgresAdminTest(
 				' | ledger_id_seq:',
 			);
 
-			// Undeclared, the table is tenant-owned and receives the default.
+			// Undeclared, the table is workspace-owned and receives the default.
 			await withMigrationDatabase({ url: runtime.href }, async () => {}, {
 				environment,
+				workspaces: true,
 			});
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe(
 				'SELECT,INSERT,UPDATE,DELETE | ledger_id_seq:USAGE,SELECT',

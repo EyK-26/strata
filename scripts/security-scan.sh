@@ -27,7 +27,7 @@ rule 'Hard-coded bearer tokens outside test fixtures' \
   'Bearer strata-[a-z-]+' \
   '*.ts' '*.tsx' ':!tests/'
 
-rule 'Generated SCIM user queries without a tenant scope' \
+rule 'Generated SCIM user queries without a workspace scope' \
   'SELECT id, name, email FROM users(?! WHERE)' \
   'packages/create-strata/src/'
 

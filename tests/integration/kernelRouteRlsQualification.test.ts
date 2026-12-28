@@ -5,7 +5,7 @@ import { currentAuthUser } from '#core/auth/authContext';
 import { authenticatedAuth } from '#core/auth/authOutcome';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -13,7 +13,7 @@ import { enterTransport } from '../helpers/enterTransport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
 
-test('an RLS route establishes metadata and one PostgreSQL tenant transaction', async () => {
+test('an RLS route establishes metadata and one PostgreSQL workspace transaction', async () => {
 	await withIsolatedPostgres(async (database) => {
 		const app = createApplication({
 			providers: [],
@@ -24,7 +24,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 
 		const invocations: Array<[unknown, number | undefined]> = [];
 
-		const appliedTenants: Array<string | undefined> = [];
+		const appliedWorkspaces: Array<string | undefined> = [];
 
 		const invoke = createPersistenceInvocation(app);
 
@@ -34,7 +34,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 				undefined,
 				undefined,
 				(envelope, work, options) => {
-					invocations.push([envelope.metadata?.phase, envelope.tenant?.id]);
+					invocations.push([envelope.metadata?.phase, envelope.workspace?.id]);
 
 					return invoke(
 						envelope,
@@ -44,12 +44,12 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 								policy: {
 									run(selected, policy, execute) {
 										return ports.policy.run(selected, policy, async (transaction) => {
-											const [row] = await transaction.execute<{ tenant: string }>({
-												text: "SELECT current_setting('app.tenant_id', true) AS tenant",
+											const [row] = await transaction.execute<{ workspace: string }>({
+												text: "SELECT current_setting('app.workspace_id', true) AS workspace",
 												params: [],
 											});
 
-											appliedTenants.push(row?.tenant);
+											appliedWorkspaces.push(row?.workspace);
 
 											return execute(transaction);
 										});
@@ -60,16 +60,16 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 					);
 				},
 				{
-					tenancy: 'rls',
+					workspaces: true,
 					production: false,
-					allowTenantDevHeaders: true,
+					allowWorkspaceDevHeaders: true,
 					metadata: Object.assign(
 						() => ({
 							authenticate: async () =>
 								authenticatedAuth({ id: 21, isActive: true, authVersion: 0 }, 'basic'),
-							memberships: async () => [{ organization_id: 6, role: 'member' as const }],
+							memberships: async () => [{ workspace_id: 6, role: 'member' as const }],
 							workspaceAbilities: () => [],
-							tenant: async (id: number) => ({ id, slug: 'fixture' }),
+							workspace: async (id: number) => ({ id, slug: 'fixture' }),
 						}),
 						{ standardCredentials: true as const },
 					),
@@ -77,7 +77,8 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 			),
 		);
 
-		const work = () => Response.json({ user: currentAuthUser()?.id, tenant: currentTenant()?.id });
+		const work = () =>
+			Response.json({ user: currentAuthUser()?.id, workspace: currentWorkspace()?.id });
 
 		try {
 			await app.start();
@@ -85,17 +86,17 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 
 			const response = await route(
 				new Request('https://app.example.test/api/orders', {
-					headers: { authorization: 'Bearer fixture', 'x-tenant-id': '6' },
+					headers: { authorization: 'Bearer fixture', 'x-workspace-id': '6' },
 				}),
 			);
 
 			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ user: 21, tenant: 6 });
+			expect(await response.json()).toEqual({ user: 21, workspace: 6 });
 			expect(invocations).toEqual([
 				['metadata', undefined],
 				['business', 6],
 			]);
-			expect(appliedTenants).toEqual(['6']);
+			expect(appliedWorkspaces).toEqual(['6']);
 		} finally {
 			await app.stop();
 		}

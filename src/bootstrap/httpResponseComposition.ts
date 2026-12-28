@@ -116,7 +116,7 @@ function resolveHttpResponseSettings(
 	const csrf = {
 		targetOrigin,
 		...(production && targetOrigin === undefined
-			? { appOrigin: productionAppOrigin(config?.appUrl), ownHostOnly: http?.tenancy === 'rls' }
+			? { appOrigin: productionAppOrigin(config?.appUrl), ownHostOnly: http?.workspaces }
 			: {}),
 		...http?.csrf,
 		exempt: false,

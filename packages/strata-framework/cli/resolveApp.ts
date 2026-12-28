@@ -83,7 +83,7 @@ function isApplicationCommand(value: unknown): value is ApplicationCommand {
 
 type DefinitionChoices = {
 	readonly views: boolean;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	/** What `defineAuth` returned; undefined for an application without accounts. */
 	readonly auth: Readonly<Record<string, unknown>> | undefined;
 	readonly definition: Readonly<Record<string, unknown>>;
@@ -115,7 +115,7 @@ async function definitionChoices(root: string): Promise<DefinitionChoices | unde
 
 	return {
 		views: declared.frontend === 'react',
-		rls: declared.tenancy === 'rls',
+		workspaces: Boolean(declared.workspaces),
 		auth:
 			typeof auth === 'object' && auth !== null
 				? Object.fromEntries(Object.entries(auth))

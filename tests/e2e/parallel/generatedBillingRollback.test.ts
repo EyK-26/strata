@@ -19,9 +19,9 @@ const WEBHOOK_ROUTES = [
 	'POST /api/v1/webhooks/:id/test',
 ];
 
-for (const tenancy of ['none', 'rls'] as const) {
+for (const workspaces of [false, true]) {
 	for (const webhooks of [false, true]) {
-		describe(`billing added later with tenancy ${tenancy}, webhooks ${webhooks}`, () => {
+		describe(`billing added later, workspaces ${workspaces}, webhooks ${webhooks}`, () => {
 			const migration = `${webhooks ? '0005' : '0004'}_billing_schema`;
 
 			let fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>;
@@ -67,7 +67,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				});
 
 				try {
-					const invoke = tenancy === 'rls' ? app.operations : app.invoke;
+					const invoke = workspaces ? app.operations : app.invoke;
 
 					expect(invoke).toBeDefined();
 
@@ -81,7 +81,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 					expect(await read(app.invoke, role)).toEqual([{ rolsuper: false, rolbypassrls: false }]);
 
-					if (invoke && tenancy === 'rls') {
+					if (invoke && workspaces) {
 						expect(await read(invoke, role)).toEqual([{ rolsuper: false, rolbypassrls: true }]);
 					}
 
@@ -108,13 +108,13 @@ for (const tenancy of ['none', 'rls'] as const) {
 			}
 
 			async function expectUnrelatedDataKept() {
-				if (tenancy === 'none') {
+				if (!workspaces) {
 					return;
 				}
 
 				expect(
 					await asOwner((sql) =>
-						sql`SELECT slug, unrelated_marker FROM tenant WHERE id = 1`.then((r) => [...r]),
+						sql`SELECT slug, unrelated_marker FROM workspaces WHERE id = 1`.then((r) => [...r]),
 					),
 				).toEqual([{ slug: 'default', unrelated_marker: 'preserve-me' }]);
 			}
@@ -129,9 +129,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 			}
 
 			beforeAll(async () => {
-				fixture = await createGeneratedSecurityApp(tenancy, [
+				fixture = await createGeneratedSecurityApp(workspaces, [
 					'--frontend=react',
-					`--tenancy=${tenancy}`,
+					...(workspaces ? ['--workspaces'] : []),
 					'--billing',
 					...(webhooks ? ['--webhooks'] : []),
 					'--cache=array',
@@ -147,7 +147,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 					APP_DATABASE_URL: fixture.runtimeUrl,
 					OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 					SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-					TENANCY_DRIVER: tenancy,
 					OTEL_SDK_DISABLED: 'true',
 				};
 				await writeFile(
@@ -165,10 +164,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await rename(file, held);
 				await strata(['migrate']);
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					await asOwner(async (sql) => {
-						await sql`ALTER TABLE tenant ADD COLUMN unrelated_marker text`;
-						await sql`UPDATE tenant SET unrelated_marker = 'preserve-me' WHERE id = 1`;
+						await sql`ALTER TABLE workspaces ADD COLUMN unrelated_marker text`;
+						await sql`UPDATE workspaces SET unrelated_marker = 'preserve-me' WHERE id = 1`;
 					});
 				}
 
@@ -202,9 +201,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				for (const route of listed) {
 					expect(route.middleware).toContain('authenticated');
-					expect(route.middleware).toContain(
-						tenancy === 'rls' ? 'ability:workspace:manage' : 'admin',
-					);
+					expect(route.middleware).toContain(workspaces ? 'ability:workspace:manage' : 'admin');
 				}
 			});
 

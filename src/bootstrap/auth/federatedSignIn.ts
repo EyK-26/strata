@@ -3,7 +3,11 @@ import { redirectResponse } from '#core/view/htmlResponse';
 
 import { addPendingMember } from '../membershipService';
 
-import { type createAccountAccess, establishedTenantId, runAuthTransaction } from './accountAccess';
+import {
+	type createAccountAccess,
+	establishedWorkspaceId,
+	runAuthTransaction,
+} from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -93,7 +97,7 @@ export function createFederatedSignIn(
 		},
 		mechanism: EnterpriseMechanism,
 	): Promise<SsoLoginOutcome> {
-		const workspaceId = establishedTenantId(ports);
+		const workspaceId = establishedWorkspaceId(ports);
 
 		const connection = config.enterpriseConnection(request, workspaceId, mechanism);
 
@@ -228,7 +232,7 @@ export function createFederatedSignIn(
 				return completeEnterpriseLogin(ports, request, profile, mechanism);
 			}
 
-			if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+			if (config.enterpriseSsoRequired(ports.established.workspace.id)) {
 				events.record('login', 'denied', 'github');
 
 				return { status: 'denied' };

@@ -13,7 +13,7 @@ import { enterTransport } from '../helpers/enterTransport';
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
 import { startViews } from '../helpers/startViews';
 
-import { createMockDependencies, defaultTestTenant } from './testHelpers';
+import { createMockDependencies, defaultTestWorkspace } from './testHelpers';
 
 const options = (env: Record<string, string>) =>
 	pageRendererOptions({ env, root: '/srv/app', serving: true, routes: {} });
@@ -174,7 +174,7 @@ test('web requests clear stale session cookies and default authenticated HTML to
 				},
 				memberships: async () => [],
 				workspaceAbilities: () => [],
-				tenant: async () => defaultTestTenant,
+				workspace: async () => defaultTestWorkspace,
 			}),
 		}),
 	);

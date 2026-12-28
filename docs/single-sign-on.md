@@ -87,7 +87,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-The workspace is `1` without tenancy. A SCIM `externalId` is not a subject. A wrong subject signs
+Without workspaces, the workspace is `1`. A SCIM `externalId` is not a subject. A wrong subject signs
 the wrong person in.
 
 The application's database role cannot remove a link. Run this as the role that owns the tables,

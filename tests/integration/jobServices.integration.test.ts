@@ -6,7 +6,7 @@ import { defineJob } from '#bootstrap/jobs';
 import { aliasService, resourceService, type ServiceDeclaration } from '#core/contracts/services';
 /**
  * The contract for application services in jobs, run over every queue driver: a job's factory
- * and its `context.services` read the application container inside the attempt's tenant
+ * and its `context.services` read the application container inside the attempt's workspace
  * context, and a factory whose service is missing ends as a recorded failed job.
  */
 import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
@@ -18,7 +18,7 @@ import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices, type QueueServices } from '#core/queue/queueServices';
 import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { createIdentityQueue } from '../helpers/identityQueue';
@@ -37,8 +37,10 @@ const drivers = ['sync', 'redis'] as const;
 
 const SYSTEM = { kind: 'system' as const, policy: 'fixture.job-services' };
 
-/** Reports the tenant of the context it is called in. */
-const TENANT_PROBE = createServiceToken<{ tenant(): number | null }>('fixture.tenant-probe');
+/** Reports the workspace of the context it is called in. */
+const WORKSPACE_PROBE = createServiceToken<{ workspace(): number | null }>(
+	'fixture.workspace-probe',
+);
 
 const MAILER = createServiceToken<{ readonly sent: string[] }>('fixture.mailer');
 
@@ -64,14 +66,14 @@ async function driver(
 
 	const services = createSystemQueueServices(fixture.invoke, {
 		handoff,
-		resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }),
+		resolveWorkspace: async (id) => ({ id, slug: `workspace-${id}` }),
 	});
 
 	const signed = (queue: QueueDispatcher) => ({
-		dispatch: <T extends object>(job: Job<T>, payload: T, tenant?: number) =>
+		dispatch: <T extends object>(job: Job<T>, payload: T, workspace?: number) =>
 			createIdentityQueue(queue, registry, handoff, {
 				actor: SYSTEM,
-				...(tenant === undefined ? {} : { tenant: { id: tenant } }),
+				...(workspace === undefined ? {} : { workspace: { id: workspace } }),
 			}).dispatch(job, payload),
 	});
 
@@ -124,14 +126,14 @@ async function driver(
 	};
 }
 
-/** Dispatch with an optional tenant through the signed handoff. */
+/** Dispatch with an optional workspace through the signed handoff. */
 function signedQueue(signed: {
-	dispatch: <T extends object>(job: Job<T>, payload: T, tenant?: number) => Promise<void>;
+	dispatch: <T extends object>(job: Job<T>, payload: T, workspace?: number) => Promise<void>;
 }) {
 	return {
 		dispatch: <T extends object>(job: Job<T>, payload: T) => signed.dispatch(job, payload),
-		dispatchFor: <T extends object>(tenant: number, job: Job<T>, payload: T) =>
-			signed.dispatch(job, payload, tenant),
+		dispatchFor: <T extends object>(workspace: number, job: Job<T>, payload: T) =>
+			signed.dispatch(job, payload, workspace),
 	};
 }
 
@@ -141,14 +143,14 @@ function applicationContainer() {
 	const mailer = { sent: [] as string[] };
 
 	container.set(MAILER, mailer);
-	container.set(TENANT_PROBE, { tenant: () => currentTenant()?.id ?? null });
+	container.set(WORKSPACE_PROBE, { workspace: () => currentWorkspace()?.id ?? null });
 
 	return { container, mailer };
 }
 
 for (const kind of drivers) {
 	redisTest(
-		`${kind} driver: declared dependencies resolve per attempt within the verified tenant`,
+		`${kind} driver: declared dependencies resolve per attempt within the verified workspace`,
 		async () => {
 			const registry = new JobRegistry();
 
@@ -184,11 +186,11 @@ for (const kind of drivers) {
 				async handle({ to }: { to: string }, context, services) {
 					const mailer = services.resolve(token);
 
-					expect(currentTenant()?.id).toBe(context.tenant?.id);
+					expect(currentWorkspace()?.id).toBe(context.workspace?.id);
 					expect('services' in context).toBe(false);
-					expect(context.database === undefined).toBe(context.tenant !== undefined);
+					expect(context.database === undefined).toBe(context.workspace !== undefined);
 					context.signal.throwIfAborted();
-					seen.push([mailer.id, context.tenant?.id ?? null, to]);
+					seen.push([mailer.id, context.workspace?.id ?? null, to]);
 				},
 			});
 
@@ -202,13 +204,13 @@ for (const kind of drivers) {
 
 			registry.register(notify.jobName, () => new notify());
 			registry.register(invalid.jobName, () => new invalid());
-			await queue.dispatchFor(7, new notify(), { to: 'tenant' });
+			await queue.dispatchFor(7, new notify(), { to: 'workspace' });
 			await queue.dispatch(new notify(), { to: 'system' });
 			await queue.dispatchFor(7, new invalid(), {});
 			await work();
 
-			expect(seen.map(([, tenant, to]) => [tenant, to])).toEqual([
-				[7, 'tenant'],
+			expect(seen.map(([, workspace, to]) => [workspace, to])).toEqual([
+				[7, 'workspace'],
 				[null, 'system'],
 			]);
 			expect(seen[0]?.[0]).not.toBe(seen[1]?.[0]);
@@ -219,7 +221,7 @@ for (const kind of drivers) {
 		},
 	);
 
-	redisTest(`${kind} driver: jobs resolve application services in their tenant`, async () => {
+	redisTest(`${kind} driver: jobs resolve application services in their workspace`, async () => {
 		const registry = new JobRegistry();
 
 		const { container, mailer } = applicationContainer();
@@ -231,12 +233,12 @@ for (const kind of drivers) {
 		class Notify extends Job<{ to: string }> {
 			static override readonly jobName = 'services.notify';
 			override readonly maxAttempts = 1;
-			/** The tenant its factory ran in; -1 for the instance a dispatcher built. */
+			/** The workspace its factory ran in; -1 for the instance a dispatcher built. */
 			readonly constructedFor: number | null;
 
 			constructor(services?: ServiceResolver) {
 				super();
-				this.constructedFor = services ? services.resolve(TENANT_PROBE).tenant() : -1;
+				this.constructedFor = services ? services.resolve(WORKSPACE_PROBE).workspace() : -1;
 			}
 
 			override async handle(payload: { to: string }, context?: JobContext) {
@@ -247,8 +249,8 @@ for (const kind of drivers) {
 				context.services.resolve(MAILER).sent.push(payload.to);
 				seen.push({
 					constructedFor: this.constructedFor,
-					handledFor: context.services.resolve(TENANT_PROBE).tenant(),
-					tenant: context.tenant?.id ?? null,
+					handledFor: context.services.resolve(WORKSPACE_PROBE).workspace(),
+					workspace: context.workspace?.id ?? null,
 					registryView: context.services === registry.services,
 					// The container holds no database session: database work stays on the context.
 					session: context.services.has(DATABASE_SESSION_TOKEN),
@@ -260,21 +262,21 @@ for (const kind of drivers) {
 		registry.register(Notify.jobName, (services) => new Notify(services));
 		const { queue, work } = await driver(kind, registry);
 
-		await queue.dispatchFor(7, new Notify(), { to: 'tenant' });
+		await queue.dispatchFor(7, new Notify(), { to: 'workspace' });
 		await queue.dispatch(new Notify(), { to: 'system' });
 		await work();
 
-		const expected = (tenant: number | null) => ({
-			constructedFor: tenant,
-			handledFor: tenant,
-			tenant,
+		const expected = (workspace: number | null) => ({
+			constructedFor: workspace,
+			handledFor: workspace,
+			workspace,
 			registryView: true,
 			session: false,
 			aborted: false,
 		});
 
 		expect(seen).toEqual([expected(7), expected(null)]);
-		expect(mailer.sent).toEqual(['tenant', 'system']);
+		expect(mailer.sent).toEqual(['workspace', 'system']);
 	});
 
 	redisTest(`${kind} driver: missing required handler services fail the attempt`, async () => {

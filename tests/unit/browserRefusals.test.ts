@@ -15,7 +15,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { inProcess, serve } from '../helpers/openServer';
 
-import { createMockDependencies, defaultTestTenant } from './testHelpers';
+import { createMockDependencies, defaultTestWorkspace } from './testHelpers';
 
 const ORIGIN = 'https://example.test';
 
@@ -53,7 +53,7 @@ function application() {
 				),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => defaultTestTenant,
+			workspace: async () => defaultTestWorkspace,
 		}),
 	});
 

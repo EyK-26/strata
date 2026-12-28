@@ -14,7 +14,7 @@ interface ResourceTestOptions {
 	readonly table: string;
 	/** The model and its quoted import specifier. */
 	readonly model: { readonly name: string; readonly from: string };
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	/** Whom the generated policy lets act. */
 	readonly allow?: Audience;
 	/** The resource is nested under one record of the parent the route names. */
@@ -109,7 +109,7 @@ function renderParents(options: ResourceTestOptions) {
 
 	const ids = new Map<string, string>();
 
-	const inWorkspace = options.rls ? ', { workspace }' : '';
+	const inWorkspace = options.workspaces ? ', { workspace }' : '';
 
 	let count = 0;
 
@@ -123,7 +123,7 @@ function renderParents(options: ResourceTestOptions) {
 	if (acting) {
 		member = 'signedIn.id';
 		statements.push(
-			`  const signedIn = await app.user({ role: "admin"${options.rls ? ', workspace' : ''} });`,
+			`  const signedIn = await app.user({ role: "admin"${options.workspaces ? ', workspace' : ''} });`,
 		);
 	}
 
@@ -136,7 +136,7 @@ function renderParents(options: ResourceTestOptions) {
 			if (member === undefined) {
 				member = named();
 				statements.push(
-					`  const ${member} = (await app.user(${options.rls ? '{ workspace }' : ''})).id;`,
+					`  const ${member} = (await app.user(${options.workspaces ? '{ workspace }' : ''})).id;`,
 				);
 			}
 
@@ -160,7 +160,7 @@ function renderParents(options: ResourceTestOptions) {
 			);
 
 			const factoryArguments = [
-				...(fixture.factory.tenant ? [options.rls ? 'workspace' : '1'] : []),
+				...(fixture.factory.workspace ? [options.workspaces ? 'workspace' : '1'] : []),
 				...parentIds.map(([, id]) => id),
 			];
 
@@ -204,7 +204,7 @@ const overriding = (base: string, entries: readonly (string | false | undefined)
 
 /** A feature test of the generated resource that passes before the application edits anything. */
 function renderResourceTest(options: ResourceTestOptions): string {
-	const { routes, table, model, rls, nested } = options;
+	const { routes, table, model, workspaces, nested } = options;
 
 	const allow = options.allow ?? 'admins';
 
@@ -269,8 +269,8 @@ function renderResourceTest(options: ResourceTestOptions): string {
 	const built = parents.statements.length > 0;
 
 	const values = built
-		? `/** A new record's fields${rls ? ', with what they refer to in that workspace' : ', with what they refer to'}. */
-async function input(${rls ? 'workspace = 1' : ''}) {
+		? `/** A new record's fields${workspaces ? ', with what they refer to in that workspace' : ', with what they refer to'}. */
+async function input(${workspaces ? 'workspace = 1' : ''}) {
 ${parents.statements.join('\n')}
 
   const values = {
@@ -320,7 +320,9 @@ ${object('update', '  ')}};${declared('')}`;
 		...(spec.type === 'string' && !spec.relation ? [`["${spec.name}", ${tooLong(spec)}]`] : []),
 		// The generated requests hold an account reference to the workspace's members, and no
 		// member has this id: it is refused as an account of another workspace would be.
-		...(rls && spec.relation?.related.accountDirectory ? [`["${spec.name}", 2_147_483_647]`] : []),
+		...(workspaces && spec.relation?.related.accountDirectory
+			? [`["${spec.name}", 2_147_483_647]`]
+			: []),
 	]);
 
 	const param = nested ? nested.param : '';
@@ -382,10 +384,10 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 		'import { useApplication } from "@getstrata/framework/testing";',
 		...parents.imports,
 		...(web ? [`import ${web.page.component.name} from ${web.page.component.from};`] : []),
-		...(rls ? [`import { ${model.name} } from ${model.from};`] : []),
+		...(workspaces ? [`import { ${model.name} } from ${model.from};`] : []),
 	];
 
-	const otherWorkspace = rls
+	const otherWorkspace = workspaces
 		? `
 test("a signed-in account that is no member of the workspace is refused", async () => {
 ${setUp(['values', param])}  const elsewhere = await app.workspace();

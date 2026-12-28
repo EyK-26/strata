@@ -53,12 +53,12 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 
 	const columns = (names: readonly string[]) => names.map(quoteIdentifier).join(', ');
 
-	// A tenant-scoped key spans two columns, so it is a table constraint. SET NULL clears only
-	// the reference column: the row keeps its tenant.
-	const tenantKeys = blueprint.columns.flatMap((column) => {
+	// A workspace-scoped key spans two columns, so it is a table constraint. SET NULL clears only
+	// the reference column: the row keeps its workspace.
+	const workspaceKeys = blueprint.columns.flatMap((column) => {
 		const key = column.foreignKey;
 
-		if (!key?.withTenant) {
+		if (!key?.withWorkspace) {
 			return [];
 		}
 
@@ -70,7 +70,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 					: '';
 
 		return [
-			`FOREIGN KEY (${columns(['tenant_id', column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns(['tenant_id', key.referencesColumn])})${deletion}`,
+			`FOREIGN KEY (${columns(['workspace_id', column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns(['workspace_id', key.referencesColumn])})${deletion}`,
 		];
 	});
 
@@ -82,7 +82,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 
 	return [
 		...(primary ? [`PRIMARY KEY (${columns(primary)})`] : []),
-		...tenantKeys,
+		...workspaceKeys,
 		...blueprint.foreignKeys.map((key) => {
 			const deletion = key.onDelete ? ` ON DELETE ${key.onDelete.toUpperCase()}` : '';
 
@@ -203,7 +203,7 @@ function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): stri
 		parts.push(`CHECK (${column.checkExpression})`);
 	}
 
-	if (column.foreignKey && !column.foreignKey.withTenant) {
+	if (column.foreignKey && !column.foreignKey.withWorkspace) {
 		const { referencesTable, referencesColumn, onDelete } = column.foreignKey;
 
 		const reference = `${quoteIdentifier(referencesTable)}(${quoteIdentifier(referencesColumn)})`;

@@ -57,18 +57,18 @@ let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 let invoke: ReturnType<typeof createPersistenceInvocation>;
 
-function established(tenant = 1): AccountRequestPorts['established'] {
+function established(workspace = 1): AccountRequestPorts['established'] {
 	return {
 		auth: { user: null, credentialSource: null },
-		tenant: { id: tenant, slug: 'one' },
+		workspace: { id: workspace, slug: 'one' },
 		memberships: [],
 	};
 }
 
-function run<T>(work: (ports: AccountRequestPorts) => Promise<T>, tenant = 1): Promise<T> {
+function run<T>(work: (ports: AccountRequestPorts) => Promise<T>, workspace = 1): Promise<T> {
 	return invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-flows' } },
-		(ports: ExecutionPersistence) => work({ ...ports, established: established(tenant) }),
+		(ports: ExecutionPersistence) => work({ ...ports, established: established(workspace) }),
 	);
 }
 
@@ -109,14 +109,14 @@ const options: AccountServicesOptions = {
 		return undefined;
 	},
 	mail: { send: async (message) => void mails.push(message) },
-	runInTenant: async () => {},
+	runInWorkspace: async () => {},
 	dispatchAccountMail: Object.assign(
-		(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
+		(workspaceId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
 			dispatched.push(
 				invoke(
 					{
 						kind: 'command',
-						tenant: { id: tenantId },
+						workspace: { id: workspaceId },
 						actor: { kind: 'system', policy: 'fixture.account-mail' },
 					},
 					work,
@@ -135,7 +135,7 @@ function composeAccounts(encryptEmail: boolean) {
 
 	const directory = defineAccountDirectory({
 		...shared,
-		rls: true,
+		workspaces: true,
 		mfa: true,
 		passkeys: true,
 	});
@@ -153,13 +153,13 @@ function composeAccounts(encryptEmail: boolean) {
 				cookie: false,
 				token: true,
 				guards: ['api'],
-				tenantTable: true,
+				workspaces: true,
 				serverViews: false,
 				registration: true,
 			},
 			directory,
 		),
-		// Session-only composition over a directory without MFA, tenants or passkeys.
+		// Session-only composition over a directory without MFA, workspaces or passkeys.
 		sessionServices: createAccountServices(
 			options,
 			{
@@ -167,10 +167,10 @@ function composeAccounts(encryptEmail: boolean) {
 				token: false,
 				guards: ['session'],
 				oidc: true,
-				tenantTable: false,
+				workspaces: false,
 				serverViews: true,
 			},
-			defineAccountDirectory({ ...shared, rls: false }),
+			defineAccountDirectory({ ...shared, workspaces: false }),
 		),
 	};
 }
@@ -179,7 +179,7 @@ const browserConfig = {
 	cookie: true,
 	token: true,
 	guards: ['session', 'api'],
-	tenantTable: true,
+	workspaces: true,
 	serverViews: true,
 	workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
 	registration: true,
@@ -247,7 +247,7 @@ async function createUser(
 
 	if (values.membership !== null) {
 		await admin.unsafe(
-			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, $1, $2, 'active')",
+			"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES (1, $1, $2, 'active')",
 			[id, values.membership ?? 'member'],
 		);
 	}
@@ -442,7 +442,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(redirect.headers.get('location')).toBe('/bye');
 	});
 
-	test('identity tokens omit tenant grants and workspace tokens require membership and held abilities', async () => {
+	test('identity tokens omit workspace grants and workspace tokens require membership and held abilities', async () => {
 		const member = await createUser();
 
 		const outsider = await createUser({ membership: null });
@@ -470,11 +470,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(identity.status).toEqual('issued');
 		expect(
 			(
-				await admin.unsafe('SELECT tenant_id,abilities FROM api_tokens WHERE user_id=$1', [
+				await admin.unsafe('SELECT workspace_id,abilities FROM api_tokens WHERE user_id=$1', [
 					outsider.id,
 				])
 			)[0],
-		).toMatchObject({ tenant_id: null, abilities: '[]' });
+		).toMatchObject({ workspace_id: null, abilities: '[]' });
 		expect(
 			await run((ports) =>
 				flows.issueToken(ports, request(), {
@@ -504,12 +504,12 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		expect(issued.token).toStartWith('strp_');
 		expect(issued.expiresAt.getTime()).toBeGreaterThan(Date.now());
-		const [token] = await admin.unsafe<{ id: number; tenant_id: number; abilities: string }[]>(
-			'SELECT id, tenant_id, abilities FROM api_tokens WHERE user_id=$1',
+		const [token] = await admin.unsafe<{ id: number; workspace_id: number; abilities: string }[]>(
+			'SELECT id, workspace_id, abilities FROM api_tokens WHERE user_id=$1',
 			[member.id],
 		);
 
-		expect(token).toMatchObject({ tenant_id: null, abilities: '[]' });
+		expect(token).toMatchObject({ workspace_id: null, abilities: '[]' });
 
 		// Without workspace grants the role abilities bound the token.
 		const plain = await createUser();
@@ -810,13 +810,13 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		const address = () => `invited-${++sequence}@example.test`;
 
-		const invite = async (tenant: number, days: number) => {
+		const invite = async (workspace: number, days: number) => {
 			const email = address();
 
 			await admin.unsafe(
-				`INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+				`INSERT INTO workspace_invitations (workspace_id, email_lookup, email, role, created_at, expires_at)
 				VALUES ($1, $2, $3, 'member', NOW(), NOW() + make_interval(days => $4))`,
-				[tenant, lookup(email), services.accounts.storedEmailColumns(email).email, days],
+				[workspace, lookup(email), services.accounts.storedEmailColumns(email).email, days],
 			);
 
 			return email;
@@ -873,10 +873,10 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			providerUserId,
 		});
 
-		const login = (email: string, subject: string, tenant = 1) =>
+		const login = (email: string, subject: string, workspace = 1) =>
 			run(
 				(ports) => flows.completeSsoLogin(ports, request(), profile(email, subject), 'oidc'),
-				tenant,
+				workspace,
 			);
 
 		expect(
@@ -1081,9 +1081,9 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				run((ports) => {
 					const { established } = ports;
 
-					const tenant = { ...established.tenant, slug: 'No_Slug' };
+					const workspace = { ...established.workspace, slug: 'No_Slug' };
 
-					return register({ ...ports, established: { ...established, tenant } }, request(), {
+					return register({ ...ports, established: { ...established, workspace } }, request(), {
 						name: 'N',
 						email,
 						password,
@@ -1146,13 +1146,13 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		// The rules of a workspace are not guessed when the request names none.
 		await expect(
 			run((ports) =>
-				flows.register({ ...ports, established: { tenant: { id: 0 } } as never }, request(), {
+				flows.register({ ...ports, established: { workspace: { id: 0 } } as never }, request(), {
 					name: 'New',
 					email,
 					password: newPassword,
 				}),
 			),
-		).rejects.toThrow('Established tenant identity is required.');
+		).rejects.toThrow('Established workspace identity is required.');
 
 		expect(
 			await run((ports) =>
@@ -2265,10 +2265,10 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 			const persistence = createHttpPersistence(invoke, {
 				metadata: protectedServices.metadata,
-				tenancy: 'rls',
+				workspaces: true,
 				production: false,
-				allowTenantDevHeaders: false,
-				publicTenancy: { resolveTenantId: async (host) => (host === 'app.test' ? 1 : 2) },
+				allowWorkspaceDevHeaders: false,
+				workspaceSelection: { resolveWorkspaceId: async (host) => (host === 'app.test' ? 1 : 2) },
 			});
 
 			const currentUser = (request: Request) =>

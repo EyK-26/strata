@@ -29,7 +29,7 @@ const audit: Middleware = (_request, next) => next();
 
 const reply = () => new Response();
 
-const tenant = async () => 1;
+const workspace = async () => 1;
 
 class Tasks {
 	index() {
@@ -89,7 +89,7 @@ const declared = defineRoutes({
 	named: get('/named', reply, rules.named),
 	policy: get('/policy', reply, rules.policy),
 	limited: match(['PUT', 'PATCH'], '/limited', reply, rules.limited),
-	hook: post('/hook', reply, { csrf: 'exempt', verifiedTenant: tenant }),
+	hook: post('/hook', reply, { csrf: 'exempt', verifiedWorkspace: workspace }),
 	record: get('/records/:id', reply, { model: Task, policy: view }),
 	grouped: group(
 		{ prefix: '/grouped', auth: 'verified', ability: 'reports:read', middleware: [audit] },

@@ -10,7 +10,7 @@ import type { AuthEvents } from '#core/security/securityEvents';
 import type { IdentityLinking } from '../auth/accountCreation';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { AccountCapabilityFlags, AccountServicesOptions } from '../auth/accounts';
-import type { AccountMailDispatcher, TenantRunner } from '../auth/mailDispatcher';
+import type { AccountMailDispatcher, WorkspaceRunner } from '../auth/mailDispatcher';
 import type { AuthRuntimeOptions } from '../auth/runtimeConfig';
 import type { AppDependencies, AppModule } from '../contracts';
 import type { HttpKernel } from '../httpKernel';
@@ -33,7 +33,7 @@ export interface ApplicationAuthServices {
 		readonly tokenEnabled?: boolean;
 		readonly basicEnabled?: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
-		readonly scimTenantForToken?: (token: string) => number | null;
+		readonly scimWorkspaceForToken?: (token: string) => number | null;
 		/** `false` when accounts need no verified address. */
 		readonly emailVerification?: boolean;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
@@ -84,7 +84,7 @@ const metadata: ApplicationAuthServices['metadata'] = Object.freeze(
 				Object.freeze({ status: 'absent' as const, user: null, credentialSource: null }),
 			workspaceAbilities: () => [],
 			memberships: async () => Object.freeze([]),
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 		// Nothing to read: a request without credential headers opens no persistence for it.
 		{ standardCredentials: true as const },
@@ -128,7 +128,7 @@ export function accountSettingsOptions(
 }
 
 export function createBootAuth(
-	definition: Pick<BootDefinition, 'accounts' | 'tenancy' | 'webhooks'>,
+	definition: Pick<BootDefinition, 'accounts' | 'workspaces' | 'webhooks'>,
 	{
 		resourceAbilities,
 		modules,
@@ -137,9 +137,9 @@ export function createBootAuth(
 		deferProviderSettings,
 		authEvents,
 		credentialAdmission,
-		resolveTenant,
+		resolveWorkspace,
 		dispatchAccountMail,
-		runInTenant,
+		runInWorkspace,
 		mail,
 		workspaceOrigin,
 	}: {
@@ -152,15 +152,15 @@ export function createBootAuth(
 		production: boolean;
 		authEvents: AuthEvents;
 		credentialAdmission: NonNullable<AccountServicesOptions['credentialAdmission']>;
-		resolveTenant: AccountServicesOptions['resolveTenant'];
+		resolveWorkspace: AccountServicesOptions['resolveWorkspace'];
 		dispatchAccountMail: AccountMailDispatcher;
-		runInTenant: TenantRunner;
+		runInWorkspace: WorkspaceRunner;
 		workspaceOrigin: WorkspaceOrigin;
 	},
 ): ApplicationAuthServices {
 	// Module grants join the framework's; an ability granted twice is refused here, and the
 	// account services refuse a workspace grant the application's workspace grants also hold.
-	const grants = composeModuleAbilities(modules, definition.tenancy, resourceAbilities);
+	const grants = composeModuleAbilities(modules, definition.workspaces, resourceAbilities);
 
 	const abilities = Object.freeze({
 		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
@@ -172,9 +172,9 @@ export function createBootAuth(
 		...accountSettingsOptions(definition, env, production),
 		authEvents,
 		credentialAdmission,
-		resolveTenant,
+		resolveWorkspace,
 		dispatchAccountMail,
-		runInTenant,
+		runInWorkspace,
 		mail,
 		workspaceOrigin,
 		deferProviderSettings,

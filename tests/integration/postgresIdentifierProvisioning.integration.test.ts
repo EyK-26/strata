@@ -8,7 +8,7 @@ import {
 	ensurePostgresDatabaseAndAppRole,
 	grantPostgresAppRolePrivileges,
 	quoteSqlIdentifier,
-} from '../../src/core/tenant/postgresAppRole';
+} from '../../src/core/workspace/postgresAppRole';
 import { withAdminConnection } from '../helpers/adminConnection';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
@@ -104,9 +104,11 @@ async function withCluster(work: (cluster: Cluster) => Promise<void>): Promise<v
 function migrateNothing(
 	runtimeUrl: string,
 	environment: { readonly MIGRATION_DATABASE_URL: string; readonly [name: string]: string },
+	workspaces = false,
 ): Promise<void> {
 	return withMigrationDatabase({ url: runtimeUrl }, async () => {}, {
 		environment: { APP_ENV: 'local', ...environment },
+		workspaces,
 	});
 }
 
@@ -134,6 +136,7 @@ postgresAdminTest(
 				ensureDatabase({
 					runtimeUrl: cluster.url(runtime, 'test-password', database),
 					migrationUrl: process.env.MIGRATION_DATABASE_URL,
+					workspaces: false,
 				}),
 			).rejects.toThrow('configured runtime role must be a restricted PostgreSQL login');
 
@@ -297,7 +300,10 @@ postgresAdminTest(
 				async () => {
 					throw new Error('The migration must not run.');
 				},
-				{ environment: { APP_ENV: 'local', MIGRATION_DATABASE_URL: wrong.href } },
+				{
+					environment: { APP_ENV: 'local', MIGRATION_DATABASE_URL: wrong.href },
+					workspaces: false,
+				},
 			);
 		} catch (error) {
 			failure = error;
@@ -319,7 +325,7 @@ postgresAdminTest(
 );
 
 postgresAdminTest(
-	'RLS grants refuse tenant rows the runtime role can reach without forced row security',
+	'RLS grants refuse workspace rows the runtime role can reach without forced row security',
 	() =>
 		withCluster(async (cluster) => {
 			const database = `strata_unisolated_${cluster.suffix}`;
@@ -354,19 +360,19 @@ postgresAdminTest(
 
 			const runtimeRole = quoteSqlIdentifier(role);
 
-			await admin.unsafe(`CREATE TABLE notes (id INT, tenant_id INT);
+			await admin.unsafe(`CREATE TABLE notes (id INT, workspace_id INT);
 CREATE TABLE lookups (id INT, label TEXT);
 GRANT SELECT ON lookups TO ${runtimeRole};
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notes FORCE ROW LEVEL SECURITY;
-CREATE POLICY isolation ON notes USING (tenant_id = 1)`);
+CREATE POLICY isolation ON notes USING (workspace_id = 1)`);
 			// Forced RLS tables and explicitly shared tables pass.
 			await grant();
 
 			const refused = async (setup: string, expected: string) => {
 				await admin.unsafe(setup);
 				await expect(grant()).rejects.toThrow(
-					`Runtime role ${role} can reach a schema that fails tenant isolation validation: ${expected}`,
+					`Runtime role ${role} can reach a schema that fails workspace isolation validation: ${expected}`,
 				);
 			};
 
@@ -397,10 +403,10 @@ CREATE POLICY isolation ON notes USING (tenant_id = 1)`);
 			expect(await canRead('lookups')).toBe(true);
 
 			await refused(
-				`CREATE TABLE tasks (id INT, tenant_id INT);
+				`CREATE TABLE tasks (id INT, workspace_id INT);
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tasks FORCE ROW LEVEL SECURITY;
-CREATE TABLE orders (id INT, tenant_id INT);
+CREATE TABLE orders (id INT, workspace_id INT);
 GRANT SELECT ON orders TO ${runtimeRole}`,
 				'orders (table without forced row-level security or explicit shared ownership)',
 			);
@@ -412,18 +418,18 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 			await admin.unsafe(`REVOKE ALL ON orders FROM ${runtimeRole}`);
 			await grant();
 			await refused(
-				`GRANT UPDATE (tenant_id) ON orders TO ${runtimeRole}`,
+				`GRANT UPDATE (workspace_id) ON orders TO ${runtimeRole}`,
 				'orders (table without forced row-level security or explicit shared ownership)',
 			);
 			await admin.unsafe(`REVOKE ALL ON orders FROM ${runtimeRole}`);
 			await refused(
-				`CREATE VIEW note_titles AS SELECT id, tenant_id FROM notes; GRANT SELECT ON note_titles TO ${runtimeRole}`,
+				`CREATE VIEW note_titles AS SELECT id, workspace_id FROM notes; GRANT SELECT ON note_titles TO ${runtimeRole}`,
 				'note_titles (view without security_invoker)',
 			);
 			await admin.unsafe('ALTER VIEW note_titles SET (security_invoker = true)');
 			await grant();
 			await refused(
-				`CREATE MATERIALIZED VIEW note_counts AS SELECT tenant_id, count(*) FROM notes GROUP BY tenant_id; GRANT SELECT ON note_counts TO ${runtimeRole}`,
+				`CREATE MATERIALIZED VIEW note_counts AS SELECT workspace_id, count(*) FROM notes GROUP BY workspace_id; GRANT SELECT ON note_counts TO ${runtimeRole}`,
 				'note_counts (materialized view requires explicit shared ownership)',
 			);
 			await admin.unsafe(`REVOKE ALL ON note_counts FROM ${runtimeRole}`);
@@ -436,7 +442,7 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 			// A table declared shared passes unlisted, and the runtime role may record an event
 			// but not read the table.
 			await admin.unsafe(
-				'CREATE TABLE stripe_webhook_event (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, tenant_id INT)',
+				'CREATE TABLE stripe_webhook_event (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, workspace_id INT)',
 			);
 			await grant(['orders']);
 			const privilege = async (kind: string) =>
@@ -488,7 +494,7 @@ postgresAdminTest(
 					[[runtime, parent, ordinary]],
 				);
 
-			const rejectUnchanged = async (rls: boolean) => {
+			const rejectUnchanged = async (workspaces: boolean) => {
 				const before = await snapshot();
 
 				await expect(
@@ -496,7 +502,7 @@ postgresAdminTest(
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
 						migrationUrl,
 						operationsUrl,
-						rls,
+						workspaces,
 					}),
 				).rejects.toThrow('configured runtime role must be a restricted PostgreSQL login');
 				expect(await snapshot()).toEqual(before);
@@ -573,7 +579,7 @@ postgresAdminTest(
 			const admin = cluster.admin(database);
 
 			await admin.unsafe(
-				'CREATE TABLE tenant (id serial); INSERT INTO tenant VALUES (901); CREATE TABLE allowed (id integer)',
+				'CREATE TABLE workspaces (id serial); INSERT INTO workspaces VALUES (901); CREATE TABLE allowed (id integer)',
 			);
 			const snapshot = () =>
 				admin.unsafe(
@@ -589,7 +595,7 @@ postgresAdminTest(
 
 				await expect(step()).rejects.toThrow(message);
 				expect(await snapshot()).toEqual(before);
-				expect(await admin.unsafe('SELECT id FROM tenant')).toEqual([{ id: 901 }]);
+				expect(await admin.unsafe('SELECT id FROM workspaces')).toEqual([{ id: 901 }]);
 				expect(
 					await control.unsafe('SELECT 1 FROM pg_roles WHERE rolname = $1', [operations]),
 				).toEqual([]);
@@ -599,18 +605,18 @@ postgresAdminTest(
 			const reject = (message: string) =>
 				refused(
 					() =>
-						migrateNothing(runtimeUrl, {
-							TENANCY_DRIVER: 'rls',
-							MIGRATION_DATABASE_URL: migrationUrl,
-							OPERATIONS_DATABASE_URL: operationsUrl,
-						}),
+						migrateNothing(
+							runtimeUrl,
+							{ MIGRATION_DATABASE_URL: migrationUrl, OPERATIONS_DATABASE_URL: operationsUrl },
+							true,
+						),
 					message,
 				);
 
 			/** Ownership and `CREATE` are refused before the migrations as well. */
 			const rejectTwice = async (message: string) => {
 				await refused(
-					() => ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, rls: true }),
+					() => ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, workspaces: true }),
 					'restricted PostgreSQL login',
 				);
 				await reject(message);
@@ -620,24 +626,24 @@ postgresAdminTest(
 			await rejectTwice('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe('DROP SCHEMA owned');
 			await admin.unsafe(`ALTER TABLE allowed OWNER TO ${parent}`);
-			await rejectTwice('fails tenant isolation validation: allowed');
+			await rejectTwice('fails workspace isolation validation: allowed');
 			await admin.unsafe('ALTER TABLE allowed OWNER TO postgres');
 			await admin.unsafe(`GRANT CREATE ON SCHEMA public TO ${parent}`);
 			await rejectTwice('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe(`REVOKE CREATE ON SCHEMA public FROM ${parent}`);
-			await admin.unsafe(`GRANT SELECT ON tenant TO ${parent}`);
-			await reject('fails tenant isolation validation: tenant');
+			await admin.unsafe(`GRANT SELECT ON workspaces TO ${parent}`);
+			await reject('fails workspace isolation validation: workspace');
 			await admin.unsafe(
-				'ALTER TABLE tenant ENABLE ROW LEVEL SECURITY; ALTER TABLE tenant FORCE ROW LEVEL SECURITY',
+				'ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY; ALTER TABLE workspaces FORCE ROW LEVEL SECURITY',
 			);
 			await reject('incompatible inherited or PUBLIC privileges');
-			await admin.unsafe(`REVOKE SELECT ON tenant FROM ${parent}`);
-			await admin.unsafe(`GRANT UPDATE (id) ON tenant TO ${parent}`);
+			await admin.unsafe(`REVOKE SELECT ON workspaces FROM ${parent}`);
+			await admin.unsafe(`GRANT UPDATE (id) ON workspaces TO ${parent}`);
 			await reject('incompatible inherited or PUBLIC privileges');
-			await admin.unsafe(`REVOKE UPDATE (id) ON tenant FROM ${parent}`);
-			await admin.unsafe(`GRANT USAGE ON SEQUENCE tenant_id_seq TO ${parent}`);
+			await admin.unsafe(`REVOKE UPDATE (id) ON workspaces FROM ${parent}`);
+			await admin.unsafe(`GRANT USAGE ON SEQUENCE workspaces_id_seq TO ${parent}`);
 			await reject('incompatible inherited or PUBLIC privileges');
-			await admin.unsafe(`REVOKE USAGE ON SEQUENCE tenant_id_seq FROM ${parent}`);
+			await admin.unsafe(`REVOKE USAGE ON SEQUENCE workspaces_id_seq FROM ${parent}`);
 			await admin.unsafe(`GRANT TRUNCATE ON allowed TO ${parent}`);
 			await reject('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe(`REVOKE TRUNCATE ON allowed FROM ${parent}`);
@@ -671,19 +677,19 @@ postgresAdminTest(
 				const operationsUrl = cluster.url(operations, 'operations-password', database);
 
 				const migrate = async () => {
-					await ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, rls });
-					await migrateNothing(runtimeUrl, {
-						TENANCY_DRIVER: rls ? 'rls' : 'none',
-						MIGRATION_DATABASE_URL: migrationUrl,
-						OPERATIONS_DATABASE_URL: operationsUrl,
-					});
+					await ensureDatabase({ runtimeUrl, migrationUrl, operationsUrl, workspaces: rls });
+					await migrateNothing(
+						runtimeUrl,
+						{ MIGRATION_DATABASE_URL: migrationUrl, OPERATIONS_DATABASE_URL: operationsUrl },
+						rls,
+					);
 				};
 
 				await migrate();
 				const admin = cluster.admin(database);
 
 				await admin.unsafe(
-					'CREATE TABLE users (id serial PRIMARY KEY, value text); CREATE TABLE tenant (id integer)',
+					'CREATE TABLE users (id serial PRIMARY KEY, value text); CREATE TABLE workspaces (id integer)',
 				);
 
 				if (rls) {
@@ -720,7 +726,7 @@ postgresAdminTest(
 					await expect(login.unsafe('TRUNCATE users')).rejects.toMatchObject({ errno: '42501' });
 
 					if (rls) {
-						await expect(login.unsafe('SELECT * FROM tenant')).rejects.toMatchObject({
+						await expect(login.unsafe('SELECT * FROM workspaces')).rejects.toMatchObject({
 							errno: '42501',
 						});
 					}

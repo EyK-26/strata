@@ -14,7 +14,7 @@ let app: Awaited<ReturnType<typeof createGeneratedCliApp>>;
 const databases: IsolatedPostgres[] = [];
 
 beforeAll(async () => {
-	app = await createGeneratedCliApp({ tenancy: 'none', packages: true });
+	app = await createGeneratedCliApp({ workspaces: false, packages: true });
 	databases.push(
 		await createIsolatedPostgres('factory_a'),
 		await createIsolatedPostgres('factory_b'),

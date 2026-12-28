@@ -1,41 +1,41 @@
-/** Risk-based combinations: each frontend, tenant mode and credential mode.
+/** Risk-based combinations: each frontend, workspace mode and credential mode.
  * Not an exhaustive Cartesian matrix; failures remain individually visible. */
 export const starterJourneyProfiles = [
 	{
 		name: 'api-token-none',
 		frontend: 'api',
 		auth: 'token',
-		tenancy: 'none',
+		workspaces: false,
 	},
 	{
 		name: 'api-token-rls',
 		frontend: 'api',
 		auth: 'token',
-		tenancy: 'rls',
+		workspaces: true,
 	},
 	{
 		name: 'react-cookie-token-none',
 		frontend: 'react',
 		auth: 'cookie-token',
-		tenancy: 'none',
+		workspaces: false,
 	},
 	{
 		name: 'react-cookie-rls',
 		frontend: 'react',
 		auth: 'cookie',
-		tenancy: 'rls',
+		workspaces: true,
 	},
 	{
 		name: 'react-cookie-none',
 		frontend: 'react',
 		auth: 'cookie',
-		tenancy: 'none',
+		workspaces: false,
 	},
 	{
 		name: 'react-cookie-token-rls',
 		frontend: 'react',
 		auth: 'cookie-token',
-		tenancy: 'rls',
+		workspaces: true,
 	},
 ] as const;
 

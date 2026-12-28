@@ -80,14 +80,14 @@ function migrationDirectory(): string {
 /** The choices of src/app.ts, read without running it; undefined outside an application. */
 async function scaffoldChoices(
 	root = process.cwd(),
-): Promise<{ views: boolean; auth: boolean; tenancy: 'rls' | 'none' } | undefined> {
+): Promise<{ views: boolean; auth: boolean; workspaces: boolean } | undefined> {
 	const choices = await definitionChoices(root);
 
 	return (
 		choices && {
 			views: choices.views,
 			auth: choices.auth !== undefined,
-			tenancy: choices.rls ? 'rls' : 'none',
+			workspaces: choices.workspaces,
 		}
 	);
 }

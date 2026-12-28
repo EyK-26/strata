@@ -52,7 +52,7 @@ afterEach(() => {
 
 for (const encryptEmail of [false, true]) {
 	postgresAdminTest(
-		`generated SCIM mutation rejection and observer rollback preserve restricted Postgres tenant isolation with encryptEmail ${encryptEmail}`,
+		`generated SCIM mutation rejection and observer rollback preserve restricted Postgres workspace isolation with encryptEmail ${encryptEmail}`,
 		async () => {
 			const adminSource = original.MIGRATION_DATABASE_URL;
 
@@ -80,7 +80,7 @@ for (const encryptEmail of [false, true]) {
 				const flags = parseFlags([
 					'app',
 					'--frontend=api',
-					'--tenancy=rls',
+					'--workspaces',
 					'--api-tokens',
 					'--scim',
 					'--yes',
@@ -108,7 +108,6 @@ for (const encryptEmail of [false, true]) {
 					OPERATIONS_DATABASE_URL: operations.url,
 					APP_ENV: 'local',
 					FRONTEND_MODE: 'api',
-					TENANCY_DRIVER: 'rls',
 					AUTH_DEV_HEADERS: 'false',
 					SESSION_SECRET: 'dev-scim-rls-secret-at-least-32-characters',
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
@@ -117,7 +116,7 @@ for (const encryptEmail of [false, true]) {
 					MAIL_DRIVER: 'log',
 					REDIS_URL: '',
 					SCIM_BEARER_TOKEN: '',
-					SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
+					SCIM_WORKSPACE_TOKENS: '1:fixture-one,2:fixture-two',
 				});
 				const hooks = await fixtureUserObserver(app);
 
@@ -204,7 +203,7 @@ for (const encryptEmail of [false, true]) {
 
 					const neighbor = await run(async (database) => {
 						await database.execute({
-							text: "INSERT INTO tenant (slug) VALUES ('first'), ('second')",
+							text: "INSERT INTO workspaces (slug) VALUES ('first'), ('second')",
 							params: [],
 						});
 
@@ -254,7 +253,7 @@ for (const encryptEmail of [false, true]) {
 
 					const databaseId = await run(async (database) => {
 						const [managed] = await database.execute<{ user_id: number }>({
-							text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1 AND tenant_id = 2',
+							text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1 AND workspace_id = 2',
 							params: [id],
 						});
 

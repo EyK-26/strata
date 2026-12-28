@@ -47,11 +47,11 @@ export function accountApiRoutes(
 	services: AccountServices,
 	features: AccountRouteFeatures,
 ): AppRouteMap {
-	const { cookie, token, htmlAuth, rls, mfa, emailVerification } = features;
+	const { cookie, token, htmlAuth, workspaces, mfa, emailVerification } = features;
 
 	const controller = new AccountApiController(services, {
 		browserLinks: htmlAuth,
-		rls,
+		workspaces,
 		emailVerification,
 	});
 
@@ -201,7 +201,7 @@ export function accountApiRoutes(
 				identity: true,
 				openApi: {
 					summary: 'Register an account',
-					...(rls
+					...(workspaces
 						? { parameters: invitationParameters('The invited address replaces `email`.') }
 						: {}),
 					body: accountRequestContracts.register,
@@ -472,7 +472,7 @@ export function accountApiRoutes(
 		};
 	}
 
-	if (rls) {
+	if (workspaces) {
 		Object.assign(
 			routes,
 			workspaceRoutes(kernel, controller, invitationParameters('It verifies its own address.')),
@@ -593,7 +593,7 @@ export function scimRoutes(kernel: Kernel, services: AccountServices): RouteSour
 	const scim = [
 		kernel.scimThrottle({
 			namespace: services.config.throttleNamespace,
-			resolveTenant: services.config.scimTenantForToken,
+			resolveWorkspace: services.config.scimWorkspaceForToken,
 			maxAttempts: 120,
 			decaySeconds: 60,
 		}),

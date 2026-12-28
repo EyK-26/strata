@@ -31,7 +31,7 @@ test('reference requirements fail before output is acquired', () => {
 			flags: {},
 			templateRoot: resolveTemplateRoot(),
 		}),
-	).toThrow('Work tracker requires user authentication and tenant isolation');
+	).toThrow('Work tracker requires user authentication and workspace isolation');
 	expect(existsSync(targetDir)).toBe(false);
 });
 for (const [frontend, auth] of [
@@ -44,7 +44,7 @@ for (const [frontend, auth] of [
 		owned.push(root);
 		const targetDir = join(root, 'app');
 
-		const flags = parseFlags(['app', '--yes', ...publicAuthFlags(auth), '--tenancy=rls']);
+		const flags = parseFlags(['app', '--yes', ...publicAuthFlags(auth), '--workspaces']);
 
 		generateWorkTrackerProject({
 			projectName: 'app',

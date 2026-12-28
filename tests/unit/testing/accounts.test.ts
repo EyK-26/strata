@@ -6,7 +6,7 @@ test('an application without MFA has no users with it', async () => {
 	const accounts = createTestAccounts({
 		environment: {},
 		invoke: () => Promise.reject(new Error('Nothing may reach the database.')),
-		resolveTenant: async () => null,
+		resolveWorkspace: async () => null,
 		accounts: { schema: {} },
 	} as never);
 

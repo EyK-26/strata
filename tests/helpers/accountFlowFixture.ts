@@ -45,16 +45,16 @@ class User extends defineModel({
 
 async function createAccountFlowSchema(admin: SQL) {
 	const plan = decide(
-		parseFlags(['--frontend=react', '--api-tokens', '--passkeys', '--oidc', '--tenancy=rls']),
+		parseFlags(['--frontend=react', '--api-tokens', '--passkeys', '--oidc', '--workspaces']),
 	);
 
-	await createAccountSchemaMigration('0001_account_schema', { rls: plan.rls }).up({
+	await createAccountSchemaMigration('0001_account_schema', { rls: plan.workspaces }).up({
 		async unsafe<T>(statement: string, params: readonly unknown[] = []) {
 			return admin.unsafe<T[]>(statement, [...params]);
 		},
 	});
 
-	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
+	await admin.unsafe("INSERT INTO workspaces (id, slug) VALUES (1, 'one'), (2, 'two')");
 }
 
 export { createAccountFlowSchema, User, userFields };

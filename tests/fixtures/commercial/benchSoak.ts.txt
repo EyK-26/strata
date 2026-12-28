@@ -118,13 +118,13 @@ async function failedStartup(redisUrl: string) {
 async function scheduledCommand(environment: SoakContext['environment'], interval: number) {
 	const command = await bootApplication(application, { mode: 'command', environment });
 	try {
-		const tenantId = 1 + (interval % 2);
-		const execution = { kind: 'command', tenant: { id: tenantId } } as const;
-		const tenant = { kind: 'tenant', tenantId } as const;
+		const workspaceId = 1 + (interval % 2);
+		const execution = { kind: 'command', workspace: { id: workspaceId } } as const;
+		const workspace = { kind: 'workspace', workspaceId } as const;
 		const schedule = new Schedule().command('* * * * *', 'stock-count', async (task) => {
 			await task.assertOwnership();
 			await command.invoke({ ...execution, signal: task.signal }, ({ database, policy }) =>
-				policy.run(database, tenant, async (tx) => {
+				policy.run(database, workspace, async (tx) => {
 					const [row] = await tx.execute<{ count: number }>({
 						text: 'SELECT count(*)::int AS count FROM products',
 						params: [],
@@ -148,7 +148,7 @@ async function scheduledCommand(environment: SoakContext['environment'], interva
 		let continued = false;
 		await assert.rejects(
 			command.invoke({ ...execution, signal: cancel.signal }, ({ database, policy }) =>
-				policy.run(database, tenant, async (tx) => {
+				policy.run(database, workspace, async (tx) => {
 					await tx.execute({ text: 'SELECT 1', params: [] });
 					entered = true;
 					cancel.abort();
@@ -291,7 +291,7 @@ export async function measureSoak(ctx: SoakContext) {
 		},
 		async () => {
 			const headers = new Headers(first);
-			headers.set('x-tenant-id', '2');
+			headers.set('x-workspace-id', '2');
 			await (await request(api + '/products', 403, { headers })).arrayBuffer();
 		},
 	];

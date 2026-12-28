@@ -4,7 +4,7 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
-import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import {

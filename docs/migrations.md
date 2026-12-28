@@ -58,7 +58,7 @@ Table calls: `primary(columns)`, `unique(columns, name?)`, `index(columns, optio
 
 `schema.raw(sql)` adds a statement the builder lacks: `schema.raw('CREATE INDEX products_name_lower ON products (lower(name))')`. The second argument of `up` and `down` reads and writes rows. Both run in the order written.
 
-For a table that belongs to a workspace, use `schema.createTenantTable`, see [workspaces](workspaces.md#add-a-workspace-table).
+For a table that belongs to a workspace, use `schema.createWorkspaceTable`, see [workspaces](workspaces.md#add-a-workspace-table).
 
 ## Commands
 
@@ -86,7 +86,7 @@ export default async function ProductSeeder(_context: SeedContext) {
 }
 ```
 
-`bun strata make:seeder ProductSeeder` creates one, and `bun strata db:seed ProductSeeder` runs it (add `--tenant 1` with workspaces). The seed context has `accounts.create({ name, email, password, verified })` for users. [Factories](models.md#factories-and-seeders) build many rows.
+`bun strata make:seeder ProductSeeder` creates one, and `bun strata db:seed ProductSeeder` runs it (add `--workspace 1` with workspaces). The seed context has `accounts.create({ name, email, password, verified })` for users. [Factories](models.md#factories-and-seeders) build many rows.
 
 ## What goes wrong
 

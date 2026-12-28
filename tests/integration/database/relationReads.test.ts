@@ -11,8 +11,8 @@ import { createFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { defineModel, encrypted, field } from '#core/database/modelAuthoring';
 import type { Database, DatabaseSession } from '#core/database/session';
 import { stringifyForStorage } from '#core/runtime/storedValues';
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
-import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
+import { enableWorkspaceRlsSql, RLS_HELPER_SQL } from '#core/workspace/enableWorkspaceRls';
+import { runWithWorkspaceDatabase } from '#core/workspace/workspaceDatabaseScope';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -374,7 +374,7 @@ test('every way of loading a relation yields related models and keeps rows out o
 
 type Statement = { text: string; params: readonly unknown[] };
 
-const TENANT_TABLES = [
+const WORKSPACE_TABLES = [
 	'accounts',
 	'authors',
 	'posts',
@@ -407,12 +407,12 @@ async function withWorkspaces(
 
 			await admin.unsafe(text);
 			await admin.unsafe(
-				`ALTER TABLE ${name} ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id()`,
+				`ALTER TABLE ${name} ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT app_current_workspace_id()`,
 			);
 		}
 
-		for (const name of TENANT_TABLES) {
-			await admin.unsafe(enableTenantRlsSql(name));
+		for (const name of WORKSPACE_TABLES) {
+			await admin.unsafe(enableWorkspaceRlsSql(name));
 		}
 
 		await admin.unsafe(
@@ -438,10 +438,10 @@ async function withWorkspaces(
 				const inWorkspace = <T>(id: number, body: (tx: Database) => Promise<T>) =>
 					invoke(
 						(root, policy) =>
-							runWithTenantDatabase(root, policy, { id, slug: `workspace-${id}` }, body),
+							runWithWorkspaceDatabase(root, policy, { id, slug: `workspace-${id}` }, body),
 						{
 							kind: 'command',
-							tenant: { id },
+							workspace: { id },
 						},
 					);
 

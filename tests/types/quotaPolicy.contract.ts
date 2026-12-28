@@ -2,18 +2,18 @@ import { defineApplication } from '#bootstrap/application';
 /** Compiled by the type check; never executed. */
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import type { ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
-import type { TenantResolver } from '#core/tenant/requestTenant';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import type { WorkspaceResolver } from '#core/workspace/requestWorkspace';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 export function quotaContracts(): void {
-	const tenant: TenantContext = {
+	const workspace: WorkspaceContext = {
 		id: 1,
 		slug: 'campus',
 		metadata: { entitlement: 'education', region: 'anywhere' },
 	};
 
-	const policy: ThrottleQuotaPolicy = ({ tenant, maxAttempts, identity, routeTemplate }) => {
-		const value: unknown = tenant?.metadata?.entitlement;
+	const policy: ThrottleQuotaPolicy = ({ workspace, maxAttempts, identity, routeTemplate }) => {
+		const value: unknown = workspace?.metadata?.entitlement;
 
 		void [identity, routeTemplate, value];
 
@@ -25,17 +25,17 @@ export function quotaContracts(): void {
 	defineApplication({
 		name: 'quota',
 		throttles: {
-			api: { quota: ({ tenant, maxAttempts }) => (tenant ? maxAttempts : 1) },
+			api: { quota: ({ workspace, maxAttempts }) => (workspace ? maxAttempts : 1) },
 			uploads: { maxAttempts: 10, decaySeconds: 60 },
 		},
 	});
-	const resolver: TenantResolver = async () => tenant;
+	const resolver: WorkspaceResolver = async () => workspace;
 
 	void resolver;
 	// @ts-expect-error A quota policy must return a synchronous number.
 	defineApplication({ name: 'quota', throttles: { api: { quota: async () => 1 } } });
-	// @ts-expect-error Resolver results must include the tenant identity.
-	const anonymous: TenantResolver = async () => ({ slug: 'bad' });
+	// @ts-expect-error Resolver results must include the workspace identity.
+	const anonymous: WorkspaceResolver = async () => ({ slug: 'bad' });
 
 	void anonymous;
 	// @ts-expect-error Strings are not quotas.

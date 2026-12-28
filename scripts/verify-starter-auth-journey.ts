@@ -35,10 +35,10 @@ const operator = { email: 'operator@example.test', password: 'Provisioned!Passwo
 const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
-	profile.tenancy,
+	profile.workspaces,
 	[
 		...publicAuthFlags(profile.auth),
-		`--tenancy=${profile.tenancy}`,
+		...(profile.workspaces ? ['--workspaces'] : []),
 		'--mail=smtp',
 		'--cache=array',
 		'--queue=sync',
@@ -197,7 +197,6 @@ try {
 		FRONTEND_MODE: profile.frontend,
 		APP_KEY_PREFIX: 'journey',
 		APP_NAME: 'Starter qualification',
-		TENANCY_DRIVER: profile.tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		REDIS_URL: '',
 		CACHE_DRIVER: 'array',
@@ -343,7 +342,7 @@ try {
 		mfa_recovery_codes: string | null;
 	};
 
-	const tenant = { id: 1, slug: 'default' };
+	const workspace = { id: 1, slug: 'default' };
 
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) => {
 		supervisor.signal.throwIfAborted();
@@ -352,7 +351,7 @@ try {
 		return invoke(
 			{
 				kind: 'command',
-				tenant: { id: tenant.id },
+				workspace: { id: workspace.id },
 				actor: { kind: 'system', policy: 'fixture.smtp-journey' },
 			},
 			work,
@@ -365,7 +364,7 @@ try {
 		work: (selected: TransactionSession) => Promise<T>,
 	) =>
 		run(({ database, policy }) =>
-			profile.tenancy === 'rls'
+			profile.workspaces
 				? policy.run(database, { kind: 'identifier', identifier }, work)
 				: database.transaction(work),
 		);
@@ -820,7 +819,7 @@ try {
 						params: [],
 					});
 
-					assert.equal(visibility?.active, profile.tenancy === 'rls');
+					assert.equal(visibility?.active, profile.workspaces);
 
 					const rows = await tx.execute<{ id: number; name: string }>({
 						text: 'SELECT id, name FROM api_tokens WHERE user_id = $1 AND name IN ($2, $3) ORDER BY id',
@@ -830,7 +829,7 @@ try {
 					return [...rows];
 				};
 
-				return profile.tenancy === 'rls'
+				return profile.workspaces
 					? policy.run(database, { kind: 'identifier', identifier: userId }, inspect)
 					: database.transaction(inspect);
 			});

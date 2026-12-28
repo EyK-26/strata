@@ -10,8 +10,9 @@ type Accounts = Parameters<typeof assertSecrets>[1]['accounts'];
 function assertProductionSecrets(
 	env: Record<string, string | undefined>,
 	accounts: Accounts = {},
+	workspaces = false,
 ): void {
-	assertSecrets(env, { accounts });
+	assertSecrets(env, { accounts, workspaces });
 }
 
 /** Values every production fixture needs so the checks under test are reached. */
@@ -172,7 +173,7 @@ describe('assertProductionSecrets', () => {
 					TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 					API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 				},
-				{ accounts: {}, billing: true },
+				{ workspaces: false, accounts: {}, billing: true },
 			),
 		).toThrow(/STRIPE_WEBHOOK_SECRET/);
 	});
@@ -312,7 +313,7 @@ describe('assertProductionSecrets', () => {
 		).not.toThrow();
 	});
 
-	test('blocks development tenant headers in production', () => {
+	test('blocks development workspace headers in production', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -320,16 +321,16 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				TENANT_DEV_HEADERS: 'true',
+				WORKSPACE_DEV_HEADERS: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
-		).toThrow(/TENANT_DEV_HEADERS=false/);
+		).toThrow(/WORKSPACE_DEV_HEADERS=false/);
 	});
 
-	test('allows a production environment with development tenant headers disabled', () => {
+	test('allows a production environment with development workspace headers disabled', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -337,7 +338,7 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
-				TENANT_DEV_HEADERS: 'false',
+				WORKSPACE_DEV_HEADERS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
@@ -410,44 +411,58 @@ describe('assertProductionSecrets', () => {
 		).not.toThrow();
 	});
 
-	test('blocks DATABASE_URL user postgres when TENANCY_DRIVER=rls', () => {
+	test('blocks DATABASE_URL user postgres in an application with workspaces', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'api',
-				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
-			}),
-		).toThrow(/DATABASE_URL for TENANCY_DRIVER=rls must use a NOBYPASSRLS role, not postgres/);
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FRONTEND_MODE: 'api',
+					DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
+				},
+				{},
+				true,
+			),
+		).toThrow(/DATABASE_URL must use a NOBYPASSRLS role, not postgres/);
 	});
 
 	test('blocks APP_DATABASE_URL user postgres even when DATABASE_URL is an app role', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'api',
-				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
-				APP_DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
-			}),
-		).toThrow(/APP_DATABASE_URL for TENANCY_DRIVER=rls must use a NOBYPASSRLS role, not postgres/);
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FRONTEND_MODE: 'api',
+					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
+					APP_DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
+				},
+				{},
+				true,
+			),
+		).toThrow(/APP_DATABASE_URL must use a NOBYPASSRLS role, not postgres/);
 	});
 
-	test('allows a superuser DATABASE_URL when APP_DATABASE_URL is the rls runtime role', () => {
+	test('allows a superuser DATABASE_URL when APP_DATABASE_URL is the runtime role of an application with workspaces', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'api',
-				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@localhost/strata_test',
-				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FRONTEND_MODE: 'api',
+					OPERATIONS_DATABASE_URL:
+						'postgresql://strata_operations:rotated-operations-secret@db.example/app',
+					DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@localhost/strata_test',
+					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
+				},
+				{},
+				true,
+			),
 		).not.toThrow();
 	});
 
@@ -491,20 +506,26 @@ describe('assertProductionSecrets', () => {
 		}
 	});
 
-	test('allows a NOBYPASSRLS DATABASE_URL when TENANCY_DRIVER=rls', () => {
+	test('allows a NOBYPASSRLS DATABASE_URL in an application with workspaces', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'api',
-				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FRONTEND_MODE: 'api',
+					OPERATIONS_DATABASE_URL:
+						'postgresql://strata_operations:rotated-operations-secret@db.example/app',
+					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
+				},
+				{},
+				true,
+			),
 		).not.toThrow();
 	});
 
-	test('allows DATABASE_URL user postgres when TENANCY_DRIVER=none', () => {
+	test('allows DATABASE_URL user postgres in an application without workspaces', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -512,22 +533,25 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
-				TENANCY_DRIVER: 'none',
 				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@db.example/app',
 			}),
 		).not.toThrow();
 	});
 
-	test('blocks an empty DATABASE_URL username when TENANCY_DRIVER=rls', () => {
+	test('blocks an empty DATABASE_URL username in an application with workspaces', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'api',
-				DATABASE_URL: 'postgres://localhost/getstrata',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FRONTEND_MODE: 'api',
+					DATABASE_URL: 'postgres://localhost/getstrata',
+				},
+				{},
+				true,
+			),
 		).toThrow(/must include a NOBYPASSRLS role username/);
 	});
 
@@ -538,7 +562,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'production',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://deploy:rotated-secret@db.example/app',
 				},
 				async () => ({
@@ -559,7 +582,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'production',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 					APP_DATABASE_URL: 'postgresql://app:rotated-secret@db.example/app',
 				},
@@ -581,7 +603,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'production',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				},
 				async () => ({
@@ -611,7 +632,6 @@ describe('assertProductionSecrets', () => {
 
 		const env = {
 			APP_ENV: 'production',
-			TENANCY_DRIVER: 'rls',
 			DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 		};
 
@@ -635,7 +655,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'production',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				},
 				async () => {
@@ -645,14 +664,13 @@ describe('assertProductionSecrets', () => {
 		).rejects.toThrow(/could not inspect the live Postgres role/);
 	});
 
-	test('runs the live role check for rls outside production and skips non-postgres URLs', async () => {
+	test('runs the live role check outside production and skips non-postgres URLs', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'local',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_db',
 				},
 				async () => {
@@ -664,7 +682,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'local',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_test',
 					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
 				},
@@ -681,7 +698,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'local',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://deploy:rotated-secret@db.example/app',
 				},
 				async () => ({
@@ -697,7 +713,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'local',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				},
 				async () => ({
@@ -713,7 +728,6 @@ describe('assertProductionSecrets', () => {
 			assertRlsLiveDatabaseRole(
 				{
 					APP_ENV: 'production',
-					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'mysql://app:secret@localhost/app',
 				},
 				async () => {
@@ -805,7 +819,6 @@ describe('assertProductionSecrets APP_URL', () => {
 describe('explicit live-role inspection boundary', () => {
 	const target = {
 		APP_ENV: 'local',
-		TENANCY_DRIVER: 'rls',
 		APP_DATABASE_URL: 'postgresql://strata_app:rotated@db.example/app',
 	};
 
@@ -916,16 +929,15 @@ describe('explicit live-role inspection boundary', () => {
 		).rejects.toThrow(/not postgres/);
 		expect(calls).toBe(0);
 	});
-	test('inapplicable targets do not query even when untyped inspector omitted', async () => {
+	test('an inapplicable target does not query even when an untyped inspector is omitted', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		const untyped = assertRlsLiveDatabaseRole as unknown as (
 			environment: Record<string, string>,
 		) => Promise<void>;
 
-		await expect(untyped({ TENANCY_DRIVER: 'none' })).resolves.toBeUndefined();
 		await expect(
-			untyped({ TENANCY_DRIVER: 'rls', DATABASE_URL: 'mysql://app:secret@localhost/app' }),
+			untyped({ DATABASE_URL: 'mysql://app:secret@localhost/app' }),
 		).resolves.toBeUndefined();
 	});
 });
@@ -966,10 +978,10 @@ describe('production feature and token checks', () => {
 	test('SCIM requires a configured, rotated SCIM bearer token', () => {
 		expect(() =>
 			assertProductionSecrets({ ...base, SCIM_BEARER_TOKEN: undefined }, { scim: true }),
-		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on/);
+		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_WORKSPACE_TOKENS while SCIM is on/);
 		expect(() =>
 			assertProductionSecrets({ ...base, SCIM_BEARER_TOKEN: '  ' }, { scim: true }),
-		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on/);
+		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_WORKSPACE_TOKENS while SCIM is on/);
 		expect(() =>
 			assertProductionSecrets(
 				{
@@ -1050,10 +1062,28 @@ describe('production feature and token checks', () => {
 		}
 	});
 
-	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {
-		expect(() =>
-			assertProductionSecrets({ ...base, DATABASE_URL: 'mysql://app:secret@localhost/app' }),
-		).not.toThrow();
+	test.each([false, true])(
+		'accepts a non-PostgreSQL runtime URL without a role check, with workspaces: %s',
+		(workspaces) => {
+			expect(() =>
+				assertProductionSecrets(
+					{
+						...base,
+						DATABASE_URL: 'mysql://app:secret@localhost/app',
+						OPERATIONS_DATABASE_URL:
+							'postgresql://strata_operations:rotated-operations-secret@db.example/app',
+					},
+					{},
+					workspaces,
+				),
+			).not.toThrow();
+		},
+	);
+
+	test('with workspaces, a runtime URL that is not set is reported once, as a missing setting', () => {
+		expect(() => assertProductionSecrets({ ...base, DATABASE_URL: undefined }, {}, true)).toThrow(
+			/^Missing required settings: DATABASE_URL, OPERATIONS_DATABASE_URL\. Set them in [^:]+$/,
+		);
 	});
 });
 
@@ -1106,10 +1136,10 @@ describe('production key strength, pepper and mail', () => {
 		});
 	}
 
-	test('each SCIM_TENANT_TOKENS token must be at least 32 characters', () => {
+	test('each SCIM_WORKSPACE_TOKENS token must be at least 32 characters', () => {
 		const scim = { ...valid, SCIM_BEARER_TOKEN: undefined };
 
-		const tooShort = /SCIM_TENANT_TOKENS token for tenant 2 must be at least 32 characters/;
+		const tooShort = /SCIM_WORKSPACE_TOKENS token for workspace 2 must be at least 32 characters/;
 
 		for (const [length, refused] of [
 			[31, true],
@@ -1122,7 +1152,7 @@ describe('production key strength, pepper and mail', () => {
 				` 2 : ${'t'.repeat(length)} `,
 			]) {
 				const boot = () =>
-					assertProductionSecrets({ ...scim, SCIM_TENANT_TOKENS: mapping }, { scim: true });
+					assertProductionSecrets({ ...scim, SCIM_WORKSPACE_TOKENS: mapping }, { scim: true });
 
 				if (refused) {
 					expect(boot, mapping).toThrow(tooShort);
@@ -1132,13 +1162,13 @@ describe('production key strength, pepper and mail', () => {
 			}
 		}
 
-		// A strong shared token does not excuse a weak tenant token.
+		// A strong shared token does not excuse a weak workspace token.
 		expect(() =>
 			assertProductionSecrets(
 				{
 					...scim,
 					SCIM_BEARER_TOKEN: 'b'.repeat(48),
-					SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}`,
+					SCIM_WORKSPACE_TOKENS: `2:${'t'.repeat(31)}`,
 				},
 				{ scim: true },
 			),
@@ -1146,7 +1176,7 @@ describe('production key strength, pepper and mail', () => {
 		// The minimum applies only where SCIM is enabled.
 		expect(() =>
 			assertProductionSecrets(
-				{ ...valid, SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}` },
+				{ ...valid, SCIM_WORKSPACE_TOKENS: `2:${'t'.repeat(31)}` },
 				{ scim: false },
 			),
 		).not.toThrow();
@@ -1319,6 +1349,7 @@ describe('one production error for every problem', () => {
 
 		expect(() =>
 			assertSecrets(without, {
+				workspaces: false,
 				customMail: true,
 				customStorage: true,
 				auth: false,
@@ -1326,9 +1357,9 @@ describe('one production error for every problem', () => {
 				accounts: {},
 			}),
 		).not.toThrow();
-		expect(() => assertSecrets(without, { auth: false, csrf: false, accounts: {} })).toThrow(
-			'Missing required settings: MAIL_DRIVER, STORAGE_DRIVER.',
-		);
+		expect(() =>
+			assertSecrets(without, { workspaces: false, auth: false, csrf: false, accounts: {} }),
+		).toThrow('Missing required settings: MAIL_DRIVER, STORAGE_DRIVER.');
 	});
 
 	test('an API-only app is told to set CSRF_SECRET; a browser app is told SESSION_SECRET once', () => {
@@ -1379,7 +1410,7 @@ describe('one production error for every problem', () => {
 			assertProductionSecrets({
 				...ready,
 				KMS_ENCRYPTION_KEYRING: '{',
-				TENANT_DEV_HEADERS: 'true',
+				WORKSPACE_DEV_HEADERS: 'true',
 			});
 		} catch (error) {
 			listed = error;
@@ -1396,7 +1427,7 @@ describe('one production error for every problem', () => {
 			[
 				'Production startup blocked by 2 problems; fix them all before restarting:',
 				`  - ${single.message}`,
-				'  - set TENANT_DEV_HEADERS=false.',
+				'  - set WORKSPACE_DEV_HEADERS=false.',
 			].join('\n'),
 		);
 	});
@@ -1409,7 +1440,6 @@ test.each(['production', 'staging'])(
 			...PRODUCTION_BASELINE,
 			APP_ENV,
 			APP_URL: 'https://app.example.test',
-			TENANCY_DRIVER: 'rls',
 			AUTH_DEV_HEADERS: 'false',
 			DATABASE_URL: 'postgresql://runtime:private@db.example.test/app',
 			CSRF_SECRET: 'dev-csrf-change-me-private-32-chars',
@@ -1419,7 +1449,7 @@ test.each(['production', 'staging'])(
 			MAIL_FROM: undefined,
 		};
 
-		const options = { signedUrls: true, requireOperations: true, accounts: {} };
+		const options = { signedUrls: true, workspaces: true, accounts: {} };
 
 		expect(() => assertSecrets(env, options)).toThrow(
 			/OPERATIONS_DATABASE_URL.*MAIL_HOST.*MAIL_FROM.*SIGNED_URL_SECRET/,
@@ -1502,7 +1532,11 @@ describe('enabled features in production', () => {
 	};
 
 	const cases: ReadonlyArray<
-		readonly [feature: string, controls: Parameters<typeof assertSecrets>[1], setting: string]
+		readonly [
+			feature: string,
+			controls: Omit<Parameters<typeof assertSecrets>[1], 'workspaces'>,
+			setting: string,
+		]
 	> = [
 		['MFA', { accounts: { mfa: true } }, 'KMS_ENCRYPTION_KEYRING'],
 		['encrypted email', { accounts: { encryptEmail: true } }, 'KMS_ENCRYPTION_KEYRING'],
@@ -1522,7 +1556,9 @@ describe('enabled features in production', () => {
 
 			const env = setting === 'SIGNED_URL_SECRET' ? withoutSession : complete;
 
-			expect(() => assertSecrets({ ...env, FRONTEND_MODE: 'api' }, controls)).toThrow(setting);
+			expect(() =>
+				assertSecrets({ ...env, FRONTEND_MODE: 'api' }, { workspaces: false, ...controls }),
+			).toThrow(setting);
 		});
 	}
 
@@ -1530,12 +1566,12 @@ describe('enabled features in production', () => {
 
 	for (const [name, tokens] of [
 		['SCIM_BEARER_TOKEN', { SCIM_BEARER_TOKEN: published }],
-		['SCIM_TENANT_TOKENS', { SCIM_TENANT_TOKENS: `7:${published}` }],
+		['SCIM_WORKSPACE_TOKENS', { SCIM_WORKSPACE_TOKENS: `7:${published}` }],
 	] as const) {
 		test(`refuses the published SCIM test token in ${name}`, () => {
-			expect(() => assertSecrets({ ...complete, ...tokens }, { accounts: { scim: true } })).toThrow(
-				'rotate SCIM_BEARER_TOKEN away from published test defaults',
-			);
+			expect(() =>
+				assertSecrets({ ...complete, ...tokens }, { workspaces: false, accounts: { scim: true } }),
+			).toThrow('rotate SCIM_BEARER_TOKEN away from published test defaults');
 		});
 	}
 });

@@ -199,51 +199,53 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(schema).toContain('table.text("sku").primary();');
 		expect(schema).toContain('table.string("name", 255);');
 		expect(schema).toContain('table.timestamps();');
-		expect(schema).not.toContain('tenant_id');
+		expect(schema).not.toContain('workspace_id');
 		expect(schema).toContain('schema.dropIfEmpty("shop_products");');
 	}));
 
-test('make:model reads tenancy from the definition, however it is written', () =>
+test('make:model reads workspaces from the definition, however it is written', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src'), { recursive: true });
 		await writeFile(
 			join(root, 'src/app.ts'),
-			'const tenancy = "rls" as const;\nexport default { auth: {}, tenancy };',
+			'const workspaces = true;\nexport default { auth: {}, workspaces };',
 		);
 		await command('Invoice', '-m');
 		const [file] = await readdir(join(root, 'src/db/migrations'));
 
 		expect(await readFile(join(root, `src/db/migrations/${file}`), 'utf8')).toContain(
-			'schema.createTenantTable("invoices"',
+			'schema.createWorkspaceTable("invoices"',
 		);
 	}));
 
-test('make:model honors RLS for a bundled migration and excludes untrusted tenant assignment', () =>
+test('make:model honors workspaces for a bundled migration and excludes untrusted workspace assignment', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},workspaces: true};');
 		for (const option of [
-			'--primary-key=tenant_id',
+			'--primary-key=workspace_id',
 			'--table=MixedCase',
 			`--table=${'x'.repeat(64)}`,
 		]) {
-			await expect(command('Invoice', '-m', option)).rejects.toThrow(/RLS|PostgreSQL/);
+			await expect(command('Invoice', '-m', option)).rejects.toThrow(
+				/With workspaces, a model|the workspace key|PostgreSQL/,
+			);
 		}
 
 		expect((await readdir(join(root, 'src'))).sort()).toEqual(['app.ts', 'config']);
 		await command('Invoice', '--migration', '--factory', '--seeder');
 		const model = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
-		expect(model).toContain('id: field.number(),\n    tenant_id: field.number(),');
+		expect(model).toContain('id: field.number(),\n    workspace_id: field.number(),');
 		expect(model).toContain('static $fillable = ["name"]');
 		const [file] = await readdir(join(root, 'src/db/migrations'));
 
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
-		expect(migration).toContain('schema.createTenantTable("invoices", (table) => {');
+		expect(migration).toContain('schema.createWorkspaceTable("invoices", (table) => {');
 		expect(migration).toContain('table.id();');
-		// The method adds the tenant column, its default and the unique key.
-		expect(migration).not.toContain('tenant_id");');
+		// The method adds the workspace column, its default and the unique key.
+		expect(migration).not.toContain('workspace_id");');
 		expect(migration).not.toContain('table.unique(');
 		expect(migration).toContain('schema.dropIfEmpty("invoices");');
 	}));
@@ -297,7 +299,7 @@ test('every scaffold command reports its output relative to the application root
 		await mkdir(join(root, 'src/config'), { recursive: true });
 		await writeFile(
 			join(root, 'src/app.ts'),
-			'export default {auth:{},tenancy:"none",frontend:"react"};',
+			'export default {auth:{},workspaces: false,frontend:"react"};',
 		);
 		const argumentsFor: Record<string, string[]> = {
 			'make:listener': ['WidgetShipped', '--event', 'widgets.shipped'],
@@ -426,13 +428,13 @@ test('a migration created in a new second takes the current timestamp', () =>
 test('standalone factories omit timestamps and scoped string keys generate composite guidance', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},workspaces: true};');
 		await command('Category', '--factory');
 		await command('InventoryItem', '-m', '--primary-key=sku', '--key-type=string');
 
 		const factory = await readFile(join(root, 'src/db/factories/CategoryFactory.ts'), 'utf8');
 
-		expect(factory).toContain('tenant_id: tenantId');
+		expect(factory).toContain('workspace_id: workspaceId');
 		expect(factory).not.toContain('created_at');
 		expect(factory).not.toContain('updated_at');
 
@@ -441,8 +443,8 @@ test('standalone factories omit timestamps and scoped string keys generate compo
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
 		expect(migration).toContain('table.text("sku").primary();');
-		expect(migration).toContain('schema.createTenantTable("inventory_items", (table) => {');
+		expect(migration).toContain('schema.createWorkspaceTable("inventory_items", (table) => {');
 		expect(migration).toContain(
-			'declare a foreign key on ["tenant_id", "inventory_item_id"] targeting ["tenant_id", "sku"]',
+			'declare a foreign key on ["workspace_id", "inventory_item_id"] targeting ["workspace_id", "sku"]',
 		);
 	}));

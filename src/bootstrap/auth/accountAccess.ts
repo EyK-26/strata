@@ -58,11 +58,11 @@ export async function deferAuthEffect(
 	}
 }
 
-export function establishedTenantId(ports: AccountRequestPorts): number {
-	const id = ports.established.tenant?.id;
+export function establishedWorkspaceId(ports: AccountRequestPorts): number {
+	const id = ports.established.workspace?.id;
 
 	if (!Number.isSafeInteger(id) || id <= 0) {
-		throw new Error('Established tenant identity is required.');
+		throw new Error('Established workspace identity is required.');
 	}
 
 	return id;
@@ -184,10 +184,10 @@ export function createAccountAccess(
 
 	/** The stored address of the workspace's open invitation with this id or email lookup. */
 	function openInvitation(ports: AccountRequestPorts, idOrLookup: string) {
-		const tenantId = establishedTenantId(ports);
+		const workspaceId = establishedWorkspaceId(ports);
 
 		return runAuthWrite(ports, idOrLookup, ({ database }) =>
-			findOpenInvitation(database, tenantId, idOrLookup),
+			findOpenInvitation(database, workspaceId, idOrLookup),
 		);
 	}
 

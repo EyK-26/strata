@@ -15,8 +15,8 @@ import {
 	type ScheduledTaskContext,
 	type ScheduledTaskOptions,
 } from '#core/scheduler/schedule';
-import type { TenantContext } from '#core/tenant/tenantContext';
-import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
+import { runWithWorkspaceDatabase } from '#core/workspace/workspaceDatabaseScope';
 
 import { forEachActiveWorkspace } from './activeWorkspaces';
 import { pruneRows, type PruneRule } from './retention';
@@ -37,14 +37,17 @@ interface AppScheduleOptions {
 	readonly operations?: PersistenceInvocation;
 }
 
-function taskEnvelope(context: ScheduledTaskContext, tenant?: TenantContext): ExecutionEnvelope {
+function taskEnvelope(
+	context: ScheduledTaskContext,
+	workspace?: WorkspaceContext,
+): ExecutionEnvelope {
 	return {
 		kind: 'job',
 		externalId: context.occurrenceId,
 		signal: context.signal,
 		actor: { kind: 'system', policy: 'scheduler.task' },
 		metadata: { taskName: context.taskName },
-		...(tenant ? { tenant: { id: tenant.id } } : {}),
+		...(workspace ? { workspace: { id: workspace.id } } : {}),
 	};
 }
 
@@ -87,13 +90,13 @@ class ApplicationSchedule extends Schedule {
 		);
 	}
 
-	forEachTenant(
+	forEachWorkspace(
 		expression: string,
 		name: string,
 		run: (
 			context: ScheduledTaskContext & {
 				database: TransactionSession;
-				tenant: Readonly<TenantContext>;
+				workspace: Readonly<WorkspaceContext>;
 			},
 		) => void | Promise<void>,
 		options?: ScheduledTaskOptions,
@@ -118,13 +121,13 @@ class ApplicationSchedule extends Schedule {
 				let failed = 0;
 
 				await forEachActiveWorkspace(operations, taskEnvelope(context), check, async (row) => {
-					const tenant = Object.freeze({ id: row.id, slug: row.slug });
+					const workspace = Object.freeze({ id: row.id, slug: row.slug });
 
 					try {
-						await this.invoke(taskEnvelope(context, tenant), ({ database, policy }) =>
-							runWithTenantDatabase(database, policy, tenant, async (selected) => {
+						await this.invoke(taskEnvelope(context, workspace), ({ database, policy }) =>
+							runWithWorkspaceDatabase(database, policy, workspace, async (selected) => {
 								context.signal.throwIfAborted();
-								await run({ ...context, database: selected, tenant });
+								await run({ ...context, database: selected, workspace });
 								await context.assertOwnership();
 							}),
 						);

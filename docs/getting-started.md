@@ -17,7 +17,7 @@ bun run db:seed
 bun run dev
 ```
 
-Choose other parts when you create it: `--tenancy rls`, `--cache redis`, `--queue redis`,
+Choose other parts when you create it: `--workspaces`, `--cache redis`, `--queue redis`,
 `--mail smtp`, `--registration`, or `--frontend api`. `bunx create-strata --help` lists all.
 Without `--yes` it asks for the directory, the frontend and workspaces, unless a flag set them.
 

@@ -55,14 +55,14 @@ const options: AccountServicesOptions = {
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
 	mail,
-	runInTenant: async () => {},
+	runInWorkspace: async () => {},
 	dispatchAccountMail: Object.assign(() => {}, { send() {} }),
 };
 
 const config = {
 	token: true,
 	cookie: false,
-	tenantTable: false,
+	workspaces: false,
 	serverViews: false,
 	guards: ['api'],
 } as const;
@@ -71,7 +71,7 @@ test('an application whose accounts have MFA is refused without a keyring, also 
 	const compose = (mfa: boolean) => {
 		const accounts = defineAccountDirectory({
 			model: class User {} as never,
-			rls: false,
+			workspaces: false,
 			mfa,
 		});
 
@@ -168,7 +168,7 @@ test('account service selection wires SCIM discovery with the configured applica
 			auth: establishedAuthReader,
 			established: {
 				auth: { user: null, credentialSource: null },
-				tenant: { id: 1, slug: 'default' },
+				workspace: { id: 1, slug: 'default' },
 				memberships: [],
 			},
 		},
@@ -189,7 +189,7 @@ function fixture(rls = true, encryptEmail = false) {
 
 	const accounts = defineAccountDirectory({
 		model: model as never,
-		rls,
+		workspaces: rls,
 		encryptEmail,
 	});
 
@@ -524,7 +524,7 @@ test('cookie assurance reads current account state and uses application-owned SA
 			expect(services.flash).toBeDefined();
 			const established = {
 				auth: { user: null, credentialSource: null },
-				tenant: { id: 1, slug: 'default' },
+				workspace: { id: 1, slug: 'default' },
 				memberships: [],
 			};
 
@@ -548,11 +548,11 @@ test('cookie assurance reads current account state and uses application-owned SA
 	);
 });
 
-test('account metadata distinguishes a default tenant from database selection', async () => {
+test('account metadata distinguishes a default workspace from database selection', async () => {
 	const { ports, accounts } = fixture(false);
 
-	for (const tenantTable of [true, false]) {
-		const app = createAccountServices(options, { ...config, tenantTable }, accounts);
+	for (const workspaces of [true, false]) {
+		const app = createAccountServices(options, { ...config, workspaces }, accounts);
 
 		const meta = app.metadata(ports);
 
@@ -561,25 +561,25 @@ test('account metadata distinguishes a default tenant from database selection', 
 			await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
 		).toEqual([]);
 		expect(meta.workspaceAbilities('owner')).toEqual([]);
-		expect(await meta.tenant(7)).toEqual(
-			tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
+		expect(await meta.workspace(7)).toEqual(
+			workspaces ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
 		);
 	}
 });
 
-test('account metadata uses the injected tenant directory when tenancy is enabled', async () => {
+test('account metadata uses the injected workspace directory of an application with workspaces', async () => {
 	const { ports, accounts } = fixture();
 
 	const app = createAccountServices(
-		{ ...options, resolveTenant: async (id) => (id === 7 ? { id, slug: 'operations' } : null) },
-		{ ...config, tenantTable: true },
+		{ ...options, resolveWorkspace: async (id) => (id === 7 ? { id, slug: 'operations' } : null) },
+		{ ...config, workspaces: true },
 		accounts,
 	);
 
 	const lookup = app.metadata(ports);
 
-	expect(await lookup.tenant(7)).toEqual({ id: 7, slug: 'operations' });
-	expect(await lookup.tenant(8)).toBeNull();
+	expect(await lookup.workspace(7)).toEqual({ id: 7, slug: 'operations' });
+	expect(await lookup.workspace(8)).toBeNull();
 });
 
 test('a configured OIDC provider is shared by requests on its workspace callback host', () => {
@@ -642,8 +642,8 @@ test('account mail goes through the application sender, never a driver built fro
 	}
 
 	expect(() =>
-		createAccountServices({ ...options, runInTenant: undefined as never }, config, accounts),
-	).toThrow('Account services require a tenant runner.');
+		createAccountServices({ ...options, runInWorkspace: undefined as never }, config, accounts),
+	).toThrow('Account services require a workspace runner.');
 
 	for (const missing of [undefined, null, {}, { send: 'not a function' }]) {
 		expect(() =>
@@ -724,7 +724,9 @@ test('under row-level security the workspace policy needs no configured grants',
 			{ ...config, workspaceGrants: { owner: [], admin: [], member: [] } },
 			fixture(false).accounts,
 		),
-	).toThrow('`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has.');
+	).toThrow(
+		'`workspaceGrants` adds abilities to workspace roles, which an application without workspaces does not have.',
+	);
 });
 
 test("module workspace grants join the configuration's and reach only the roles they name", () => {
@@ -836,7 +838,7 @@ test('module platform admin grants are refused with workspace roles and kept wit
 			accounts,
 		),
 	).toThrow(
-		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace roles, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
 	);
 
 	// Row-level security has workspace roles whether or not the configuration adds abilities.
@@ -844,7 +846,7 @@ test('module platform admin grants are refused with workspace roles and kept wit
 		'to the platform admin role',
 	);
 
-	// Without tenancy the platform admin role takes effect, so the grant is kept.
+	// Without workspaces the platform admin role takes effect, so the grant is kept.
 	const platform = createAccountServices(
 		{ ...options, moduleAdminGrants },
 		config,
@@ -885,11 +887,11 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 			: work(ports);
 	};
 
-	const make = (metadata: MetadataFactory, tenancy: 'none' | 'rls' = 'none') =>
+	const make = (metadata: MetadataFactory, workspaces = false) =>
 		createHttpPersistence(invoke, {
-			tenancy,
+			workspaces,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata,
 		});
 
@@ -908,7 +910,7 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 		expect(phases).toEqual(['business']);
 		phases.length = 0;
 		const refused = await make(metadata)(request(), handle, memberRoute, {
-			verifiedTenant: async () => new Response(null, { status: 401 }),
+			verifiedWorkspace: async () => new Response(null, { status: 401 }),
 		});
 
 		expect(refused.status).toBe(401);
@@ -924,7 +926,7 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 	await make((ports) => guest.metadata(ports))(request(), handle, memberRoute);
 	expect(phases).toEqual(['metadata', 'business']);
 	phases.length = 0;
-	await make(guest.metadata, 'rls')(request(), handle, memberRoute).catch(() => {});
+	await make(guest.metadata, true)(request(), handle, memberRoute).catch(() => {});
 	expect(phases[0]).toBe('metadata');
 	phases.length = 0;
 	await expect(
@@ -1009,7 +1011,7 @@ test('a request with no selected SAML connection gets no provider', () => {
 		accounts,
 	);
 
-	const ports = { established: { tenant: { id: 1 } } } as never;
+	const ports = { established: { workspace: { id: 1 } } } as never;
 
 	expect(defined(services.saml)(new Request('http://localhost/auth/saml'), ports)).toBeUndefined();
 });
@@ -1018,7 +1020,7 @@ test('an account model with a cast on password is refused at definition', () => 
 	const define = (casts: Record<string, string>) =>
 		defineAccountDirectory({
 			model: Object.assign(class User {}, { $casts: casts }) as never,
-			rls: false,
+			workspaces: false,
 		});
 
 	expect(() => define({ password: 'hashed' })).toThrow(

@@ -1,8 +1,8 @@
 import { currentAuthUser } from '../auth/authContext';
 import type { SelectedSession } from '../contracts/persistence';
 import { currentRequestMeta } from '../http/requestMetaContext';
-import { currentTenant } from '../tenant/tenantContext';
 import { currentTraceId } from '../tracing/traceContext';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 import { redactAuditPayload } from './auditPayload';
 
@@ -17,7 +17,7 @@ export interface AuditEvent {
 /** Application-established metadata, never copied from an HTTP body or unverified job payload. */
 export interface AuditEventContext {
 	readonly userId?: number | null;
-	readonly tenantId?: number | null;
+	readonly workspaceId?: number | null;
 	readonly traceId?: string | null;
 	readonly ipAddress?: string | null;
 	readonly userAgent?: string | null;
@@ -86,8 +86,8 @@ async function writeAuditEvent(
 
 	const userId = identifier(context.userId === undefined ? user?.id : context.userId);
 
-	const tenantId = identifier(
-		context.tenantId === undefined ? currentTenant()?.id : context.tenantId,
+	const workspaceId = identifier(
+		context.workspaceId === undefined ? currentWorkspace()?.id : context.workspaceId,
 	);
 
 	const payload = redactAuditPayload(event.payload);
@@ -121,7 +121,9 @@ async function writeAuditEvent(
 	}
 
 	const checksum = new Bun.CryptoHasher('sha256')
-		.update(JSON.stringify([userId, tenantId, action, subjectType, subjectId, payload, previous]))
+		.update(
+			JSON.stringify([userId, workspaceId, action, subjectType, subjectId, payload, previous]),
+		)
 		.digest('hex');
 
 	const values = [
@@ -134,13 +136,13 @@ async function writeAuditEvent(
 		ipAddress,
 		userAgent,
 		checksum,
-		tenantId,
+		workspaceId,
 		traceId,
 	];
 
 	const [row] = await selected.execute<{ id: string }>({
 		text: `INSERT INTO audit_log
-      (user_id,action,subject_type,subject_id,payload,previous_payload,ip_address,user_agent,checksum,tenant_id,trace_id)
+      (user_id,action,subject_type,subject_id,payload,previous_payload,ip_address,user_agent,checksum,workspace_id,trace_id)
       VALUES (${values.map((_, index) => `$${index + 1}`).join(',')})
       RETURNING id::text AS id`,
 		params: values,

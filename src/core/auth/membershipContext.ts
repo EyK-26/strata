@@ -1,32 +1,32 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import type { OrganizationMemberRole } from '../contracts/membership';
-import { currentTenant } from '../tenant/tenantContext';
+import type { WorkspaceRole } from '../contracts/membership';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 import { roleAllows } from './accessControl';
 import type { AuthUser } from './authContext';
 
 type MembershipSnapshot = readonly Readonly<{
-	organization_id: number;
-	role: OrganizationMemberRole;
+	workspace_id: number;
+	role: WorkspaceRole;
 }>[];
 
-/** The visitor's role in each organization. */
-const membershipContext = new AsyncLocalStorage<ReadonlyMap<number, OrganizationMemberRole>>();
+/** The visitor's role in each workspace. */
+const membershipContext = new AsyncLocalStorage<ReadonlyMap<number, WorkspaceRole>>();
 
 function runWithMembershipSnapshot<T>(snapshot: MembershipSnapshot, callback: () => T): T {
 	return membershipContext.run(
-		new Map(snapshot.map((row) => [row.organization_id, row.role])),
+		new Map(snapshot.map((row) => [row.workspace_id, row.role])),
 		callback,
 	);
 }
 
-function currentOrgRole(organizationId: number): OrganizationMemberRole | null {
-	return membershipContext.getStore()?.get(organizationId) ?? null;
+function currentWorkspaceRole(workspaceId: number): WorkspaceRole | null {
+	return membershipContext.getStore()?.get(workspaceId) ?? null;
 }
 
-function hasMinimumOrgRole(organizationId: number, minimum: OrganizationMemberRole): boolean {
-	return roleAllows(currentOrgRole(organizationId), minimum);
+function hasMinimumWorkspaceRole(workspaceId: number, minimum: WorkspaceRole): boolean {
+	return roleAllows(currentWorkspaceRole(workspaceId), minimum);
 }
 
 /**
@@ -35,14 +35,19 @@ function hasMinimumOrgRole(organizationId: number, minimum: OrganizationMemberRo
  * The platform administrator flag does not count.
  */
 function isWorkspaceAdmin(user: AuthUser | null): boolean {
-	const workspace = currentTenant()?.id;
+	const workspace = currentWorkspace()?.id;
 
 	return (
 		workspace !== undefined &&
 		user?.mfaEnabled === true &&
 		Boolean(user.emailVerifiedAt) &&
-		hasMinimumOrgRole(workspace, 'admin')
+		hasMinimumWorkspaceRole(workspace, 'admin')
 	);
 }
 
-export { currentOrgRole, hasMinimumOrgRole, isWorkspaceAdmin, runWithMembershipSnapshot };
+export {
+	currentWorkspaceRole,
+	hasMinimumWorkspaceRole,
+	isWorkspaceAdmin,
+	runWithMembershipSnapshot,
+};

@@ -19,7 +19,7 @@ type AuthBenchContext = {
 		n?: number,
 	) => Promise<unknown>;
 	request: (path: string, status: number, init?: RequestInit) => Promise<Response>;
-	headers: (tenant: number) => Record<string, string>;
+	headers: (workspace: number) => Record<string, string>;
 	origin: string;
 	api: string;
 	db: ReturnType<typeof createBunSqlPool>;
@@ -126,11 +126,11 @@ export async function measureAuth(ctx: AuthBenchContext) {
 	const { email, email_lookup } = services.accounts.emailColumns(multiWorkspaceEmail);
 	await db`INSERT INTO users (id,name,email,email_lookup,password,email_verified_at)
 		VALUES (3,'Multi-workspace buyer',${email},${email_lookup},${storedHash},now())`;
-	await db`INSERT INTO workspace_memberships (tenant_id,user_id,role,status)
+	await db`INSERT INTO workspace_memberships (workspace_id,user_id,role,status)
 		VALUES (1,3,'member','active'),(2,3,'admin','active')`;
 	const cookie = await browserSignIn(multiWorkspaceEmail);
-	const selectWorkspace = async (tenant: number) => {
-		const account = await me({ ...headers(tenant), cookie });
+	const selectWorkspace = async (id: number) => {
+		const account = await me({ ...headers(id), cookie });
 		assert.equal(account.id, 3);
 		assert('email' in account && 'workspace' in account);
 		assert.equal(account.email, multiWorkspaceEmail);
@@ -142,8 +142,8 @@ export async function measureAuth(ctx: AuthBenchContext) {
 				'role' in workspace &&
 				'effectiveRole' in workspace,
 		);
-		assert.equal(workspace.id, tenant);
-		assert.equal(workspace.role, tenant === 1 ? 'member' : 'admin');
+		assert.equal(workspace.id, id);
+		assert.equal(workspace.role, id === 1 ? 'member' : 'admin');
 		assert.equal(workspace.effectiveRole, 'member');
 	};
 	await selectWorkspace(1);
@@ -164,7 +164,7 @@ export async function measureAuth(ctx: AuthBenchContext) {
 				...ports,
 				established: {
 					auth: { user: null, credentialSource: null },
-					tenant: { id: 1, slug: 'default' },
+					workspace: { id: 1, slug: 'default' },
 					memberships: [],
 				},
 			}),

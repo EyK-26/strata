@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { isGlobalAdmin, ROLE_RANK, roleAllows } from '#core/auth/accessControl';
 
 describe('accessControl', () => {
-	test('organization role ranks cannot be escalated at runtime', () => {
+	test('workspace role ranks cannot be escalated at runtime', () => {
 		expect(Object.isFrozen(ROLE_RANK)).toBe(true);
 		expect(Reflect.set(ROLE_RANK, 'member', ROLE_RANK.owner)).toBe(false);
 		expect(roleAllows('member', 'owner')).toBe(false);
@@ -15,7 +15,7 @@ describe('accessControl', () => {
 		expect(isGlobalAdmin({ isActive: true, authVersion: 0, id: 1, role: 'admin' })).toBe(true);
 	});
 
-	test('roleAllows compares organization role ranks', () => {
+	test('roleAllows compares workspace role ranks', () => {
 		expect(roleAllows(null, 'member')).toBe(false);
 		expect(roleAllows(undefined, 'member')).toBe(false);
 		expect(roleAllows('member', 'admin')).toBe(false);

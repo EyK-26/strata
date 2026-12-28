@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path';
 import { apiTokenScheme } from '#core/auth/guard';
 import { composeEnvSchemas, type EnvSchema } from '#core/config/envSchema';
 import type { FrontendMode } from '#core/runtime/frontendMode';
-import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
-import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
-import { resolveTenant } from '#core/tenant/resolveTenant';
+import type { PostgresRuntimeGrants } from '#core/workspace/enableWorkspaceRls';
+import { DEFAULT_WORKSPACE } from '#core/workspace/requestWorkspace';
+import { resolveWorkspace } from '#core/workspace/resolveWorkspace';
 
 import { definedAccounts } from '../auth/definedAccounts';
 import type { AppModule } from '../contracts';
@@ -16,10 +16,10 @@ import { frameworkEnvSchema } from '../env';
 import { composeIntegrations, type IntegrationSelection } from '../integrations/compose';
 import { composeMigrationCommands } from '../migrationCommands';
 import { defineRoutes } from '../router/define';
-import type { DatabaseTenantResolver } from '../tenantResolution';
+import type { DatabaseWorkspaceResolver } from '../workspaceResolution';
 
 import { type ApplicationAccounts, NO_AUTH } from './accountServices';
-import type { ApplicationInput } from './definition';
+import type { ApplicationInput, ApplicationWorkspaces } from './definition';
 import type { ApplicationDriverFactories } from './drivers';
 import { type ApplicationFiles, applicationFiles } from './files';
 
@@ -30,7 +30,7 @@ export interface BootDefinition
 		IntegrationSelection,
 		Pick<ApplicationInput, 'name' | 'throttles'> {
 	readonly root: string;
-	readonly tenancy: 'none' | 'rls';
+	readonly workspaces: boolean;
 	readonly frontend: FrontendMode;
 	readonly cache: NonNullable<ApplicationInput['cache']>;
 	readonly accounts: ApplicationAccounts;
@@ -41,10 +41,7 @@ export interface BootDefinition
 export interface ResolvedDefinition
 	extends
 		BootDefinition,
-		Pick<
-			ApplicationInput,
-			'health' | 'language' | 'logging' | 'metrics' | 'notifications' | 'tenants'
-		> {
+		Pick<ApplicationInput, 'health' | 'language' | 'logging' | 'metrics' | 'notifications'> {
 	/** The framework's settings and the application's own. */
 	readonly schema: EnvSchema;
 	readonly http: NonNullable<ApplicationInput['http']>;
@@ -55,8 +52,10 @@ export interface ResolvedDefinition
 	};
 	readonly integrations: ReturnType<typeof composeIntegrations>;
 	readonly runtimeGrants: PostgresRuntimeGrants;
+	/** How a request's workspace is found; empty without workspaces. */
+	readonly workspaceOptions: ApplicationWorkspaces;
 	/** Reads a workspace by its id: the application's lookup, or the built-in one. */
-	readonly resolveTenant: DatabaseTenantResolver;
+	readonly resolveWorkspace: DatabaseWorkspaceResolver;
 	readonly files: ApplicationFiles;
 	readonly migrations: ReturnType<typeof composeMigrationCommands>;
 }
@@ -64,12 +63,16 @@ export interface ResolvedDefinition
 const NO_ROUTES = defineRoutes({});
 
 /** Without workspaces no table lists them: workspace 1 is the only one. */
-const resolveOnlyTenant: DatabaseTenantResolver = async (_database, id) =>
-	id === DEFAULT_TENANT.id ? DEFAULT_TENANT : null;
+const resolveOnlyWorkspace: DatabaseWorkspaceResolver = async (_database, id) =>
+	id === DEFAULT_WORKSPACE.id ? DEFAULT_WORKSPACE : null;
 
 /** `directory` holds the application's `src`. */
 export function resolveDefinition(app: ApplicationInput, directory: string): ResolvedDefinition {
-	const tenancy = app.tenancy ?? 'none';
+	const workspaces = Boolean(app.workspaces);
+
+	const workspaceOptions: ApplicationWorkspaces = Object.freeze({
+		...(typeof app.workspaces === 'object' ? app.workspaces : {}),
+	});
 
 	const http = Object.freeze({ ...app.http });
 
@@ -88,7 +91,7 @@ export function resolveDefinition(app: ApplicationInput, directory: string): Res
 
 	const accounts: ApplicationAccounts = definedAccounts(app) ?? NO_AUTH;
 
-	const integrations = composeIntegrations(app, tenancy);
+	const integrations = composeIntegrations(app, workspaces);
 
 	// The application's own declarations win over the integrations' tables.
 	const runtimeGrants = Object.freeze({ ...integrations.runtimeGrants, ...app.runtimeGrants });
@@ -97,7 +100,7 @@ export function resolveDefinition(app: ApplicationInput, directory: string): Res
 		name: app.name,
 		root,
 		schema,
-		tenancy,
+		workspaces,
 		frontend: app.frontend ?? 'api',
 		mail: app.mail,
 		storage: app.storage,
@@ -118,14 +121,15 @@ export function resolveDefinition(app: ApplicationInput, directory: string): Res
 		notifications: app.notifications,
 		outbox: Object.freeze({ ...app.outbox }),
 		routes: { api: app.routes?.api ?? NO_ROUTES, web: app.routes?.web ?? NO_ROUTES },
-		tenants: app.tenants,
+		workspaceOptions,
 		integrations,
 		runtimeGrants,
-		resolveTenant: app.tenants?.resolve ?? (tenancy === 'rls' ? resolveTenant : resolveOnlyTenant),
+		resolveWorkspace:
+			workspaceOptions.resolve ?? (workspaces ? resolveWorkspace : resolveOnlyWorkspace),
 		files: applicationFiles(root, snapshotRegistered(app.register ?? {}), accounts.models),
 		migrations: composeMigrationCommands({
 			directory: join(root, 'src/db/migrations'),
-			tenancy,
+			workspaces,
 			runtimeGrants,
 		}),
 	});

@@ -27,9 +27,9 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 		const name = `keyset_${crypto.randomUUID().replaceAll('-', '')}`;
 
 		const table = defineTable<
-			{ id: number; tenant_id: number; stamp: Date; label: string; score: number },
+			{ id: number; workspace_id: number; stamp: Date; label: string; score: number },
 			'id'
-		>({ name, primaryKey: 'id', columns: ['id', 'tenant_id', 'stamp', 'label', 'score'] });
+		>({ name, primaryKey: 'id', columns: ['id', 'workspace_id', 'stamp', 'label', 'score'] });
 
 		let owner: SQL;
 
@@ -59,7 +59,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			assert.ok(role, 'Expected the current pg_roles row');
 			expect(role.rolsuper || role.rolbypassrls).toBe(false);
 			await owner.unsafe(
-				`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, stamp TIMESTAMPTZ(6) NOT NULL, label TEXT NOT NULL, score DOUBLE PRECISION NOT NULL); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT ON ${name} TO strata_app`,
+				`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL, stamp TIMESTAMPTZ(6) NOT NULL, label TEXT NOT NULL, score DOUBLE PRECISION NOT NULL); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY scope ON ${name} USING (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer); GRANT SELECT ON ${name} TO strata_app`,
 			);
 
 			await owner.unsafe(
@@ -77,7 +77,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 				tableQuery: ReturnType<typeof queryFor>,
 				transaction: TransactionSession,
 			) => Promise<T>,
-		) => native.tenant(id, (transaction) => work(queryFor(transaction), transaction));
+		) => native.workspace(id, (transaction) => work(queryFor(transaction), transaction));
 
 		test('native Date truncation cannot skip microsecond boundaries and equal timestamps', async () => {
 			let cursor: KeysetCursor | undefined;
@@ -88,7 +88,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 				const page = await scope(1, (tableQuery, _transaction) =>
 					tableQuery
 						.clone()
-						.where({ tenant_id: 1 })
+						.where({ workspace_id: 1 })
 						.keysetPaginate({ perPage: 1, orderBy, cursor }),
 				);
 
@@ -105,7 +105,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			const page = await scope(1, (tableQuery, _transaction) =>
 				tableQuery
 					.clone()
-					.where({ tenant_id: 1 })
+					.where({ workspace_id: 1 })
 					.projectKeyset(['label'], { perPage: 1, orderBy }),
 			);
 
@@ -118,13 +118,16 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			] as const;
 
 			const first = await scope(1, (tableQuery, _transaction) =>
-				tableQuery.clone().where({ tenant_id: 1 }).keysetPaginate({ perPage: 1, orderBy: order }),
+				tableQuery
+					.clone()
+					.where({ workspace_id: 1 })
+					.keysetPaginate({ perPage: 1, orderBy: order }),
 			);
 
 			const next = await scope(1, (tableQuery, _transaction) =>
 				tableQuery
 					.clone()
-					.where({ tenant_id: 1 })
+					.where({ workspace_id: 1 })
 					.keysetPaginate({
 						perPage: 1,
 						orderBy: order,
@@ -135,7 +138,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			expect(first.data[0]?.id).toBe(10);
 			expect(next.data[0]?.id).toBe(2);
 		});
-		test('concurrent tenant scopes and replayed foreign cursor cannot bypass RLS', async () => {
+		test('concurrent workspace scopes and replayed foreign cursor cannot bypass RLS', async () => {
 			const [a, b] = await Promise.all([
 				scope(1, (tableQuery, _transaction) =>
 					tableQuery.clone().keysetPaginate({ perPage: 1, orderBy }),
@@ -150,7 +153,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			const rows = await scope(2, (tableQuery, _transaction) =>
 				tableQuery
 					.clone()
-					.orWhere({ tenant_id: 1 })
+					.orWhere({ workspace_id: 1 })
 					.keysetPaginate({ perPage: 10, orderBy, cursor: defined(a.meta.next_cursor) }),
 			);
 
@@ -161,13 +164,13 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
           SELECT 20000+g,1,'2035-01-01'::timestamptz+(g/5)*interval '1 microsecond','bulk',0
           FROM generate_series(1,12000) g`);
 			await owner.unsafe(
-				`CREATE INDEX ${name}_seek ON ${name} (tenant_id,stamp,id); ANALYZE ${name}`,
+				`CREATE INDEX ${name}_seek ON ${name} (workspace_id,stamp,id); ANALYZE ${name}`,
 			);
 			await scope(1, async (tableQuery, transaction) => {
 				const active = sessionSql(transaction);
 
 				const [boundary] = await active.unsafe<{ stamp: string; id: string }>(
-					`SELECT stamp::text AS stamp,id::text AS id FROM ${name} WHERE tenant_id=1 AND id=26000`,
+					`SELECT stamp::text AS stamp,id::text AS id FROM ${name} WHERE workspace_id=1 AND id=26000`,
 				);
 
 				assert.ok(boundary, 'Expected the seek boundary row');
@@ -181,7 +184,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 					captured.length = 0;
 					const page = await tableQuery
 						.clone()
-						.where({ tenant_id: 1 })
+						.where({ workspace_id: 1 })
 						.keysetPaginate({
 							perPage: 20,
 							orderBy: ordering,
@@ -197,7 +200,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 					query = statement.text;
 					params = statement.params;
 					expect(page.data).toHaveLength(20);
-					expect(page.data.every((row) => row.tenant_id === 1)).toBe(true);
+					expect(page.data.every((row) => row.workspace_id === 1)).toBe(true);
 					const [row] = await active.unsafe<{
 						'QUERY PLAN': Array<{ Plan: Record<string, unknown> }>;
 					}>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`, params);

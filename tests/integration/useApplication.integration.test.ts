@@ -133,7 +133,7 @@ function testDatabase(rls: boolean) {
 		APP_KEY_PREFIX: '',
 		SESSION_SECRET: 'harness-session-secret-of-sufficient-length',
 		SIGNED_URL_SECRET: 'harness-signing-secret-of-sufficient-length',
-		TENANT_DEV_HEADERS: rls ? 'true' : '',
+		WORKSPACE_DEV_HEADERS: rls ? 'true' : '',
 		TOKEN_HASH_PEPPER: 'harness-token-pepper-of-sufficient-length',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		...database.urls,
@@ -169,7 +169,7 @@ export default createAccountSchemaMigration('0002_accounts', { rls: ${rls} });`,
 export default defineMigration({
 	name: '0003_projects',
 	up(schema) {
-		schema.${rls ? 'createTenantTable' : 'create'}('projects', (table) => {
+		schema.${rls ? 'createWorkspaceTable' : 'create'}('projects', (table) => {
 			table.id();
 			table.string('name', 255);
 			table.text('note').nullable();
@@ -205,9 +205,8 @@ const refusing = defineObserver(Project, {
 function definition(rls: boolean) {
 	return defineApplication({
 		name: 'harness',
-		tenancy: rls ? 'rls' : undefined,
 		// Each workspace of a test is served on the subdomain its slug names.
-		...(rls ? { tenants: { subdomains: true } } : {}),
+		...(rls ? { workspaces: { subdomains: true } } : {}),
 		auth: defineAuth({
 			model: User,
 			guards: ['session', 'api'],
@@ -680,7 +679,7 @@ function sharedRecords(
 	});
 }
 
-describe('an application with tenancy, migrated by a role that is no superuser', () => {
+describe('an application with workspaces, migrated by a role that is no superuser', () => {
 	const database = testDatabase(true);
 
 	beforeAll(database.create);
@@ -725,7 +724,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		const admin = new SQL(postgresUrlOptions(owner.href));
 
 		try {
-			await admin.unsafe('TRUNCATE tenant CASCADE');
+			await admin.unsafe('TRUNCATE workspaces CASCADE');
 		} finally {
 			await admin.close();
 		}
@@ -935,7 +934,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		expect(outsider.workspaceId).toBe(other.id);
 		await create(other.id);
-		// Written through the model without a tenant, read through it in that workspace alone.
+		// Written through the model without a workspace, read through it in that workspace alone.
 		expect(await app.run(() => Project.count(), { workspace: other.id })).toBe(1);
 		expect(await app.run(() => Project.count())).toBe(0);
 		await app.assertDatabaseHas('projects', { name: 'Roof', note: null }, { workspace: other });
@@ -1092,7 +1091,9 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		}
 
 		// The development header picks the workspace whatever the host, which then serves no link.
-		const named = await app.get('/api/v1/invite/3', { headers: { 'x-tenant-id': `${acme.id}` } });
+		const named = await app.get('/api/v1/invite/3', {
+			headers: { 'x-workspace-id': `${acme.id}` },
+		});
 
 		expect((named.assertOk().json as { inRequest: string }).inRequest).toStartWith(
 			'http://acme.test.local/',
@@ -1126,7 +1127,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		const admin = new SQL(postgresUrlOptions(owner.href));
 
 		try {
-			await admin.unsafe(`UPDATE tenant SET status = 'suspended' WHERE id = ${acme.id}`);
+			await admin.unsafe(`UPDATE workspaces SET status = 'suspended' WHERE id = ${acme.id}`);
 		} finally {
 			await admin.close();
 		}
@@ -1162,7 +1163,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 			// The proxy of the second half of this test is this machine.
 			TRUSTED_PROXIES: '127.0.0.1',
 			TRUST_FORWARDED_HOST: 'true',
-			TENANT_DEV_HEADERS: '',
+			WORKSPACE_DEV_HEADERS: '',
 		};
 
 		const composed = await buildApplication(definition(true), {
@@ -1354,7 +1355,7 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 	});
 });
 
-describe('an application without tenancy', () => {
+describe('an application without workspaces', () => {
 	const database = testDatabase(false);
 
 	beforeAll(database.create);
@@ -1515,13 +1516,13 @@ describe('an application without tenancy', () => {
 		}
 	});
 
-	test('workspaces and owners need tenancy', async () => {
-		await expect(app.user({ workspace: 2 })).rejects.toThrow('no tenancy');
-		await expect(app.workspace()).rejects.toThrow('no tenancy');
-		await expect(app.run(() => 1, { workspace: 1 })).rejects.toThrow('no tenancy');
+	test('a named workspace and an owner need workspaces', async () => {
+		await expect(app.user({ workspace: 2 })).rejects.toThrow('no workspaces');
+		await expect(app.workspace()).rejects.toThrow('no workspaces');
+		await expect(app.run(() => 1, { workspace: 1 })).rejects.toThrow('no workspaces');
 		await expect(app.user({ role: 'owner' })).rejects.toThrow('workspace owners');
 		await expect(app.visiting('acme').get('/api/v1/ping')).rejects.toThrow(
-			'app.visiting() needs tenants.subdomains.',
+			'app.visiting() needs workspaces.subdomains.',
 		);
 	});
 

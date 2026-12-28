@@ -24,7 +24,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 
 class NumericEntry extends defineModel({
 	table: 'numeric_entries',
-	fields: { id: field.number(), tenant_id: field.number(), name: field.string() },
+	fields: { id: field.number(), workspace_id: field.number(), name: field.string() },
 }) {
 	static $timestamps = false;
 	static $fillable = ['name'] as const;
@@ -36,7 +36,7 @@ class KeyedEntry extends defineModel({
 	fields: {
 		key: field.string(),
 		slug: field.string(),
-		tenant_id: field.number(),
+		workspace_id: field.number(),
 		name: field.string(),
 	},
 }) {
@@ -68,25 +68,26 @@ const trials = [
 	['/numeric/1', 'PUT', 'PATCH', 'moved', 412],
 ] as const;
 
-for (const tenancy of ['none', 'rls'] as const) {
-	test(`conditional HTTP writes linearize competing operations (${tenancy})`, async () => {
+for (const workspaces of [false, true]) {
+	test(`conditional HTTP writes linearize competing operations ${workspaces ? 'with' : 'without'} workspaces`, async () => {
 		await withIsolatedPostgres(async (isolated) => {
 			const admin = new SQL(isolated.url);
 
-			const applicationUrl =
-				tenancy === 'rls' ? new URL(process.env.APP_DATABASE_URL ?? '') : new URL(isolated.url);
+			const applicationUrl = workspaces
+				? new URL(process.env.APP_DATABASE_URL ?? '')
+				: new URL(isolated.url);
 
 			applicationUrl.pathname = `/${isolated.name}`;
 
 			try {
 				await admin.unsafe(
-					`CREATE TABLE numeric_entries (id INTEGER NOT NULL, tenant_id INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (id, tenant_id)); CREATE TABLE keyed_entries (key UUID NOT NULL, slug TEXT NOT NULL, tenant_id INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (key, tenant_id));`,
+					`CREATE TABLE numeric_entries (id INTEGER NOT NULL, workspace_id INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (id, workspace_id)); CREATE TABLE keyed_entries (key UUID NOT NULL, slug TEXT NOT NULL, workspace_id INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (key, workspace_id));`,
 				);
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					for (const table of ['numeric_entries', 'keyed_entries']) {
 						await admin.unsafe(
-							`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${table} FORCE ROW LEVEL SECURITY; CREATE POLICY own_row ON ${table} USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer); GRANT SELECT, UPDATE, DELETE ON ${table} TO strata_app;`,
+							`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${table} FORCE ROW LEVEL SECURITY; CREATE POLICY own_row ON ${table} USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::integer); GRANT SELECT, UPDATE, DELETE ON ${table} TO strata_app;`,
 						);
 					}
 				}
@@ -102,7 +103,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						observe: ({ text }) => statements.push(text),
 					},
 					async (database, invoke) => {
-						if (tenancy === 'rls') {
+						if (workspaces) {
 							expect(
 								await database.execute({
 									text: 'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
@@ -120,7 +121,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 							(envelope, work) =>
 								invoke((selected, policy) => work({ database: selected, policy }), envelope),
 							{
-								tenancy,
+								workspaces,
 								features: {
 									etagEnabled: true,
 									emailVerificationRequired: false,
@@ -132,9 +133,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 										user: { id: 1, authVersion: 0, isActive: true, role: 'member' },
 										credentialSource: 'basic',
 									}),
-									memberships: async () => [{ organization_id: 1, role: 'member' }],
+									memberships: async () => [{ workspace_id: 1, role: 'member' }],
 									workspaceAbilities: () => [],
-									tenant: async (id) => ({ id, slug: `workspace-${id}` }),
+									workspace: async (id) => ({ id, slug: `workspace-${id}` }),
 								}),
 							},
 						);
@@ -354,7 +355,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 									`INSERT INTO numeric_entries VALUES (1, 1, 'original'), (2, 1, 'alternate'); INSERT INTO keyed_entries VALUES ('${uuid}', 'things', 1, 'original');`,
 								);
 
-								if (tenancy === 'rls') {
+								if (workspaces) {
 									await admin.unsafe(
 										`INSERT INTO numeric_entries VALUES (1, 2, 'other'); INSERT INTO keyed_entries VALUES ('${uuid}', 'things', 2, 'other'), ('${otherUuid}', 'other', 2, 'other');`,
 									);
@@ -394,7 +395,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 								statements.length = 0;
 								const first = send(path, firstMethod, { 'if-match': tag, 'x-race': 'first' });
 
-								const replaced = { id: 1, tenant_id: 1, name: 'replaced' };
+								const replaced = { id: 1, workspace_id: 1, name: 'replaced' };
 
 								const secondTag =
 									scenario === 'stale'
@@ -479,10 +480,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 									expect((await send(path, 'DELETE', { 'if-match': tag })).status).toBe(412);
 								}
 
-								if (tenancy === 'rls') {
+								if (workspaces) {
 									expect(
 										await admin.unsafe(
-											'SELECT name FROM numeric_entries WHERE tenant_id=2 UNION ALL SELECT name FROM keyed_entries WHERE tenant_id=2',
+											'SELECT name FROM numeric_entries WHERE workspace_id=2 UNION ALL SELECT name FROM keyed_entries WHERE workspace_id=2',
 										),
 									).toEqual([{ name: 'other' }, { name: 'other' }, { name: 'other' }]);
 								}

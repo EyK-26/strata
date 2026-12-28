@@ -84,14 +84,14 @@ export const PUBLIC_DIRECTION = layer('packages/strata-framework/src', ['core', 
 
 export const GENERATOR_DIRECTION = layer('packages/create-strata', ['core', 'bootstrap', 'cli']);
 
-/** The ORM's internals bypass tenant scoping, so few modules may reach them. */
+/** The ORM's internals bypass workspace scoping, so few modules may reach them. */
 export const ORM_INTERNALS: ImportRule = {
 	name: 'orm-internals',
 	message:
-		'ormInternal, modelFacade, modelMapper and tableQuery are for core/database, core/tenant and core/events/outbox',
+		'ormInternal, modelFacade, modelMapper and tableQuery are for core/database, core/workspace and core/events/outbox',
 	forbids: (specifier, file) =>
 		/(^|\/)(ormInternal|modelFacade|modelMapper|tableQuery)(\.ts)?$/.test(specifier) &&
-		!/^src\/core\/(database|tenant|events\/outbox)\//.test(file),
+		!/^src\/core\/(database|workspace|events\/outbox)\//.test(file),
 };
 
 /** A relative import that resolves outside the scanned base, such as framework checkout source. */

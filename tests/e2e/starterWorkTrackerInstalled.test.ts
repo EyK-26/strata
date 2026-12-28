@@ -11,17 +11,17 @@ import {
 } from '../helpers/infrastructure.ts';
 import { publicAuthFlags } from '../helpers/starterFixture';
 
-for (const [tenancy, transport, frontend] of [
-	['rls', 'cookie', 'react'],
-	['rls', 'token', 'api'],
+for (const [transport, frontend] of [
+	['cookie', 'react'],
+	['token', 'api'],
 ] as const) {
 	testWithInfrastructure(
 		redisReachable && postgresAdminReachable,
 		'Redis or the Postgres administrator (MIGRATION_DATABASE_URL) is not reachable',
 	)(
-		`installed work tracker ${tenancy}/${transport} shares tenant-safe audited transactional workflow`,
+		`installed work tracker ${transport} shares workspace-safe audited transactional workflow`,
 		async () => {
-			const fixture = await createGeneratedSecurityApp(tenancy, publicAuthFlags(transport), {
+			const fixture = await createGeneratedSecurityApp(true, publicAuthFlags(transport), {
 				reference: 'work-tracker',
 			});
 
@@ -49,9 +49,8 @@ for (const [tenancy, transport, frontend] of [
 						APP_ENV: 'local',
 						APP_KEY_PREFIX: `work-tracker-${crypto.randomUUID()}`,
 						FRONTEND_MODE: frontend,
-						TENANCY_DRIVER: tenancy,
 						AUTH_DEV_HEADERS: 'false',
-						TENANT_DEV_HEADERS: 'true',
+						WORKSPACE_DEV_HEADERS: 'true',
 						...(transport === 'cookie'
 							? { SESSION_SECRET: 'reference-acceptance-session-secret-1234567890' }
 							: { SESSION_SECRET: '', CSRF_SECRET: 'reference-acceptance-csrf-secret-1234567890' }),
@@ -61,7 +60,6 @@ for (const [tenancy, transport, frontend] of [
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',
 						WORK_TRACKER_TRANSPORT: transport,
-						WORK_TRACKER_TENANCY: tenancy,
 						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 					},
 					stdout: 'pipe',
@@ -71,7 +69,7 @@ for (const [tenancy, transport, frontend] of [
 
 				expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
 				expect(result.stdout.toString()).toContain('"rollback":true');
-				expect(result.stdout.toString()).toContain('"twoTenants":true');
+				expect(result.stdout.toString()).toContain('"twoWorkspaces":true');
 				expect(result.stdout.toString()).toContain('"workerDelivery":true');
 				expect(result.stdout.toString()).toContain('"idempotentRetry":true');
 

@@ -15,7 +15,7 @@ import { authLabel } from '../../packages/create-strata/src/decisions.ts';
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 import { installOnCheckout } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
@@ -23,16 +23,16 @@ import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { publicAuthFlags } from '../helpers/starterFixture';
 
-for (const [frontend, auth, tenancy] of [
-	['react', 'cookie', 'none'],
-	['api', 'token', 'none'],
-	['api', 'token', 'rls'],
-	['react', 'cookie-token', 'none'],
-	['react', 'cookie-token', 'rls'],
-	['react', 'cookie', 'rls'],
+for (const [frontend, auth, workspaces] of [
+	['react', 'cookie', false],
+	['api', 'token', false],
+	['api', 'token', true],
+	['react', 'cookie-token', false],
+	['react', 'cookie-token', true],
+	['react', 'cookie', true],
 ] as const) {
 	test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-		`generated ${frontend}/${auth}/${tenancy} production/staging HTTP uses restricted credentials and independent health probes`,
+		`generated ${frontend}/${auth}${workspaces ? ' with workspaces' : ''} production/staging HTTP uses restricted credentials and independent health probes`,
 		async () => {
 			const dir = await mkdtemp(join(tmpdir(), 'strata-runtime-'));
 
@@ -72,7 +72,7 @@ for (const [frontend, auth, tenancy] of [
 				url.pathname = `/${name}`;
 				owner = new SQL(postgresUrlOptions(url.href));
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					operations = await createOperationsRole(url.href);
 				}
 
@@ -81,7 +81,12 @@ for (const [frontend, auth, tenancy] of [
 				const plan = generateProject({
 					projectName: 'runtime',
 					targetDir: app,
-					flags: parseFlags(['runtime', `--tenancy=${tenancy}`, ...publicAuthFlags(auth), '--yes']),
+					flags: parseFlags([
+						'runtime',
+						...(workspaces ? ['--workspaces'] : []),
+						...publicAuthFlags(auth),
+						'--yes',
+					]),
 					templateRoot: resolveTemplateRoot(),
 				});
 
@@ -102,7 +107,7 @@ for (const [frontend, auth, tenancy] of [
 
 				for (const key of [
 					'DATABASE_URL',
-					...(tenancy === 'rls' ? ['OPERATIONS_DATABASE_URL'] : []),
+					...(workspaces ? ['OPERATIONS_DATABASE_URL'] : []),
 					'APP_URL',
 					'AUTH_DEV_HEADERS=false',
 					'MAIL_DRIVER=smtp',
@@ -124,27 +129,27 @@ for (const [frontend, auth, tenancy] of [
 					].join('\n'),
 				);
 
-				await installQualificationNotes(app, tenancy);
+				await installQualificationNotes(app, workspaces);
 				const migrations = await loadMigrationsFromDirectory(join(app, 'src/db/migrations'));
 
 				await runPendingMigrations(owner, migrations);
 
 				// A note belongs to a workspace that exists.
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					await owner.unsafe(
-						"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
+						"INSERT INTO workspaces (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
 					);
 				}
 
 				await owner.unsafe(
-					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
-					['private tenant one', 'private tenant two'],
+					`INSERT INTO notes (body${workspaces ? ', workspace_id' : ''}) VALUES ($1${workspaces ? ', 1' : ''}), ($2${workspaces ? ', 2' : ''})`,
+					['private workspace one', 'private workspace two'],
 				);
 				await grantPostgresAppRolePrivileges(owner, {
 					database: name,
 					role,
-					rls: tenancy === 'rls',
-					...(tenancy === 'rls' ? { runtimeGrants: await generatedRuntimeGrants(app) } : {}),
+					rls: workspaces,
+					...(workspaces ? { runtimeGrants: await generatedRuntimeGrants(app) } : {}),
 				});
 				await Bun.write(
 					join(app, 'probe.ts'),
@@ -163,7 +168,7 @@ if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie
 }
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
-if(process.env.TENANCY_DRIVER==="none")assert.equal(process.env.OPERATIONS_DATABASE_URL,undefined);
+if(process.env.PROBE_WORKSPACES!=="true")assert.equal(process.env.OPERATIONS_DATABASE_URL,undefined);
 const app=await bootApplication(definition,{mode:"http",server:{port:0,hostname:"127.0.0.1"}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
@@ -174,13 +179,13 @@ try {
  assert.equal(authServices.config.samlEnabled,false);
  assert.equal(authServices.config.oauthEnabled,false);
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
- const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-tenant-id":"9999"}});
+ const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-workspace-id":"9999"}});
  assert.equal(health.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
  assert.equal(await health.text(),process.env.PROBE_SCHEMA_DENIED==="true"?"degraded":"ok");
  assert.equal(health.headers.get("cache-control"),"no-store");
  const head=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"HEAD"}); assert.equal(head.status,health.status); assert.equal(await head.text(),"");
  const post=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"POST"}); assert.equal(post.status,405); assert.match(post.headers.get('allow')??'',/\\bGET\\b/);
- if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,process.env.TENANCY_DRIVER==="rls"?0:2); }
+ if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,process.env.PROBE_WORKSPACES==="true"?0:2); }
  const anonymous=await fetch("http://127.0.0.1:"+server.port+"/api/v1/auth/me"); assert.ok([401,403].includes(anonymous.status),"an anonymous request was answered with "+anonymous.status);
  const [role]=await query("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"); assert.equal(role.rolsuper,false); assert.equal(role.rolbypassrls,false);
 } finally {
@@ -193,6 +198,7 @@ try {
 					const env: Record<string, string | undefined> = {
 						PATH: process.env.PATH,
 						PROBE_AUTH: auth,
+						PROBE_WORKSPACES: String(workspaces),
 						...(session ? { SESSION_SECRET: randomBytes(48).toString('base64') } : {}),
 						...(!cookie ? { SIGNED_URL_SECRET: randomBytes(48).toString('base64') } : {}),
 						...(token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
@@ -204,8 +210,7 @@ try {
 						...(operations ? { OPERATIONS_DATABASE_URL: operations.url } : {}),
 						APP_URL: 'https://runtime.example.test',
 						AUTH_DEV_HEADERS: 'false',
-						TENANT_DEV_HEADERS: 'false',
-						TENANCY_DRIVER: tenancy,
+						WORKSPACE_DEV_HEADERS: 'false',
 						CACHE_DRIVER: 'array',
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',

@@ -84,8 +84,7 @@ const app = useApplication({
 	root,
 	app: defineApplication({
 		name: 'guarantees',
-		tenancy: 'rls',
-		tenants: { subdomains: true },
+		workspaces: { subdomains: true },
 		auth: defineAuth({ model: User, guards: ['session', 'api'], registration: true }),
 	}),
 	environment: {

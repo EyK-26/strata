@@ -9,7 +9,7 @@ import { createOidcClient } from '#core/auth/oauth/oidcIdToken';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
-import { createScimTokenResolver } from '#core/security/scimTenantTokens';
+import { createScimTokenResolver } from '#core/security/scimWorkspaceTokens';
 
 import { authDirectory, noAccountWrites } from '../helpers/authDirectory';
 
@@ -69,7 +69,7 @@ describe('authentication boundary regressions', () => {
 		for (const issuer of [
 			'ftp://issuer.example.test',
 			'https://user:password@issuer.example.test',
-			'https://issuer.example.test?tenant=1',
+			'https://issuer.example.test?workspace=1',
 			'https://issuer.example.test#fragment',
 			' https://issuer.example.test',
 		]) {
@@ -87,15 +87,15 @@ describe('authentication boundary regressions', () => {
 		expect(client.fetchOptions('https://issuer.example.test').allowPrivate).toBe(false);
 	});
 
-	test('SCIM tenant resolution failures refuse requests without consuming buckets', async () => {
+	test('SCIM workspace resolution failures refuse requests without consuming buckets', async () => {
 		const store = createMemoryThrottleStore();
 
 		const throttle = createScimThrottleMiddleware({
 			store,
 			maxAttempts: 1,
 			decaySeconds: 60,
-			resolveTenant: (token) =>
-				createScimTokenResolver({ SCIM_TENANT_TOKENS: 'invalid-configuration' })(token),
+			resolveWorkspace: (token) =>
+				createScimTokenResolver({ SCIM_WORKSPACE_TOKENS: 'invalid-configuration' })(token),
 		});
 
 		try {
@@ -104,7 +104,7 @@ describe('authentication boundary regressions', () => {
 					headers: { authorization: 'Bearer private-scim-credential' },
 				}),
 				async () => {
-					throw new Error('A failed tenant resolution must not admit the request.');
+					throw new Error('A failed workspace resolution must not admit the request.');
 				},
 			);
 
@@ -121,7 +121,7 @@ describe('authentication boundary regressions', () => {
 		}
 	});
 
-	test('production rejects published SCIM credentials inside tenant token mappings', () => {
+	test('production rejects published SCIM credentials inside workspace token mappings', () => {
 		const env = {
 			APP_ENV: 'production',
 			APP_URL: 'https://app.example.test',
@@ -137,20 +137,21 @@ describe('authentication boundary regressions', () => {
 			MAIL_FROM: 'noreply@example.test',
 			DATABASE_URL: 'postgres://app@db.internal/app',
 			CSRF_SECRET: 'c'.repeat(32),
-			SCIM_TENANT_TOKENS: '7:private-tenant-token-for-directory-sync,8:strata-scim-test-token',
+			SCIM_WORKSPACE_TOKENS:
+				'7:private-workspace-token-for-directory-sync,8:strata-scim-test-token',
 		};
 
-		expect(() => assertProductionSecrets(env, { accounts: { scim: true } })).toThrow(
-			'rotate SCIM_BEARER_TOKEN away from published test defaults.',
-		);
+		expect(() =>
+			assertProductionSecrets(env, { workspaces: false, accounts: { scim: true } }),
+		).toThrow('rotate SCIM_BEARER_TOKEN away from published test defaults.');
 		expect(() =>
 			assertProductionSecrets(
 				{
 					...env,
-					SCIM_TENANT_TOKENS:
-						'7:private-tenant-token-for-directory-sync,8:another-private-tenant-token-for-sync',
+					SCIM_WORKSPACE_TOKENS:
+						'7:private-workspace-token-for-directory-sync,8:another-private-workspace-token-for-sync',
 				},
-				{ accounts: { scim: true } },
+				{ workspaces: false, accounts: { scim: true } },
 			),
 		).not.toThrow();
 	});

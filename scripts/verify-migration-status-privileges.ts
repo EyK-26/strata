@@ -6,9 +6,9 @@ import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const fixture = await createGeneratedSecurityApp('rls', [
+const fixture = await createGeneratedSecurityApp(true, [
 	'--frontend=api',
-	'--tenancy=rls',
+	'--workspaces',
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
@@ -36,7 +36,6 @@ const env = {
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
-	TENANCY_DRIVER: 'rls',
 	// The operator grants explicit row privileges on this application-owned shared table.
 	RLS_UNISOLATED_TABLES: 'operator_keep',
 	CACHE_DRIVER: 'array',
@@ -120,12 +119,12 @@ try {
 	// The starter schema includes encryption rotation checkpoints, which ordinary rollback
 	// refuses; migrating the notes in their own batch keeps them the rollback target.
 	assert.equal((await migrate()).exit, 0, 'Explicit starter migration failed');
-	await installQualificationNotes(fixture.app, 'rls');
+	await installQualificationNotes(fixture.app, true);
 	const notes = await migrate();
 
 	assert.equal(notes.exit, 0, `Explicit fixture migration failed: ${notes.stderr}`);
 	await admin.unsafe(
-		"INSERT INTO tenant(slug) VALUES ('status-fixture'); INSERT INTO notes(body,tenant_id) VALUES ('Příliš žluťoučký',1); CREATE TABLE operator_keep(id INT PRIMARY KEY,body TEXT); INSERT INTO operator_keep VALUES(1,'operator-owned')",
+		"INSERT INTO workspaces(slug) VALUES ('status-fixture'); INSERT INTO notes(body,workspace_id) VALUES ('Příliš žluťoučký',1); CREATE TABLE operator_keep(id INT PRIMARY KEY,body TEXT); INSERT INTO operator_keep VALUES(1,'operator-owned')",
 	);
 	await control.unsafe(
 		`CREATE ROLE ${readerName} LOGIN PASSWORD '${readerPassword}' NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS`,
@@ -246,9 +245,9 @@ try {
 			try {
 				assert.equal((await runtime.unsafe('SELECT * FROM notes')).length, 0);
 				await runtime.begin(async (sql) => {
-					await sql.unsafe("SET LOCAL app.tenant_id='1'");
+					await sql.unsafe("SET LOCAL app.workspace_id='1'");
 					assert.equal((await sql.unsafe('SELECT * FROM notes'))[0]?.body, 'Příliš žluťoučký');
-					await sql.unsafe("INSERT INTO notes(body,tenant_id) VALUES ('sequence-backed',1)");
+					await sql.unsafe("INSERT INTO notes(body,workspace_id) VALUES ('sequence-backed',1)");
 				});
 				assert.equal((await runtime.unsafe('SELECT * FROM notes')).length, 0);
 				await assert.rejects(
@@ -264,13 +263,13 @@ try {
 		'explicit rollback repairs runtime grants and keeps application row grants',
 		async () => {
 			await admin.unsafe(`
-			CREATE TABLE tenant_keep (id INT PRIMARY KEY, tenant_id INT NOT NULL);
-			INSERT INTO tenant_keep VALUES (1, 1), (2, 2);
-			ALTER TABLE tenant_keep ENABLE ROW LEVEL SECURITY;
-			ALTER TABLE tenant_keep FORCE ROW LEVEL SECURITY;
-			CREATE POLICY tenant_keep_scope ON tenant_keep
-				USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::int);
-			REVOKE ALL ON tenant_keep FROM strata_app;
+			CREATE TABLE workspace_keep (id INT PRIMARY KEY, workspace_id INT NOT NULL);
+			INSERT INTO workspace_keep VALUES (1, 1), (2, 2);
+			ALTER TABLE workspace_keep ENABLE ROW LEVEL SECURITY;
+			ALTER TABLE workspace_keep FORCE ROW LEVEL SECURITY;
+			CREATE POLICY workspace_keep_scope ON workspace_keep
+				USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::int);
+			REVOKE ALL ON workspace_keep FROM strata_app;
 			GRANT SELECT, DELETE, TRUNCATE ON operator_keep TO strata_app;
 		`);
 			const result = await command(['node_modules/.bin/strata', 'migrate:rollback']);
@@ -279,8 +278,8 @@ try {
 			const [row] = await admin.unsafe(
 				`SELECT
 				to_regclass('public.notes') IS NULL AS notes_rolled_back,
-				has_table_privilege('strata_app', 'tenant_keep', 'DELETE') AS tenant_delete,
-				has_table_privilege('strata_app', 'tenant_keep', 'TRUNCATE') AS tenant_truncate,
+				has_table_privilege('strata_app', 'workspace_keep', 'DELETE') AS workspace_delete,
+				has_table_privilege('strata_app', 'workspace_keep', 'TRUNCATE') AS workspace_truncate,
 				has_table_privilege('strata_app', 'operator_keep', 'SELECT') AS operator_select,
 				has_table_privilege('strata_app', 'operator_keep', 'DELETE') AS operator_delete,
 				has_table_privilege('strata_app', 'operator_keep', 'TRUNCATE') AS operator_truncate`,
@@ -288,8 +287,8 @@ try {
 
 			assert.deepEqual(plain(row), {
 				notes_rolled_back: true,
-				tenant_delete: true,
-				tenant_truncate: false,
+				workspace_delete: true,
+				workspace_truncate: false,
 				// operator_keep is application-owned: its row grants stay, TRUNCATE never does.
 				operator_select: true,
 				operator_delete: true,
@@ -306,15 +305,15 @@ try {
 					/permission denied for table operator_keep/,
 				);
 				await runtime.begin(async (sql) => {
-					await sql.unsafe("SET LOCAL app.tenant_id='1'");
-					assert.deepEqual(plain(await sql.unsafe('DELETE FROM tenant_keep RETURNING id')), [
+					await sql.unsafe("SET LOCAL app.workspace_id='1'");
+					assert.deepEqual(plain(await sql.unsafe('DELETE FROM workspace_keep RETURNING id')), [
 						{ id: 1 },
 					]);
 				});
 			} finally {
 				await runtime.close();
 			}
-			assert.deepEqual(plain(await admin.unsafe('SELECT id FROM tenant_keep')), [{ id: 2 }]);
+			assert.deepEqual(plain(await admin.unsafe('SELECT id FROM workspace_keep')), [{ id: 2 }]);
 			assert.equal((await admin.unsafe('SELECT * FROM operator_keep'))[0]?.body, 'operator-owned');
 		},
 	);

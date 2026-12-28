@@ -221,7 +221,7 @@ test('metrics reuse only a matching series and keep reset and escaping semantics
 
 test('native throttle digests preserve the exact namespaced key across the upgrade', async () => {
 	for (const method of ['GET', 'POST']) {
-		for (const tenant of [null, 1, 2]) {
+		for (const workspace of [null, 1, 2]) {
 			const identity = 'user:41';
 
 			const routeTemplate = '/api/über/:id';
@@ -229,12 +229,12 @@ test('native throttle digests preserve the exact namespaced key across the upgra
 			const request = new Request('https://example.test/api/ignored', { method });
 
 			const digest = createHash('sha256')
-				.update(JSON.stringify([tenant, method, routeTemplate, identity]))
+				.update(JSON.stringify([workspace, method, routeTemplate, identity]))
 				.digest('hex');
 
 			const key = await runWithRequestMeta(
 				{ ipAddress: null, userAgent: null, routeTemplate },
-				() => redisThrottleKey(request, 'api', identity, tenant, 'store'),
+				() => redisThrottleKey(request, 'api', identity, workspace, 'store'),
 			);
 
 			expect(key).toBe(`store:api:` + digest);

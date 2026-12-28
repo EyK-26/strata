@@ -188,11 +188,11 @@ function compareColumns(
 		}
 	}
 
-	// The tenant column of a table with row-level security is filled by its default, so a model
+	// The workspace column of a table with row-level security is filled by its default, so a model
 	// need not declare it.
 	const declared = new Set([
 		...shape.fields.map((field) => field.name),
-		...(rls ? ['tenant_id'] : []),
+		...(rls ? ['workspace_id'] : []),
 	]);
 
 	for (const column of columns) {

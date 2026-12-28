@@ -46,8 +46,8 @@ interface HttpRouteOptions<T extends Request = Request> {
 	 * data. Use it for sign-in, sign-out, recovery and other account operations.
 	 */
 	readonly identity?: boolean;
-	/** Signature-authenticated integration. Selects tenant identity independently of HTTP host and credentials. */
-	readonly verifiedTenant?: import('./persistenceContracts').VerifiedTenantResolver<T>;
+	/** Signature-authenticated integration. Selects workspace identity independently of HTTP host and credentials. */
+	readonly verifiedWorkspace?: import('./persistenceContracts').VerifiedWorkspaceResolver<T>;
 	/** Required of every credential: session users need it from their role. */
 	readonly ability?: string;
 	/** Required of bearer and API tokens only; session users are limited by the policy alone. */
@@ -260,7 +260,7 @@ function compileHttpRoute<T extends Request>(
 			createValidateSignatureMiddleware({
 				secret: signatureSecret,
 				alternatePaths: Array.isArray(options.signed) ? options.signed : undefined,
-				workspaceBound: http?.tenancy === 'rls',
+				workspaceBound: http?.workspaces,
 			}),
 		);
 	}

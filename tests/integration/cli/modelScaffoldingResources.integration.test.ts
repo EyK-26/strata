@@ -77,8 +77,8 @@ describeScaffoldedApps('scaffolded resources and forms', (project) => {
 		await succeed('migrate');
 		await succeed('migrate', '--test');
 
-		// Under tenancy the owner of the tables is held to their row-level security too.
-		if (project.profile.tenancy === 'rls') {
+		// With workspaces, the owner of the tables is held to their row-level security too.
+		if (project.profile.workspaces) {
 			const sql = new SQL(project.database.url);
 
 			try {

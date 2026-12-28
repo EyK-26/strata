@@ -48,7 +48,7 @@ Secrets are private random values of at least 32 characters; `openssl rand -hex 
 
 Flags are `true` or `false`. Numbers are whole. A blank value counts as unset.
 
-Production rules also apply to staging, any unknown `APP_ENV`, and `NODE_ENV=production`. Startup refuses placeholder values with `change-me`, short keys, `AUTH_DEV_HEADERS=true`, `TENANT_DEV_HEADERS=true`, a missing setting from the list, and `MAIL_DRIVER=log` (allowed only with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`, for apps that send no mail). `secrets:check` runs the same checks without starting anything. To check secrets of your own, declare them in `environmentSchema` of `defineApplication`: `{ PAYMENTS_KEY: { required: true, secret: true } }`.
+Production rules also apply to staging, any unknown `APP_ENV`, and `NODE_ENV=production`. Startup refuses placeholder values with `change-me`, short keys, `AUTH_DEV_HEADERS=true`, `WORKSPACE_DEV_HEADERS=true`, a missing setting from the list, and `MAIL_DRIVER=log` (allowed only with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`, for apps that send no mail). `secrets:check` runs the same checks without starting anything. To check secrets of your own, declare them in `environmentSchema` of `defineApplication`: `{ PAYMENTS_KEY: { required: true, secret: true } }`.
 
 ## Behind a proxy
 
@@ -74,10 +74,10 @@ Stop the server and workers first.
 
 ```sh
 bun strata workspace:create acme
-bun strata auth:provision-admin --email ops@example.com --name "Ops" --tenant 1 --password-stdin < /run/secrets/admin_password
+bun strata auth:provision-admin --email ops@example.com --name "Ops" --workspace 1 --password-stdin < /run/secrets/admin_password
 ```
 
-The first command is for workspaces only, on a new database: it prints the id to pass as `--tenant`. Without workspaces, omit `--tenant`. The password comes from standard input, 16 characters or more, at most 256 bytes, never from the command line. The account is created unverified: sign in, verify the email and set up MFA before you rely on it. It works once per database. If the connection drops, check whether the account exists before you retry. Never delete the `initial_admin_provisioning` row to run it again. To recover a lost authenticator, see `bun strata help auth:reset-mfa`.
+The first command is for workspaces only, on a new database: it prints the id to pass as `--workspace`. Without workspaces, omit `--workspace`. The password comes from standard input, 16 characters or more, at most 256 bytes, never from the command line. The account is created unverified: sign in, verify the email and set up MFA before you rely on it. It works once per database. If the connection drops, check whether the account exists before you retry. Never delete the `initial_admin_provisioning` row to run it again. To recover a lost authenticator, see `bun strata help auth:reset-mfa`.
 
 ## Health
 
@@ -100,4 +100,4 @@ Back up the database, uploaded files, the keyring and your settings, and test a 
 | Message                            | Fix                                                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `set APP_URL to the public origin` | Set it. localhost and IP loopback addresses are refused; `http://app.localhost:PORT` works for a trial run.   |
-| `Tenant host not found.`           | The request's host is not the `APP_URL` host, or workspace 1 does not exist, see [workspaces](workspaces.md). |
+| `Workspace host not found.`        | The request's host is not the `APP_URL` host, or workspace 1 does not exist, see [workspaces](workspaces.md). |

@@ -14,7 +14,7 @@ import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 } from '../../src/core/http/csrfToken';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { inProcess } from '../helpers/openServer';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
@@ -87,7 +87,7 @@ test('the auth configuration decides registration, verification and the SCIM wor
 			SIGNED_URL_SECRET: 'defined-accounts-signing-secret-of-sufficient-length',
 			TOKEN_HASH_PEPPER: 'defined-accounts-token-pepper-of-sufficient-length',
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-			SCIM_TENANT_TOKENS: `2:${SCIM_TOKEN}`,
+			SCIM_WORKSPACE_TOKENS: `2:${SCIM_TOKEN}`,
 		};
 
 		const sent: string[] = [];
@@ -97,12 +97,11 @@ test('the auth configuration decides registration, verification and the SCIM wor
 				defineApplication({
 					name: 'test',
 					frontend: 'react',
-					tenancy: 'rls',
 					mail: () => ({
 						send: async (message: { body: string }) => void sent.push(message.body),
 					}),
 					// SCIM provisions into the second workspace, so its account signs in there.
-					tenants: { publicHost: async () => (selection.registration ? 1 : 2) },
+					workspaces: { publicHost: async () => (selection.registration ? 1 : 2) },
 					routes: {
 						web: defineRoutes({
 							verified: get('/verified-only', () => new Response('admitted'), {
@@ -145,7 +144,7 @@ test('the auth configuration decides registration, verification and the SCIM wor
 				try {
 					if (!registration) {
 						await fixture.admin.unsafe(
-							"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
+							"INSERT INTO workspaces (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
 						);
 						await fixture.admin.unsafe(
 							`GRANT USAGE ON SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}`,
@@ -232,7 +231,7 @@ test('the auth configuration decides registration, verification and the SCIM wor
 							headers: {
 								authorization: `Bearer ${SCIM_TOKEN}`,
 								'content-type': 'application/scim+json',
-								'x-tenant-id': '1',
+								'x-workspace-id': '1',
 							},
 							body: JSON.stringify({
 								schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
@@ -243,9 +242,9 @@ test('the auth configuration decides registration, verification and the SCIM wor
 						expect(created.status).toBe(201);
 						expect(
 							await fixture.admin.unsafe(
-								'SELECT tenant_id FROM auth_scim_profiles ORDER BY tenant_id',
+								'SELECT workspace_id FROM auth_scim_profiles ORDER BY workspace_id',
 							),
-						).toEqual([{ tenant_id: 2 }]);
+						).toEqual([{ workspace_id: 2 }]);
 						// An account to sign in with, not yet verified.
 						const hash = await Bun.password.hash(password);
 
@@ -257,7 +256,7 @@ test('the auth configuration decides registration, verification and the SCIM wor
 					if (registration) {
 						// Registration joins no workspace; the guarded route asks for a membership.
 						await fixture.admin.unsafe(
-							"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) SELECT 1, id, 'member', 'active' FROM users ON CONFLICT DO NOTHING",
+							"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) SELECT 1, id, 'member', 'active' FROM users ON CONFLICT DO NOTHING",
 						);
 					}
 

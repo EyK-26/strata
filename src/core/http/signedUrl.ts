@@ -4,7 +4,7 @@ import { ForbiddenError } from '../errors/http';
 import { requireSigningKey } from '../runtime/appKeyPrefix';
 import { purposeKey } from '../security/purposeKey';
 import { timingSafeCompareString } from '../security/timingSafeCompare';
-import { currentTenantId } from '../tenant/tenantContext';
+import { currentWorkspaceId } from '../workspace/workspaceContext';
 
 import type { Middleware } from './middleware';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
@@ -227,7 +227,7 @@ function createValidateSignatureMiddleware(options: {
 			url.searchParams.delete('_method');
 		}
 
-		const workspace = options.workspaceBound ? currentTenantId() : undefined;
+		const workspace = options.workspaceBound ? currentWorkspaceId() : undefined;
 
 		if (
 			!hasValidSignature(url, secret, { workspace, method: requestMethod(request) }) &&

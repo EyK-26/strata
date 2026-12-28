@@ -33,7 +33,7 @@ const read: (readonly WorkspaceMember[])[] = [];
 
 const ReadMembers = defineJob({
 	name: 'journey.read-members',
-	tenantScope: 'database',
+	workspaceScope: 'database',
 	async handle(_payload: Record<string, never>, _context, { workspaces }) {
 		read.push(await workspaces.members());
 	},
@@ -48,8 +48,7 @@ class User extends defineModel({ table: 'users', fields: { ...userFields, name: 
 const application = defineApplication({
 	name: 'journey',
 	frontend: 'react',
-	tenancy: 'rls',
-	tenants: { subdomains: true },
+	workspaces: { subdomains: true },
 	auth: defineAuth({
 		model: User,
 		guards: ['session', 'api'],
@@ -66,7 +65,7 @@ const application = defineApplication({
 				name: 'directory',
 				jobs: [ReadMembers],
 				schedule(schedule) {
-					schedule.forEachTenant('23 * * * *', 'directory.read', async () => {
+					schedule.forEachWorkspace('23 * * * *', 'directory.read', async () => {
 						read.push(await services.workspaces.members());
 					});
 				},
@@ -633,12 +632,12 @@ describe('account and members pages', () => {
 				WITH added AS (
 					INSERT INTO users (name, email, email_lookup, password)
 						SELECT n, n, n, '' FROM (SELECT 'account ' || i AS n FROM generate_series(1, 198) i) RETURNING id
-				) INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				) INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 					SELECT 1, id, 'member', 'active' FROM added;
-				INSERT INTO workspace_invitations (tenant_id, email, email_lookup, role, created_at, expires_at)
+				INSERT INTO workspace_invitations (workspace_id, email, email_lookup, role, created_at, expires_at)
 					SELECT 1, 'invited ' || i, 'invited ' || i, 'member', now() - (i / 40) * interval '1 hour', now() + interval '1 day'
 					FROM generate_series(1, 101) i;
-				INSERT INTO workspace_invitations (tenant_id, email, email_lookup, role, created_at, expires_at)
+				INSERT INTO workspace_invitations (workspace_id, email, email_lookup, role, created_at, expires_at)
 					VALUES (1, 'ended', 'ended', 'member', now(), now())`);
 
 			const inOrder = async (from: string) =>

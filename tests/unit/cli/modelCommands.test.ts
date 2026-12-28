@@ -210,10 +210,10 @@ test('model:check names the file, model and field of every difference and exits 
 	await expect(app.run('model:check', ['Ghost'])).rejects.toThrow('Registered: Product, Shop.');
 });
 
-test('model:check leaves the tenant column of a workspace table to the database', async () => {
+test('model:check leaves the workspace column of a workspace table to the database', async () => {
 	await using app = await application();
 
-	const columns = [...(SHOP_TABLE.columns ?? []), column('tenant_id', 'integer')];
+	const columns = [...(SHOP_TABLE.columns ?? []), column('workspace_id', 'integer')];
 
 	app.state.tables = [PRODUCT_TABLE, { ...SHOP_TABLE, columns, rls: true, forced_rls: true }];
 	await app.run('model:check', ['Shop']);
@@ -222,7 +222,7 @@ test('model:check leaves the tenant column of a workspace table to the database'
 	// Without row-level security it is a column like any other.
 	app.state.tables = [PRODUCT_TABLE, { ...SHOP_TABLE, columns }];
 	await app.run('model:check', ['Shop']);
-	expect(app.text()).toContain('column tenant_id is not in the model');
+	expect(app.text()).toContain('column workspace_id is not in the model');
 });
 
 test('model:check reports a table the runtime role cannot read, or that is absent', async () => {
@@ -414,9 +414,9 @@ test('model:sync has nothing to do for matching models and cannot rewrite table 
 	expect(app.text()).toContain('it is not a class model declared with defineModel');
 });
 
-test('model:show tells the fields, relations, tenancy and bookkeeping of a model', async () => {
+test('model:show tells the fields, relations, workspace column and bookkeeping of a model', async () => {
 	await using app = await application(
-		'class Legacy extends defineModel({ table: "legacy", fields: { id: field.number() } }) {}\nexport const models = [Product, Shop, Legacy];',
+		'class Legacy extends defineModel({ table: "legacy", fields: { id: field.number(), workspace_id: field.number() } }) {}\nexport const models = [Product, Shop, Legacy];',
 	);
 
 	await app.run('model:show', ['Product', '--json']);
@@ -443,7 +443,7 @@ test('model:show tells the fields, relations, tenancy and bookkeeping of a model
 				ownerKey: 'id',
 			},
 		],
-		tenancy: { application: 'none', column: null },
+		workspace: null,
 		softDeletes: 'deleted_at',
 		timestamps: true,
 	});
@@ -452,15 +452,16 @@ test('model:show tells the fields, relations, tenancy and bookkeeping of a model
 	const table = app.text();
 
 	expect(table).toContain('model         Product\n  table         products');
-	expect(table).toContain('tenancy       none');
+	expect(table).toContain('workspace     no');
 	expect(table).toContain('field     type    nullable  cast\n  id        number  no        -');
 	expect(table).toMatch(/shop\s+belongsTo\s+Shop\s+shops\s+foreignKey=shop_id ownerKey=id/);
 
 	await app.run('model:show', ['Legacy', '--json']);
 	expect(JSON.parse(app.text())).toMatchObject({
 		table: 'legacy',
-		fields: [{ name: 'id' }],
+		fields: [{ name: 'id' }, { name: 'workspace_id' }],
 		relations: [],
+		workspace: 'workspace_id',
 		softDeletes: false,
 	});
 	await expect(app.run('model:show')).rejects.toThrow('requires <Model>');
@@ -761,7 +762,7 @@ async function inside(root: string, work: () => Promise<void>) {
 }
 
 const read = (name: string, rls = false) =>
-	existingModel(name, ['src', 'models', `${name}.ts`], { rls, environment: {} });
+	existingModel(name, ['src', 'models', `${name}.ts`], { workspaces: rls, environment: {} });
 
 test('the fields of a model that exists are what it declares and what its table allows', async () => {
 	await using app = await application();
@@ -852,7 +853,7 @@ test('a model that exists is refused where a resource of it could not be written
 				.replace('"users",', '"keyless",\n  primaryKey: "title",'),
 		);
 		await expect(read('Keyless')).rejects.toThrow('numeric key named id');
-		await refused('Shared', titled, [id, title], 'is not tenant-isolated', { rls: true });
+		await refused('Shared', titled, [id, title], 'is not workspace-isolated', { rls: true });
 		await refused('Drifted', titled, [id], 'disagree');
 		await refused(
 			'Placed',

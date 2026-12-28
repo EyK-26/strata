@@ -14,7 +14,7 @@ import {
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	resolvePostgresAdminUrl,
-} from '#core/tenant/enableTenantRls';
+} from '#core/workspace/enableWorkspaceRls';
 
 import { bootRefusal } from './bootRefusal';
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
@@ -120,9 +120,9 @@ export function resolveDatabaseOptions(environment: Environment): DatabaseConnec
 interface ProvisionDatabaseOptions {
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
-	readonly rls?: boolean;
+	readonly workspaces: boolean;
 	readonly operationsUrl?: string;
-	/** RLS: checked before anything is created; `withMigrationDatabase` grants them. */
+	/** With workspaces: checked before anything is created; `withMigrationDatabase` grants them. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 	readonly sharedRelations?: readonly string[];
 }
@@ -134,7 +134,7 @@ interface ProvisionDatabaseOptions {
 export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<void> {
 	assertPostgresDatabaseUrl(options.runtimeUrl, 'The application database configuration');
 
-	const operations = options.rls
+	const operations = options.workspaces
 		? resolveLocalOperationsRole({ ...options, beforeMigration: true })
 		: undefined;
 
@@ -158,7 +158,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		{
 			runtimeUrl: options.runtimeUrl,
 			migrationUrl: options.migrationUrl,
-			rls: options.rls,
+			rls: options.workspaces,
 			runtimeGrants: options.runtimeGrants,
 			unisolatedTables: { exempt: options.sharedRelations ?? [] },
 			// A missing role is created with the password the application connects with.
@@ -206,7 +206,7 @@ export async function withMigrationStatusDatabase<T>(
 /**
  * Schema commands own one connection, including grants and cleanup.
  * `runtimeGrants` declares the runtime role's privileges on the application's own tables
- * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. Undeclared,
+ * of an application with workspaces where they differ from the workspace-owned default. Undeclared,
  * a table with row security receives the default and a plain table keeps the grants its
  * migrations write.
  */
@@ -215,6 +215,7 @@ export async function withMigrationDatabase<T>(
 	operation: (database: MigrationDatabase) => Promise<T>,
 	controls: {
 		readonly environment: Environment;
+		readonly workspaces: boolean;
 		readonly runtimeGrants?: PostgresRuntimeGrants;
 		/** False leaves the local operations role as it is. */
 		readonly provision?: boolean;
@@ -232,6 +233,7 @@ export async function withMigrationDatabase<T>(
 		const result = await operation(connection);
 
 		await grantMigrationDatabaseRoles(connection, options.url, environment, {
+			workspaces: controls.workspaces,
 			runtimeGrants: controls.runtimeGrants,
 			provision: controls.provision,
 		});

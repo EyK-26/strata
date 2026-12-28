@@ -45,7 +45,6 @@ beforeAll(async () => {
 
 		const app = defineApplication({
 			name: `signed-${label}`,
-			tenancy: 'rls',
 			register: {
 				models: [],
 				policies: [],
@@ -59,7 +58,7 @@ beforeAll(async () => {
 			},
 			auth: defineAuth({ model: User as never, guards: ['session'] }),
 			// Each application's signed links name its own workspace.
-			tenants: {
+			workspaces: {
 				publicHost: async () => index + 1,
 				resolve: async (_database, id) => ({ id, slug: label }),
 			},
@@ -124,7 +123,7 @@ test('two applications in one process each verify signed requests with their own
 						entered[index]?.resolve();
 						await entered[1 - index]?.promise;
 
-						return Response.json({ tenant: ports.established.tenant });
+						return Response.json({ workspace: ports.established.workspace });
 					},
 					{ signed: true },
 				),
@@ -140,8 +139,8 @@ test('two applications in one process each verify signed requests with their own
 	);
 
 	expect(await Promise.all(own.map((response) => response.json()))).toEqual([
-		{ tenant: { id: 1, slug: 'one' } },
-		{ tenant: { id: 2, slug: 'two' } },
+		{ workspace: { id: 1, slug: 'one' } },
+		{ workspace: { id: 2, slug: 'two' } },
 	]);
 
 	let handled = 0;

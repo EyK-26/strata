@@ -63,7 +63,7 @@ test('forEachWorkspace says when it has nothing to list the workspaces with', as
 			throw new Error('not reached');
 		},
 		linking: {} as never,
-		resolveTenant: async () => null,
+		resolveWorkspace: async () => null,
 	});
 
 	await expect(scope.forEachWorkspace(() => {})).rejects.toThrow('over app.operations');

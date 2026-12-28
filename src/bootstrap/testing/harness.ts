@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 
 import type { TransactionSession } from '#core/database/session';
 import { StorageManager } from '#core/storage/storage';
-import type { TenantContext } from '#core/tenant/tenantContext';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import type { ActingAsOptions, RunOptions, TestUser, TestUserOptions } from './accounts';
 import { bunTest } from './bunTest';
@@ -170,13 +170,13 @@ export function useApplication(options: UseApplicationOptions = {}) {
 	const calls: TestCalls = guest.calls;
 
 	/** A workspace's subdomain; workspace 1 is on the APP_URL host. */
-	const workspaceHost = async (workspace: number | string | TenantContext) => {
+	const workspaceHost = async (named: number | string | WorkspaceContext) => {
 		const { accounts, host } = state();
 
-		const tenant =
-			typeof workspace === 'number' ? await accounts.findWorkspace(workspace) : workspace;
+		const workspace = typeof named === 'number' ? await accounts.findWorkspace(named) : named;
 
-		const slug = typeof tenant === 'string' ? tenant : tenant.id === 1 ? undefined : tenant.slug;
+		const slug =
+			typeof workspace === 'string' ? workspace : workspace.id === 1 ? undefined : workspace.slug;
 
 		return slug === undefined ? undefined : `${slug}.${new URL(host.origin).host}`;
 	};
@@ -206,16 +206,16 @@ export function useApplication(options: UseApplicationOptions = {}) {
 		},
 		/**
 		 * A visitor who is not signed in, on the host of a workspace named by its slug or id.
-		 * Needs `tenants.subdomains`.
+		 * Needs `workspaces.subdomains`.
 		 */
-		visiting(workspace: number | string | TenantContext): TestCalls {
+		visiting(workspace: number | string | WorkspaceContext): TestCalls {
 			return createClient(
 				() => state().host,
 				'guest',
 				async () => undefined,
 				async () => {
 					if (!state().subdomains) {
-						throw new TypeError('app.visiting() needs tenants.subdomains.');
+						throw new TypeError('app.visiting() needs workspaces.subdomains.');
 					}
 
 					return workspaceHost(workspace);
@@ -280,7 +280,7 @@ export function useApplication(options: UseApplicationOptions = {}) {
 				const workspace = run.workspace ?? 1;
 
 				return Promise.resolve(
-					runWithTenant(
+					runWithWorkspace(
 						{ id: typeof workspace === 'object' ? workspace.id : workspace, slug: 'test' },
 						() => manager.exists(path),
 					),
@@ -339,4 +339,4 @@ export function useApplication(options: UseApplicationOptions = {}) {
 
 export type TestHarness = ReturnType<typeof useApplication>;
 
-export type { TenantContext };
+export type { WorkspaceContext };

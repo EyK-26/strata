@@ -11,9 +11,9 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp('rls', [
+const fixture = await createGeneratedSecurityApp(true, [
 	'--frontend=react',
-	'--tenancy=rls',
+	'--workspaces',
 	'--cache=array',
 	'--queue=redis',
 	'--mail=log',
@@ -42,7 +42,6 @@ const env = {
 	APP_DATABASE_URL: runtime.href,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
-	TENANCY_DRIVER: 'rls',
 	AUTH_DRIVER: 'cookie',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'redis',
@@ -68,7 +67,7 @@ async function run(args: string[], runtimeOnly = false) {
 		childEnv.APP_ENV = 'production';
 		childEnv.APP_URL = 'https://owned-grants.example.test';
 		childEnv.AUTH_DEV_HEADERS = 'false';
-		childEnv.TENANT_DEV_HEADERS = 'false';
+		childEnv.WORKSPACE_DEV_HEADERS = 'false';
 		childEnv.OTEL_SDK_DISABLED = 'true';
 		for (const key of [
 			'MIGRATION_DATABASE_URL',
@@ -104,7 +103,7 @@ import {defineTable} from '@getstrata/framework/database';
 import {bootApplication} from '@getstrata/framework/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD'])assert.equal(process.env[key],undefined);
-const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
+const futureNotes=defineTable<{id:number;workspace_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','workspace_id','body']});
 let owner:Awaited<ReturnType<typeof bootApplication>>['application']|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
   const app = await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
@@ -113,16 +112,16 @@ try {
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]
   >("SELECT current_user,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit FROM pg_roles WHERE rolname=current_user");
   assert.deepEqual(identity, { current_user: "strata_app", rolsuper: false, rolbypassrls: false, rolcreatedb:false,rolcreaterole:false,rolinherit:false });
-  for (const tenant of [
+  for (const workspace of [
     { id: 1, slug: "default" },
     { id: 2, slug: "owned-two" },
   ])
-    await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
+    await app.invoke({kind:'command',workspace:{id:workspace.id},actor:{kind:'system',policy:'fixture.postgres-grants'}},({database,policy})=>policy.run(database,{kind:'workspace',workspaceId:workspace.id},async(selected)=>{
       const notes=selected.model(Note);
       const before = await notes.all();
       assert.equal(before.length, 1);
-      assert.equal(before[0]?.toObject().tenant_id, tenant.id);
-      const note = await notes.create({ body: "Žluťoučký", tenant_id: tenant.id });
+      assert.equal(before[0]?.toObject().workspace_id, workspace.id);
+      const note = await notes.create({ body: "Žluťoučký", workspace_id: workspace.id });
       assert.equal((await notes.find(note.toObject().id))?.toObject().body, "Žluťoučký");
       await note.update({ body: "updated" });
       assert.equal((await notes.find(note.toObject().id))?.toObject().body, "updated");
@@ -130,7 +129,7 @@ try {
       assert.equal((await notes.all()).length, 1);
     }));
   // Failed jobs belong to the operations login: the request login neither reads nor writes them.
-  await assert.rejects(()=>app.invoke({kind:'command',tenant:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
+  await assert.rejects(()=>app.invoke({kind:'command',workspace:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
     database.execute({text:'SELECT id FROM failed_job',params:[]})));
   assert.ok(app.operations);
   await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.postgres-failed-job'}},async({database})=>{
@@ -142,17 +141,17 @@ try {
     assert.deepEqual([...await read()],[]);
   });
   // Exercise future-table DML and its generated sequence with the actual limited role.
-  for(const tenant of [{id:1,slug:'default'},{id:2,slug:'owned-two'}])
-    await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
+  for(const workspace of [{id:1,slug:'default'},{id:2,slug:'owned-two'}])
+    await app.invoke({kind:'command',workspace:{id:workspace.id},actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'workspace',workspaceId:workspace.id},async(selected)=>{
       const future=selected.table(futureNotes);
-      const before=await future.get();assert.equal(before.length,1);assert.equal(before[0]?.tenant_id,tenant.id);
-      const created=await future.create({body:'future-created',tenant_id:tenant.id});
+      const before=await future.get();assert.equal(before.length,1);assert.equal(before[0]?.workspace_id,workspace.id);
+      const created=await future.create({body:'future-created',workspace_id:workspace.id});
       assert.ok(Number.isSafeInteger(created.id)&&created.id>0,'Future-table insert must use its native generated sequence.');
       assert.equal((await future.findById(created.id))?.body,'future-created');
       await future.updateById(created.id,{body:'future-updated'});
       assert.equal((await future.findById(created.id))?.body,'future-updated');
       assert.equal(await future.deleteById(created.id),true);
-      const after=await future.get();assert.equal(after.length,1);assert.equal(after[0]?.tenant_id,tenant.id);
+      const after=await future.get();assert.equal(after.length,1);assert.equal(after[0]?.workspace_id,workspace.id);
     }));
   for(const table of ['notes','acl_future_notes']){
     const [sequence]=await sql.unsafe<{name:string}[]>("SELECT pg_get_serial_sequence($1,'id') AS name",[table]);assert.ok(sequence?.name);
@@ -173,7 +172,7 @@ try {
     let state = "";
     try {
       await sql.begin(async (tx) => {
-        await tx.unsafe("SELECT set_config('app.tenant_id','1',true)");
+        await tx.unsafe("SELECT set_config('app.workspace_id','1',true)");
         await tx.unsafe("TRUNCATE TABLE " + table);
       });
     } catch (error) {
@@ -198,7 +197,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
   console.log(
     JSON.stringify({
       actualGeneratedRuntimeRole: true,
-      ormTwoTenantCrud: true,
+      ormTwoWorkspaceCrud: true,
       failedJobPersistence: true,
       currentAndFutureMaintenanceDenied: true,
     }),
@@ -211,7 +210,7 @@ try {
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
-	await installQualificationNotes(fixture.app, 'rls');
+	await installQualificationNotes(fixture.app, true);
 	provisioningStarted = true;
 	// `migrate` keeps the password of an existing login.
 	await admin.unsafe(`ALTER ROLE strata_app PASSWORD '${ownedPassword}'`);
@@ -228,25 +227,25 @@ try {
 		join(directory, file),
 		`import {defineMigration} from "@getstrata/framework/database";
 export default defineMigration({ name:${JSON.stringify(file.slice(0, -3))}, up(schema) {
-  schema.createTenantTable("acl_future_notes",table=>{table.id();table.text("body");});
+  schema.createWorkspaceTable("acl_future_notes",table=>{table.id();table.text("body");});
 }, down(schema) { schema.drop("acl_future_notes"); } });
 `,
 	);
 	await run([cli, 'migrate']);
 	assert.equal(
-		(await admin.unsafe<{ slug: string }[]>('SELECT slug FROM tenant WHERE id=1'))[0]?.slug,
+		(await admin.unsafe<{ slug: string }[]>('SELECT slug FROM workspaces WHERE id=1'))[0]?.slug,
 		'default',
 	);
 	assert.equal(
 		(
 			await admin.unsafe<{ id: number }[]>(
-				"INSERT INTO tenant(slug) VALUES ('owned-two') RETURNING id",
+				"INSERT INTO workspaces(slug) VALUES ('owned-two') RETURNING id",
 			)
 		)[0]?.id,
 		2,
 	);
 	await admin.unsafe(
-		"INSERT INTO notes(body,tenant_id) VALUES('one',1),('two',2); INSERT INTO acl_future_notes(body,tenant_id) VALUES('later-one',1),('later-two',2)",
+		"INSERT INTO notes(body,workspace_id) VALUES('one',1),('two',2); INSERT INTO acl_future_notes(body,workspace_id) VALUES('later-one',1),('later-two',2)",
 	);
 	await writeFile(join(fixture.app, 'grant-contract.ts'), contract);
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);

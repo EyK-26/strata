@@ -11,10 +11,10 @@ and serves SCIM 2.0 at `/scim/v2`. Give the provider that URL and a bearer token
 
 ## Tokens
 
-| Setting              | Value                                     |
-| -------------------- | ----------------------------------------- |
-| `SCIM_BEARER_TOKEN`  | The token of workspace 1.                 |
-| `SCIM_TENANT_TOKENS` | `2:secret,7:secret` for other workspaces. |
+| Setting                 | Value                                     |
+| ----------------------- | ----------------------------------------- |
+| `SCIM_BEARER_TOKEN`     | The token of workspace 1.                 |
+| `SCIM_WORKSPACE_TOKENS` | `2:secret,7:secret` for other workspaces. |
 
 Without workspaces, only workspace 1 exists. Use at least 32 random characters per production
 token. Restart after changing one. Keep each token in your secrets; anyone with it manages that

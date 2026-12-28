@@ -25,7 +25,7 @@ import {
 	addressTaken,
 	type createAccountAccess,
 	deferAuthEffect,
-	establishedTenantId,
+	establishedWorkspaceId,
 } from './accountAccess';
 import { deliverAccountMail, logWithoutFailing } from './accountDelivery';
 import { type AccountDirectoryDefinition, readStored } from './accountDirectory';
@@ -78,7 +78,7 @@ const proves = (invitation: LinkedInvitation | 'closed' | undefined, email?: str
 	typeof invitation === 'object' && invitation.email === email;
 
 export function createAccountInvitations(
-	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
+	context: Pick<AccountFlowContext, 'mail' | 'runInWorkspace' | 'workspace' | 'workspaceOrigin'> &
 		AccountQueries<
 			| 'directory'
 			| 'storedEmailColumns'
@@ -117,7 +117,7 @@ export function createAccountInvitations(
 
 		url.pathname = INVITATION_PAGE;
 
-		const workspace = establishedTenantId(ports);
+		const workspace = establishedWorkspaceId(ports);
 
 		if (!hasValidSignature(url, config.signatureSecret, { workspace })) {
 			return 'closed';
@@ -154,7 +154,7 @@ export function createAccountInvitations(
 			}
 
 			const served =
-				!config.enterpriseSsoRequired(ports.established.tenant.id) &&
+				!config.enterpriseSsoRequired(ports.established.workspace.id) &&
 				(invitation !== undefined || config.registrationEnabled);
 
 			return served ? { invitation } : null;
@@ -172,7 +172,7 @@ export function createAccountInvitations(
 
 			const password = await hashPassword(input.password);
 
-			const tenantId = establishedTenantId(ports);
+			const workspaceId = establishedWorkspaceId(ports);
 
 			let id: number;
 
@@ -193,7 +193,7 @@ export function createAccountInvitations(
 						acceptWorkspaceInvite(
 							database,
 							{ id: userId, isActive: true, authVersion: 0, emailVerifiedAt: new Date() },
-							tenantId,
+							workspaceId,
 						),
 					);
 
@@ -269,13 +269,13 @@ export function createAccountInvitations(
 
 			if (invitationId) {
 				const origin = await context.workspaceOrigin(
-					ports.established.tenant,
+					ports.established.workspace,
 					ports.established.workspaceHostname,
 				);
 
 				const subject = frameworkText('You have been invited to a workspace');
 
-				const tenantId = ports.established.tenant.id;
+				const workspaceId = ports.established.workspace.id;
 
 				// Only the mail holds the signature, so following the link proves the address.
 				const link = new URL(
@@ -285,7 +285,7 @@ export function createAccountInvitations(
 						{ invitation: String(invitationId) },
 						origin.href,
 						config.signatureSecret,
-						{ workspace: tenantId },
+						{ workspace: workspaceId },
 					),
 				);
 
@@ -301,8 +301,8 @@ export function createAccountInvitations(
 
 				const how =
 					front !== undefined || options.linkToPage
-						? `${frameworkText('Open this page within :days days to accept the invitation.', { days })}\n\n${mailedLink(link.href, front, ports.established.tenant.slug)}`
-						: config.enterpriseSsoRequired(tenantId)
+						? `${frameworkText('Open this page within :days days to accept the invitation.', { days })}\n\n${mailedLink(link.href, front, ports.established.workspace.slug)}`
+						: config.enterpriseSsoRequired(workspaceId)
 							? frameworkText('Sign in and accept the invitation within :days days: :join', {
 									days,
 									join,
@@ -310,7 +310,7 @@ export function createAccountInvitations(
 							: `${frameworkText('Within :days days, create an account: :register', { days, register })}\n${frameworkText('With an account, sign in and accept: :join', { join })}`;
 
 				const workspace = frameworkText('You can join the workspace ":workspace".', {
-					workspace: ports.established.tenant.slug,
+					workspace: ports.established.workspace.slug,
 				});
 
 				const body = `${subject}\n\n${workspace} ${how}\n`;
@@ -327,7 +327,7 @@ export function createAccountInvitations(
 					}
 
 					try {
-						await context.runInTenant(tenantId, (database) =>
+						await context.runInWorkspace(workspaceId, (database) =>
 							delayInvitationMail(database, emailLookup),
 						);
 					} catch (error) {
@@ -379,7 +379,7 @@ export function createAccountInvitations(
 			if (unreadable) {
 				logWithoutFailing(() =>
 					appLogger.warn('Unreadable workspace invitations', {
-						tenantId: ports.established.tenant.id,
+						workspaceId: ports.established.workspace.id,
 						count: unreadable,
 					}),
 				);
@@ -398,7 +398,7 @@ export function createAccountInvitations(
 				const standing = await workspaceInvitationStanding(
 					child.database,
 					record.id,
-					establishedTenantId(child),
+					establishedWorkspaceId(child),
 				);
 
 				// Nothing is said about invitations to an address nobody has proven.
@@ -418,7 +418,7 @@ export function createAccountInvitations(
 			user: AccountPrincipal,
 		) {
 			if (!context.workspace) {
-				throw new TypeError('Membership invitations require a workspace application.');
+				throw new TypeError('Membership invitations require an application with workspaces.');
 			}
 
 			const invitation = await linkedInvitation(ports, request);
@@ -443,7 +443,7 @@ export function createAccountInvitations(
 						authVersion: record.auth_version,
 						emailVerifiedAt,
 					},
-					establishedTenantId(child),
+					establishedWorkspaceId(child),
 				);
 			});
 		},

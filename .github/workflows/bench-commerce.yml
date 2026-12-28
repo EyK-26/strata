@@ -8,7 +8,7 @@ on:
         type: string
         default: origin/main
       redis:
-        description: Compare Redis tenant jobs with the base worker as a third control
+        description: Compare Redis workspace jobs with the base worker as a third control
         type: boolean
         default: false
 
@@ -48,7 +48,7 @@ jobs:
           lscpu > results/cpu.txt
           free -b > results/memory.txt
           docker compose images > results/services.txt
-      - name: Compare sustained Redis tenant jobs in six balanced rounds
+      - name: Compare sustained Redis workspace jobs in six balanced rounds
         if: inputs.redis
         shell: bash
         run: |

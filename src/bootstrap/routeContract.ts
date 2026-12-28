@@ -272,7 +272,7 @@ function describeContract(
 				? undefined
 				: cookieNames(cookie),
 		csrfCookies: csrf ? cookieNames(csrf) : undefined,
-		workspace: http?.tenancy !== 'rls' ? undefined : member ? 'required' : 'account',
+		workspace: !http?.workspaces ? undefined : member ? 'required' : 'account',
 	};
 
 	const contract: RouteContract = immutableCopy({

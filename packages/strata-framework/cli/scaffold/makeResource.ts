@@ -129,7 +129,7 @@ async function planNesting(model: string, given: readonly FieldSpec[] | undefine
 async function readExisting(
 	classParts: readonly string[],
 	fieldList: string | undefined,
-	options: Pick<CommandInput, 'environment'> & { readonly rls: boolean },
+	options: Pick<CommandInput, 'environment'> & { readonly workspaces: boolean },
 ) {
 	const name = classParts.join('');
 
@@ -182,8 +182,6 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 
 	const choices = await scaffoldChoices();
 
-	const tenancy = choices?.tenancy;
-
 	if (withWeb && choices?.views === false) {
 		throw new Error(`${command} ${web} needs an application with pages: frontend "react".`);
 	}
@@ -192,7 +190,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		throw new Error(`${command} ${web} does not write nested pages: leave out --parent or --web.`);
 	}
 
-	const rls = tenancy === 'rls';
+	const workspaces = choices?.workspaces === true;
 
 	const classParts = parts.map(toPascalCase);
 
@@ -207,7 +205,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 					table,
 					key: 'id',
 					keyType: 'number',
-					tenant: rls,
+					workspace: workspaces,
 				});
 
 	const modelFile = modelSegments(classParts);
@@ -222,7 +220,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 	}
 
 	const current = existing
-		? await readExisting(classParts, fieldList, { rls, environment: input.environment })
+		? await readExisting(classParts, fieldList, { workspaces, environment: input.environment })
 		: undefined;
 
 	if (current && parentName !== undefined) {
@@ -264,13 +262,13 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		? { name: classParts.join(''), segments: modelFile }
 		: modelScaffold(classParts, table, 'id', 'number', {
 				migration: true,
-				rls,
+				workspaces,
 				fields: declared,
 			});
 
 	const migration = current
 		? undefined
-		: migrationScaffold(table, 'id', 'number', tenancy, { fields: declared });
+		: migrationScaffold(table, 'id', 'number', workspaces, { fields: declared });
 
 	const requestName = `Store${leaf}Request`;
 
@@ -292,7 +290,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${requestName}.ts`],
 		content: renderRequest(requestName, requested, {
-			tenant: rls,
+			workspace: workspaces,
 			web: withWeb,
 			model: uniqueModel,
 		}),
@@ -303,7 +301,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		segments: ['src', 'http', 'requests', ...groups, `${updateName}.ts`],
 		content: renderRequest(updateName, requested, {
 			partial: true,
-			tenant: rls,
+			workspace: workspaces,
 			web: withWeb,
 			model: uniqueModel,
 		}),
@@ -318,7 +316,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		groups,
 		policyName,
 		pluralize(toKebabCase(leaf ?? '')) === route ? undefined : route,
-		rls,
+		workspaces,
 		{
 			allow,
 			ownerColumn,
@@ -394,7 +392,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 		classParts,
 		'id',
 		'number',
-		current ? current.bookkeeping.includes('tenant_id') : rls,
+		current ? current.bookkeeping.includes('workspace_id') : workspaces,
 		true,
 		declared,
 		current,
@@ -426,7 +424,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 				routes: `api.${routeName}`,
 				table,
 				model: { name: model.name, from: importPath(test, model.segments) },
-				rls,
+				workspaces,
 				allow,
 				fields,
 				parents,
@@ -591,7 +589,7 @@ ${
 	}
 
 	console.log(
-		`${policySummary(policyName, allow, rls)} Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
+		`${policySummary(policyName, allow, workspaces)} Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
 
 	// A model that exists declares its relations itself.

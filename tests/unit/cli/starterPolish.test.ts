@@ -61,16 +61,7 @@ test('default generation omits unused integration settings, providers, routes an
 		'registration: false',
 	);
 
-	for (const name of [
-		'SAML_',
-		'OIDC_',
-		'GITHUB_',
-		'STRIPE_',
-		'SIEM_',
-		'REDIS_',
-		'METRICS_TOKEN',
-		'TENANCY_DRIVER',
-	]) {
+	for (const name of ['SAML_', 'OIDC_', 'GITHUB_', 'STRIPE_', 'SIEM_', 'REDIS_', 'METRICS_TOKEN']) {
 		expect(env).not.toContain(name);
 	}
 

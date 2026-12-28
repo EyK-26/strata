@@ -19,11 +19,8 @@ async function withModuleServer(
 	verify: (url: URL, cache: CacheRepository) => Promise<void>,
 	cache = new CacheRepository(new SimpleCache()),
 ): Promise<void> {
-	const tenancy = process.env.TENANCY_DRIVER;
-
 	const etag = process.env.FEATURE_ETAG;
 
-	process.env.TENANCY_DRIVER = 'none';
 	process.env.FEATURE_ETAG = 'true';
 	const container = new ServiceContainer();
 
@@ -56,7 +53,6 @@ async function withModuleServer(
 
 		await cache.flush();
 		await cache.close();
-		restoreEnvVar('TENANCY_DRIVER', tenancy);
 		restoreEnvVar('FEATURE_ETAG', etag);
 	}
 }
@@ -84,7 +80,7 @@ for (const tagged of [false, true]) {
 			expect(await first.json()).toEqual({ loads: 1 });
 			expect(first.headers.get('cache-control')).toBe('private, must-revalidate');
 			expect(first.headers.get('vary')).toContain('Authorization');
-			expect(first.headers.get('vary')).toContain('X-Tenant-Id');
+			expect(first.headers.get('vary')).toContain('X-Workspace-Id');
 			expect(first.headers.get('x-request-id')).toBeTruthy();
 			const version = first.headers.get('etag');
 

@@ -4,15 +4,15 @@ import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import type { CacheStore } from '#core/cache/store';
-import { resolveTenantCacheScope, runInCacheScope } from '#core/cache/tenantCacheScope';
+import { resolveWorkspaceCacheScope, runInCacheScope } from '#core/cache/workspaceCacheScope';
 import { createJobLock } from '#core/queue/jobLock';
-import { runWithTenant, type TenantContext } from '#core/tenant/tenantContext';
+import { runWithWorkspace, type WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import { DEFAULT_CACHE_NAMESPACE } from '../../src/core/cache/redisCacheStore';
 import { ScopedCacheStore } from '../../src/core/cache/scopedCacheStore';
 
 /**
- * Generated operations across the application-wide cache and several tenant partitions,
+ * Generated operations across the application-wide cache and several workspace partitions,
  * checked against a model in which partitions share nothing except the documented
  * cross-partition flush. Keys and tags are built from the pieces the store's own namespaces
  * use, so any spelling that reaches another partition's physical name shows up as a
@@ -24,7 +24,19 @@ type Partition = 'global' | number;
 
 const PARTITIONS: readonly Partition[] = ['global', 1, 5, 12];
 
-const PIECES = ['global', 'tenant', 'scope', '*', 'tag', 'all', '1', '5', '12', 'orders', 'report'];
+const PIECES = [
+	'global',
+	'workspace',
+	'scope',
+	'*',
+	'tag',
+	'all',
+	'1',
+	'5',
+	'12',
+	'orders',
+	'report',
+];
 
 /** Deterministic PRNG (mulberry32) so a failing seed replays exactly. */
 function random(seed: number): () => number {
@@ -99,7 +111,7 @@ class Model {
 		return removed;
 	}
 
-	/** A tenant flush stays in its partition; an application-wide flush reaches every one. */
+	/** A workspace flush stays in its partition; an application-wide flush reaches every one. */
 	flushTags(partition: Partition, tags: readonly string[]): number {
 		let removed = 0;
 
@@ -117,7 +129,7 @@ class Model {
 		return removed;
 	}
 
-	/** A tenant clear empties its partition; an application-wide clear empties everything. */
+	/** A workspace clear empties its partition; an application-wide clear empties everything. */
 	clear(partition: Partition): void {
 		for (const target of partition === 'global' ? PARTITIONS : [partition]) {
 			this.entries(target).clear();
@@ -125,10 +137,12 @@ class Model {
 	}
 }
 
-const tenant = (id: number): TenantContext => ({ id, slug: `t${id}` });
+const workspace = (id: number): WorkspaceContext => ({ id, slug: `t${id}` });
 
 function within<T>(partition: Partition, work: () => Promise<T>): Promise<T> {
-	return partition === 'global' ? work() : Promise.resolve(runWithTenant(tenant(partition), work));
+	return partition === 'global'
+		? work()
+		: Promise.resolve(runWithWorkspace(workspace(partition), work));
 }
 
 async function exercise(store: CacheStore, seed: number, steps: number): Promise<void> {
@@ -139,16 +153,16 @@ async function exercise(store: CacheStore, seed: number, steps: number): Promise
 	const base = (): string =>
 		Array.from({ length: 1 + Math.floor(next() * 3) }, () => pick(PIECES)).join(':');
 
-	const tenants = PARTITIONS.filter((partition) => partition !== 'global');
+	const workspaces = PARTITIONS.filter((partition) => partition !== 'global');
 
 	// Each base name also appears spelled as the store's own physical names: another
 	// partition's key, the application-wide namespace, a query variant (prefix invalidation),
-	// and a leading `2` that would turn tenant 1's partition into tenant 12's.
+	// and a leading `2` that would turn workspace 1's partition into workspace 12's.
 	const keys = Array.from({ length: 8 }, base).flatMap((name) => [
 		name,
 		`2${name}`,
 		`${name}?page=1`,
-		`tenant:${pick(tenants)}:${name}`,
+		`workspace:${pick(workspaces)}:${name}`,
 		`global:${name}`,
 	]);
 
@@ -156,10 +170,10 @@ async function exercise(store: CacheStore, seed: number, steps: number): Promise
 	// tag namespace and a partition's membership tag.
 	const tags = Array.from({ length: 4 }, base).flatMap((name) => [
 		name,
-		`tenant:${pick(tenants)}:tag:${name}`,
+		`workspace:${pick(workspaces)}:tag:${name}`,
 		`scope:*:tag:${name}`,
 		`global:tag:${name}`,
-		`tenant:${pick(tenants)}:all`,
+		`workspace:${pick(workspaces)}:all`,
 	]);
 
 	const model = new Model();
@@ -250,7 +264,7 @@ describe('cache partitions stay isolated under generated operations', () => {
 	for (const seed of SEEDS) {
 		test(`array store, seed ${seed}`, async () => {
 			await exercise(
-				new ScopedCacheStore(new SimpleCache(60_000, 10_000), resolveTenantCacheScope),
+				new ScopedCacheStore(new SimpleCache(60_000, 10_000), resolveWorkspaceCacheScope),
 				seed,
 				300,
 			);
@@ -264,7 +278,7 @@ describe('cache partitions stay isolated under generated operations', () => {
 				ttlMs: 60_000,
 				maxEntries: 10_000,
 				redisUrl,
-				namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v6:`,
+				namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v7:`,
 			});
 
 			try {
@@ -327,7 +341,7 @@ for (const driver of ['array', 'redis'] as const) {
 			const shared = driver === 'redis' ? { redisUrl } : {};
 
 			const cache = new CacheRepository(
-				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace: `${app}:cache:v6:` }),
+				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace: `${app}:cache:v7:` }),
 			);
 
 			const locks = createJobLock({ ...shared, app });
@@ -372,7 +386,7 @@ for (const driver of ['array', 'redis'] as const) {
 }
 
 test('the default cache namespace selects the per-entry stored format', () => {
-	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v6:');
+	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v7:');
 });
 for (const driver of ['array', 'redis'] as const) {
 	(driver === 'array' || redisUrl ? test : test.skip)(
@@ -387,8 +401,8 @@ for (const driver of ['array', 'redis'] as const) {
 			const held = async () => 'done';
 
 			try {
-				await cache.put('tenant:1:orders', 'independent');
-				await runInCacheScope('tenant:1', async () => {
+				await cache.put('workspace:1:orders', 'independent');
+				await runInCacheScope('workspace:1', async () => {
 					expect(
 						await cache.lock('orders', 5000, async ({ signal, assertOwnership }) => {
 							expect(signal.aborted).toBeFalse();
@@ -397,7 +411,7 @@ for (const driver of ['array', 'redis'] as const) {
 							await cache.flush();
 							expect(await peer.lock('orders', 5000, held)).toEqual({ acquired: false });
 							expect(
-								await runInCacheScope('tenant:2', () => peer.lock('orders', 5000, held)),
+								await runInCacheScope('workspace:2', () => peer.lock('orders', 5000, held)),
 							).toEqual({ acquired: true, value: 'done' });
 
 							return 42;
@@ -410,7 +424,7 @@ for (const driver of ['array', 'redis'] as const) {
 					).rejects.toThrow('handler');
 					expect(await peer.lock('orders', 5000, held)).toEqual({ acquired: true, value: 'done' });
 				});
-				expect(await cache.get('tenant:1:orders')).toBe('independent');
+				expect(await cache.get('workspace:1:orders')).toBe('independent');
 				for (const size of [4063, 4064]) {
 					expect((await cache.lock('W'.repeat(size), 5000, held)).acquired).toBeTrue();
 				}

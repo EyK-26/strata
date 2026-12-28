@@ -5,15 +5,15 @@ import type { SqlOutbox } from '#core/events/outbox/index';
 import type { ApplicationAuthServices } from '../application/accountServices';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { AccountServices } from '../auth/accounts';
-import type { DatabaseTenantResolver } from '../tenantResolution';
 import type { HttpTransport } from '../web/server';
+import type { DatabaseWorkspaceResolver } from '../workspaceResolution';
 
 export interface TestTools {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly invoke: PersistenceInvocation;
-	/** The workspace-independent connection of an application with tenancy. */
+	/** The connection outside any workspace, of an application with workspaces. */
 	readonly operations?: PersistenceInvocation;
-	readonly resolveTenant: DatabaseTenantResolver;
+	readonly resolveWorkspace: DatabaseWorkspaceResolver;
 	readonly accounts?: AccountDirectoryDefinition;
 	readonly auth: ApplicationAuthServices &
 		Partial<Pick<AccountServices, 'accounts' | 'workflows' | 'session'>>;

@@ -229,13 +229,13 @@ test('invalid stored payloads fail once and concurrent retry truthfully reports 
 	);
 });
 
-test('unresolved tenant and invalid event metadata become permanent failures without listener admission', async () => {
+test('unresolved workspace and invalid event metadata become permanent failures without listener admission', async () => {
 	let handled = 0;
 
 	await withOutboxes(
 		[
 			{
-				resolveTenant: async () => null,
+				resolveWorkspace: async () => null,
 				listeners: [
 					listener('receipt', async () => {
 						handled++;
@@ -250,21 +250,21 @@ test('unresolved tenant and invalid event metadata become permanent failures wit
 				throw new Error('Missing fixture coordinator');
 			}
 
-			await fixture.publish(outbox, 'missing-tenant', {}, 42);
+			await fixture.publish(outbox, 'missing-workspace', {}, 42);
 			expect(await outbox.processNext()).toBe(true);
 			expect((await fixture.delivery())[0]).toMatchObject({
 				status: 'failed',
 				attempts: 1,
-				error_code: 'tenant_unresolved',
+				error_code: 'workspace_unresolved',
 			});
-			await fixture.publish(outbox, 'invalid-tenant', {}, 42);
+			await fixture.publish(outbox, 'invalid-workspace', {}, 42);
 			await fixture.db.unsafe(
-				"UPDATE strata_outbox_event SET tenant_id=-1 WHERE id='invalid-tenant'",
+				"UPDATE strata_outbox_event SET workspace_id=-1 WHERE id='invalid-workspace'",
 			);
 			expect(await outbox.processNext()).toBe(true);
 			expect(
 				await fixture.db.unsafe<{ error_code: string }>(
-					"SELECT error_code FROM strata_outbox_delivery WHERE event_id='invalid-tenant'",
+					"SELECT error_code FROM strata_outbox_delivery WHERE event_id='invalid-workspace'",
 				),
 			).toEqual([{ error_code: 'invalid_event' }]);
 			expect(await outbox.processNext()).toBe(false);
@@ -354,7 +354,7 @@ test('a worker rejects a valid JSON payload above its own UTF-8 byte limit', asy
 	);
 });
 
-test('a resolver result with non-cloneable tenant metadata fails permanently before listener admission', async () => {
+test('a resolver result with non-cloneable workspace metadata fails permanently before listener admission', async () => {
 	let handled = 0;
 
 	let metadataCalls = 0;
@@ -366,7 +366,7 @@ test('a resolver result with non-cloneable tenant metadata fails permanently bef
 	await withOutboxes(
 		[
 			{
-				resolveTenant: async () => ({
+				resolveWorkspace: async () => ({
 					id: 42,
 					slug: 'non-cloneable',
 					metadata: {
@@ -385,12 +385,12 @@ test('a resolver result with non-cloneable tenant metadata fails permanently bef
 				throw new Error('Missing worker');
 			}
 
-			await fixture.publish(worker, 'non-cloneable-tenant', {}, 42);
+			await fixture.publish(worker, 'non-cloneable-workspace', {}, 42);
 			expect(await worker.processNext()).toBe(true);
 			expect((await fixture.delivery())[0]).toMatchObject({
 				status: 'failed',
 				attempts: 1,
-				error_code: 'tenant_unresolved',
+				error_code: 'workspace_unresolved',
 			});
 			expect(await worker.processNext()).toBe(false);
 			expect(handled).toBe(0);

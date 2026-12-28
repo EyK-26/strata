@@ -5,7 +5,7 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 import { AuthEvents } from '#core/security/securityEvents';
-import { currentTenantId, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspaceId, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import {
 	createIsolatedPostgres,
@@ -30,10 +30,10 @@ beforeEach(async () => {
 		const session = scope.resolve(DATABASE_SESSION_TOKEN);
 
 		await session.execute({
-			text: 'CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT)',
+			text: 'CREATE TABLE workspaces (id INTEGER PRIMARY KEY, slug TEXT)',
 			params: [],
 		});
-		await session.execute({ text: "INSERT INTO tenants VALUES (1, 'acme')", params: [] });
+		await session.execute({ text: "INSERT INTO workspaces VALUES (1, 'acme')", params: [] });
 	});
 });
 afterEach(async () => {
@@ -42,10 +42,10 @@ afterEach(async () => {
 
 const middleware = createScimAuthenticator({
 	resolveToken: (token) =>
-		token === 'valid-token' ? 1 : token === 'missing-tenant-token' ? 999 : null,
-	resolveTenant: async (database, id) => {
+		token === 'valid-token' ? 1 : token === 'missing-workspace-token' ? 999 : null,
+	resolveWorkspace: async (database, id) => {
 		const rows = await database.execute<{ id: number; slug: string }>({
-			text: 'SELECT id, slug FROM tenants WHERE id = $1',
+			text: 'SELECT id, slug FROM workspaces WHERE id = $1',
 			params: [id],
 		});
 
@@ -84,35 +84,35 @@ describe('createScimAuthenticator explicit authenticator', () => {
 		expect(response.status).toBe(401);
 		expect(await response.json()).toMatchObject({ detail: 'Invalid SCIM bearer token.' });
 	});
-	test('rejects tokens mapped to missing tenants', async () => {
+	test('rejects tokens mapped to missing workspaces', async () => {
 		const response = await authenticate(
 			new Request('http://example.test/scim/Users', {
-				headers: { authorization: 'Bearer missing-tenant-token' },
+				headers: { authorization: 'Bearer missing-workspace-token' },
 			}),
 		);
 
 		if (!(response instanceof Response)) {
-			throw new Error('Expected missing-tenant rejection');
+			throw new Error('Expected missing-workspace rejection');
 		}
 
 		expect(response.status).toBe(401);
-		expect(await response.json()).toMatchObject({ detail: 'SCIM tenant not found.' });
+		expect(await response.json()).toMatchObject({ detail: 'SCIM workspace not found.' });
 	});
-	test('returns the validated tenant before a consumer runs its next handler', async () => {
-		const tenant = await authenticate(
+	test('returns the validated workspace before a consumer runs its next handler', async () => {
+		const workspace = await authenticate(
 			new Request('http://example.test/scim/Users', {
 				headers: { authorization: 'Bearer valid-token' },
 			}),
 		);
 
-		if (tenant instanceof Response) {
-			throw new Error('Expected authenticated tenant');
+		if (workspace instanceof Response) {
+			throw new Error('Expected authenticated workspace');
 		}
 
-		expect(tenant).toEqual({ id: 1, slug: 'acme' });
+		expect(workspace).toEqual({ id: 1, slug: 'acme' });
 		let nextCalled = false;
 
-		const response = await runWithTenant(tenant, async () => {
+		const response = await runWithWorkspace(workspace, async () => {
 			nextCalled = true;
 
 			return Response.json({ ok: true });
@@ -121,25 +121,25 @@ describe('createScimAuthenticator explicit authenticator', () => {
 		expect(nextCalled).toBe(true);
 		expect(response.status).toBe(200);
 	});
-	test('consumer contract establishes ALS only from the authenticated tenant result', async () => {
-		const tenant = await authenticate(
+	test('consumer contract establishes ALS only from the authenticated workspace result', async () => {
+		const workspace = await authenticate(
 			new Request('http://example.test/scim/v2/Users', {
 				headers: { authorization: 'Bearer valid-token' },
 			}),
 		);
 
-		if (tenant instanceof Response) {
-			throw new Error('Expected authenticated tenant');
+		if (workspace instanceof Response) {
+			throw new Error('Expected authenticated workspace');
 		}
 
-		const seen = await runWithTenant(tenant, () => currentTenantId());
+		const seen = await runWithWorkspace(workspace, () => currentWorkspaceId());
 
 		expect(seen).toBe(1);
-		expect(() => currentTenantId()).toThrow('Tenant context is required.');
+		expect(() => currentWorkspaceId()).toThrow('Workspace context is required.');
 	});
 });
 
-test('SCIM tenant resolver mismatch rejects before consumer admission and preserves the surrounding tenant', async () => {
+test('SCIM workspace resolver mismatch rejects before consumer admission and preserves the surrounding workspace', async () => {
 	const lookedUp: number[] = [];
 
 	let queries = 0;
@@ -148,49 +148,49 @@ test('SCIM tenant resolver mismatch rejects before consumer admission and preser
 
 	const authenticate = createScimAuthenticator({
 		resolveToken: (token) => (token === 'fixture-token' ? 1 : null),
-		resolveTenant: async (database, id) => {
+		resolveWorkspace: async (database, id) => {
 			lookedUp.push(id);
 			queries++;
-			const [tenant] = await database.execute<{ id: number; slug: string }>({
-				text: 'SELECT id,slug FROM tenants WHERE id=$1',
+			const [workspace] = await database.execute<{ id: number; slug: string }>({
+				text: 'SELECT id,slug FROM workspaces WHERE id=$1',
 				params: [id],
 			});
 
-			if (!tenant) {
-				throw new Error('Missing fixture tenant');
+			if (!workspace) {
+				throw new Error('Missing fixture workspace');
 			}
 
-			return { ...tenant, id: tenant.id + 1 };
+			return { ...workspace, id: workspace.id + 1 };
 		},
 	});
 
-	await runWithTenant({ id: 77, slug: 'surrounding' }, async () => {
+	await runWithWorkspace({ id: 77, slug: 'surrounding' }, async () => {
 		await expect(
 			app.run(async (scope) => {
-				const tenant = await authenticate(
+				const workspace = await authenticate(
 					new Request('http://example.test/scim/Users', {
 						headers: { authorization: 'Bearer fixture-token' },
 					}),
 					scope.resolve(DATABASE_SESSION_TOKEN),
 				);
 
-				if (tenant instanceof Response) {
+				if (workspace instanceof Response) {
 					throw new Error('Unexpected fixture authentication rejection');
 				}
 
-				return runWithTenant(tenant, () => {
+				return runWithWorkspace(workspace, () => {
 					consumers++;
 
 					return new Response('unexpected');
 				});
 			}),
 		).rejects.toThrow('different identity');
-		expect(currentTenantId()).toBe(77);
+		expect(currentWorkspaceId()).toBe(77);
 	});
 	expect(lookedUp).toEqual([1]);
 	expect(queries).toBe(1);
 	expect(consumers).toBe(0);
-	expect(() => currentTenantId()).toThrow('Tenant context is required');
+	expect(() => currentWorkspaceId()).toThrow('Workspace context is required');
 });
 
 test('every refused SCIM credential records a provisioning security event, and an accepted one none', async () => {
@@ -204,17 +204,17 @@ test('every refused SCIM credential records a provisioning security event, and a
 			warn: (_message, context) => warnings.push(context),
 		}),
 		resolveToken: (token) =>
-			token === 'valid-token' ? 1 : token === 'missing-tenant-token' ? 999 : null,
-		resolveTenant: async (database, id) =>
+			token === 'valid-token' ? 1 : token === 'missing-workspace-token' ? 999 : null,
+		resolveWorkspace: async (database, id) =>
 			(
 				await database.execute<{ id: number; slug: string }>({
-					text: 'SELECT id, slug FROM tenants WHERE id = $1',
+					text: 'SELECT id, slug FROM workspaces WHERE id = $1',
 					params: [id],
 				})
 			)[0] ?? null,
 	});
 
-	for (const authorization of [undefined, 'Bearer guessed', 'Bearer missing-tenant-token']) {
+	for (const authorization of [undefined, 'Bearer guessed', 'Bearer missing-workspace-token']) {
 		const result = await app.run((scope) =>
 			authenticate(
 				new Request('http://example.test/scim/v2/Users', {

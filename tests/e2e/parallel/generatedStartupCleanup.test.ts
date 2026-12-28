@@ -6,7 +6,7 @@ import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp.t
 import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../../helpers/startupProbe.ts';
 
 test('generated entrypoint retains native startup cause when provider close also fails', async () => {
-	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS);
+	const fixture = await createGeneratedSecurityApp(false, STARTUP_PROBE_OPTIONS);
 
 	try {
 		const target = await installStartupProbe(fixture.app);
@@ -16,7 +16,6 @@ test('generated entrypoint retains native startup cause when provider close also
 			DATABASE_URL: fixture.runtimeUrl,
 			APP_DATABASE_URL: fixture.runtimeUrl,
 			MIGRATION_DATABASE_URL: fixture.migrationUrl,
-			TENANCY_DRIVER: 'none',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'log',

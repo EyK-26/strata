@@ -12,7 +12,7 @@ import {
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 /**
- * Tables of a tenant application that row-level security leaves open: none has a workspace
+ * Tables of a workspace application that row-level security leaves open: none has a workspace
  * column. Sign-in replay records and provisioning claims are read before a workspace is known,
  * and only the operations role is granted the failed jobs.
  */
@@ -22,11 +22,11 @@ const SHARED_TABLES = [
 	'failed_job',
 	'initial_admin_provisioning',
 	'scheduled_run',
-	'tenant',
+	'workspaces',
 ];
 
-describe('tenant RLS inventory', () => {
-	test('isolates every table of a generated tenant schema that is not shared', () =>
+describe('workspace RLS inventory', () => {
+	test('isolates every table of a generated workspace schema that is not shared', () =>
 		withIsolatedPostgres(async ({ url }) => {
 			const sql = new SQL(url);
 

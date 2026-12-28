@@ -93,7 +93,7 @@ export async function enrol(
 ): Promise<void> {
 	await openAccount(db, id);
 	await db.execute({
-		text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (app_current_tenant_id(), $1, 'member', $2)",
+		text: "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES (app_current_workspace_id(), $1, 'member', $2)",
 		params: [id, status],
 	});
 }

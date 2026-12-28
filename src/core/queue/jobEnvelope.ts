@@ -24,7 +24,7 @@ type QueueJobIdentityFields = Pick<QueueJobEnvelope, 'name' | 'payload' | 'hando
 type OutgoingQueueJobEnvelope = Omit<QueueJobEnvelope, 'payload'> & { readonly payload: object };
 
 /** Names the stored form. A message of any other version is malformed. */
-const ENVELOPE_VERSION = 2;
+const ENVELOPE_VERSION = 3;
 
 const MAX_HANDOFF_LENGTH = 32768;
 

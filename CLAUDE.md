@@ -75,8 +75,8 @@ The package manifest is the published import map: the public paths and no other,
 
 Import relatively within a layer, and as `#core/`, `#bootstrap/` or `#cli/` only a layer
 below: core, then bootstrap, then the command line and the public files, then create-strata.
-Only core/database, core/tenant and core/events/outbox import `ormInternal`, `modelFacade`,
-`modelMapper` and `tableQuery`, which bypass tenant scoping. `src` has no runtime import cycle.
+Only core/database, core/workspace and core/events/outbox import `ormInternal`, `modelFacade`,
+`modelMapper` and `tableQuery`, which bypass workspace scoping. `src` has no runtime import cycle.
 Generated applications import public paths only, never checkout paths.
 `scripts/check-module-imports.ts` enforces these.
 

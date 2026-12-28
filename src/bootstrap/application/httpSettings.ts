@@ -19,9 +19,9 @@ export function httpSettings({
 	frontendMode,
 	intendedUrl,
 	production,
-	requestTenant,
+	requestWorkspace,
 	responsePolicy,
-	tenantHosts,
+	workspaceHosts,
 }: Declared): HttpPersistenceOptions {
 	const views = isViewsMode(frontendMode);
 
@@ -55,19 +55,19 @@ export function httpSettings({
 						allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 					}
 				: undefined,
-		tenancy: definition.tenancy,
+		workspaces: definition.workspaces,
 		production,
-		allowTenantDevHeaders: !production && env.TENANT_DEV_HEADERS === 'true',
+		allowWorkspaceDevHeaders: !production && env.WORKSPACE_DEV_HEADERS === 'true',
 		signatureSecret: auth.config.signatureSecret,
 		passwordConfirmation: auth.config.passwordConfirmation,
-		publicTenancy: tenantHosts,
-		scim: auth.config.scimTenantForToken
+		workspaceSelection: workspaceHosts,
+		scim: auth.config.scimWorkspaceForToken
 			? createScimAuthenticator({
 					authEvents,
-					resolveToken: auth.config.scimTenantForToken,
-					resolveTenant: requestTenant
-						? (_database, id) => requestTenant(id)
-						: definition.resolveTenant,
+					resolveToken: auth.config.scimWorkspaceForToken,
+					resolveWorkspace: requestWorkspace
+						? (_database, id) => requestWorkspace(id)
+						: definition.resolveWorkspace,
 				})
 			: undefined,
 	});

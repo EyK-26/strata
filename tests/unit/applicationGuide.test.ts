@@ -23,7 +23,6 @@ const OPTIONS: Record<keyof ApplicationInput, true> = {
 	name: true,
 	language: true,
 	frontend: true,
-	tenancy: true,
 	auth: true,
 	routes: true,
 	environmentSchema: true,
@@ -39,7 +38,7 @@ const OPTIONS: Record<keyof ApplicationInput, true> = {
 	outbox: true,
 	cache: true,
 	notifications: true,
-	tenants: true,
+	workspaces: true,
 	runtimeGrants: true,
 	register: true,
 };

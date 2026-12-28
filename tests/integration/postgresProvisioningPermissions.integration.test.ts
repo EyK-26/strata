@@ -6,7 +6,7 @@ import { defineTable } from '#core/database/table';
 import { runPendingMigrations } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole.ts';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole.ts';
 import { defined } from '../helpers/defined';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -18,7 +18,7 @@ import {
 	postgresSchemaAcl,
 	withPostgresProvisioningFixture,
 } from '../helpers/postgresProvisioningFixture.ts';
-import { isolateTablesSql } from '../helpers/tenantTables';
+import { isolateTablesSql } from '../helpers/workspaceTables';
 
 function evidence(label: string, value: unknown) {
 	console.log(`PG_PROVISION_EVIDENCE ${JSON.stringify({ label, value })}`);
@@ -164,7 +164,7 @@ postgresAdminTest(
 						name: 'runtime_tables',
 						async up(db) {
 							await db.unsafe(
-								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
+								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,workspace_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(workspace_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
 							);
 							await db.unsafe(isolateTablesSql('scoped_entries'));
 						},
@@ -178,10 +178,10 @@ postgresAdminTest(
 					database: f.databases[0],
 					role: f.runtimeRole,
 				});
-				const entries = defineTable<{ id: number; tenant_id: number; value: string }, 'id'>({
+				const entries = defineTable<{ id: number; workspace_id: number; value: string }, 'id'>({
 					name: 'scoped_entries',
 					primaryKey: 'id',
-					columns: ['id', 'tenant_id', 'value'],
+					columns: ['id', 'workspace_id', 'value'],
 				});
 
 				const observed: unknown[] = [];
@@ -205,12 +205,12 @@ postgresAdminTest(
 									async handle(event, { database }) {
 										observed.push(event.payload);
 										expect(
-											(await database.table(entries).get()).every((row) => row.tenant_id === 1),
+											(await database.table(entries).get()).every((row) => row.workspace_id === 1),
 										).toBe(true);
 									},
 								},
 							],
-							resolveTenant: async (_selected, id) => ({ id, slug: String(id) }),
+							resolveWorkspace: async (_selected, id) => ({ id, slug: String(id) }),
 						},
 					],
 					async (fixture) => {
@@ -227,13 +227,13 @@ postgresAdminTest(
 								fixture.transaction(async (selected) => {
 									const created = await selected
 										.table(entries)
-										.create({ tenant_id: 1, value: 'through-http' });
+										.create({ workspace_id: 1, value: 'through-http' });
 
 									await outbox.publish(
 										selected,
 										'entry.saved',
 										{ id: created.id },
-										{ tenantId: 1 },
+										{ workspaceId: 1 },
 									);
 
 									return Response.json(created);
@@ -260,7 +260,7 @@ postgresAdminTest(
 							await expect(
 								fixture.transaction(
 									(selected) =>
-										selected.table(entries).create({ tenant_id: 2, value: 'wrong-tenant' }),
+										selected.table(entries).create({ workspace_id: 2, value: 'wrong-workspace' }),
 									1,
 								),
 							).rejects.toThrow();
@@ -309,7 +309,7 @@ postgresAdminTest(
 					{
 						connection: { url: runtimeUrl.href, max: 4 },
 						operations: { url: operations.url, max: 2 },
-						tenancy: 'rls',
+						workspaces: true,
 						migrate: false,
 					},
 				);

@@ -109,7 +109,7 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 		async ([stockQuery]) => {
 			const options = stockQuery
 				.clone()
-				.where({ owner: 'tenant-owner' })
+				.where({ owner: 'workspace-owner' })
 				.protectWhere()
 				.where({ id: 1 })
 				.orWhere({ id: 2 })
@@ -119,7 +119,7 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 
 			expect(query.text).toStartWith('UPDATE "stock" SET "deleted_at" = $1');
 			expect(query.text).toContain('"stock"."deleted_at" IS NULL');
-			expect(query.params.slice(1)).toEqual(['tenant-owner', 1, 2]);
+			expect(query.params.slice(1)).toEqual(['workspace-owner', 1, 2]);
 			expect(query.text).toContain('AND (');
 			expect(
 				buildConditionalWriteQuery(table, 'delete', {}, { where: { id: 1 } }).text,

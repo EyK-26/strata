@@ -4,7 +4,7 @@ import { createBillingService } from '../../../src/bootstrap/integrations/billin
 import { composeIntegrations } from '../../../src/bootstrap/integrations/compose';
 
 test('nothing is added while billing and webhooks are off', () => {
-	const off = composeIntegrations({}, 'rls');
+	const off = composeIntegrations({}, true);
 
 	expect([off.billing, off.webhooks, off.listeners, off.jobs, off.runtimeGrants]).toEqual([
 		false,
@@ -16,14 +16,14 @@ test('nothing is added while billing and webhooks are off', () => {
 });
 
 test('webhooks add the publish listener, the delivery job and the grants of their tables', () => {
-	const on = composeIntegrations({ webhooks: true }, 'rls');
+	const on = composeIntegrations({ webhooks: true }, true);
 
 	expect(on.listeners.map((listener) => listener.event)).toEqual(['webhook.publish']);
 	expect(on.jobs.map((job) => ('jobName' in job ? job.jobName : undefined))).toEqual([
 		'webhook.dispatch',
 	]);
 	expect(Object.keys(on.runtimeGrants)).toEqual(['webhook_deliveries', 'webhooks']);
-	expect(Object.keys(composeIntegrations({ billing: true }, 'rls').runtimeGrants)).toEqual([
+	expect(Object.keys(composeIntegrations({ billing: true }, true).runtimeGrants)).toEqual([
 		'stripe_customer',
 		'stripe_webhook_event',
 		'subscription',
@@ -41,13 +41,13 @@ test.each([
 	{ billing: { plans: new Map([['price_1', 'pro']]) } },
 	{ webhooks: {} },
 ])('refuses %p', (selection) => {
-	expect(() => composeIntegrations(selection as never, 'none')).toThrow('defineApplication: ');
+	expect(() => composeIntegrations(selection as never, false)).toThrow('defineApplication: ');
 });
 
 test('billing calls refuse while billing is off', async () => {
 	const billing = createBillingService({
 		enabled: false,
-		rls: false,
+		workspaces: false,
 		invoke: async () => {
 			throw new Error('nothing is read');
 		},

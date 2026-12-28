@@ -11,7 +11,7 @@ import type { ModelEntry } from './renderFields.ts';
 import { renderModel } from './renderModel.ts';
 import { appRelativePath, writeScaffoldFile } from './scaffoldFile.ts';
 
-const BOOKKEEPING = new Set(['tenant_id', 'created_at', 'updated_at', 'deleted_at']);
+const BOOKKEEPING = new Set(['workspace_id', 'created_at', 'updated_at', 'deleted_at']);
 
 /** One line of catalog text, safe inside a `//` comment. */
 const comment = (column: ColumnDescription) =>

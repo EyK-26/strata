@@ -24,6 +24,7 @@ import { runtimeSettings } from '../helpers/runtimeSettings';
 function context(definition: RuntimeDefinition, options: Partial<ApplicationContextOptions> = {}) {
 	return createApplicationContext({
 		logger: appLogger,
+		workspaces: true,
 		container: createDeferredServices('The fixture application has not started.'),
 		...options,
 		definition: {

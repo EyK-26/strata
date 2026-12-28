@@ -62,7 +62,7 @@ function deny() {
 export function passkeyRoutes(
 	kernel: Kernel,
 	services: AccountServices,
-	{ cookie, token, rls }: AccountRouteFeatures,
+	{ cookie, token, workspaces }: AccountRouteFeatures,
 ): AppRouteMap {
 	const { appUrl } = services.config;
 
@@ -113,7 +113,7 @@ export function passkeyRoutes(
 	}
 
 	async function input(request: Request): Promise<Input | null> {
-		const origin = passkeyOrigin(appUrl, request, rls);
+		const origin = passkeyOrigin(appUrl, request, workspaces);
 
 		if (
 			origin === null ||
@@ -128,9 +128,6 @@ export function passkeyRoutes(
 		return isInput(body) ? body : null;
 	}
 
-	const workspaceOf = (ports: BusinessRequestPorts) =>
-		rls ? String(ports.established.tenant.id) : 'default';
-
 	async function account(request: Request, ports: BusinessRequestPorts, record: AccountRecord) {
 		if (!record.email || !record.is_active || !record.email_verified_at) {
 			return null;
@@ -141,9 +138,9 @@ export function passkeyRoutes(
 			services.config,
 			ports.database,
 			{ ...record, email: record.email },
-			workspaceOf(ports),
+			ports.established.workspace.id,
 			// Every caller has read its body through `input`, or asks for no ceremony.
-			passkeyOrigin(appUrl, request, rls) ?? '',
+			passkeyOrigin(appUrl, request, workspaces) ?? '',
 		);
 	}
 
@@ -417,7 +414,7 @@ export function passkeyRoutes(
 
 	const signIn = kernel.route(
 		async function signInWithPasskey(request, ports) {
-			if (services.config.enterpriseSsoRequired(ports.established.tenant.id)) {
+			if (services.config.enterpriseSsoRequired(ports.established.workspace.id)) {
 				services.events.record('login', 'denied', 'passkey');
 
 				return deny();
@@ -467,7 +464,7 @@ export function passkeyRoutes(
 											child.database,
 											null,
 											purpose,
-											workspaceOf(child),
+											child.established.workspace.id,
 										),
 									);
 						}
@@ -592,12 +589,16 @@ export function passkeyRoutes(
 	};
 }
 
-export function passkeyScriptRoutes(kernel: Kernel, appUrl: string, rls: boolean): AppRouteMap {
+export function passkeyScriptRoutes(
+	kernel: Kernel,
+	appUrl: string,
+	workspaces: boolean,
+): AppRouteMap {
 	return {
 		[PASSKEY_SCRIPT_PATH]: kernel.document(
 			(request: Request) =>
 				// Empty where passkeys do not work, so the page's panel stays bare.
-				new Response(passkeyOrigin(appUrl, request, rls) ? passkeyBrowserScript() : '', {
+				new Response(passkeyOrigin(appUrl, request, workspaces) ? passkeyBrowserScript() : '', {
 					headers: {
 						'content-type': 'text/javascript; charset=utf-8',
 						// Not even for the Back button: the words follow the visitor's language.

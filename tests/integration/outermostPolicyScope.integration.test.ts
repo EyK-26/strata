@@ -7,7 +7,7 @@ import type { EstablishedDatabasePolicy } from '#core/contracts/persistence';
 import type { SqlStatement } from '#core/database/driverPorts';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
-import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
+import { createScopedPolicy } from '#core/workspace/scopedDatabasePolicy';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -16,15 +16,15 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 type NativeApplication = Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 type Settings = {
-	tenant: string | null;
+	workspace: string | null;
 	identifier: string | null;
 	pid: number;
 };
 
 async function settings(database: DatabaseSession | TransactionSession): Promise<Settings> {
 	const [row] = await database.execute<Settings>({
-		text: `SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant,
-      NULLIF(current_setting('app.bypass_identifier', true), '') AS identifier,
+		text: `SELECT NULLIF(current_setting('app.workspace_id', true), '') AS workspace,
+      NULLIF(current_setting('app.account_identifier', true), '') AS identifier,
       pg_backend_pid() AS pid`,
 		params: [],
 	});
@@ -40,7 +40,7 @@ function controls(statements: readonly SqlStatement[]) {
 	return statements.filter(
 		({ text }) =>
 			text.includes('set_config(') ||
-			text.includes("current_setting('app.tenant_id', true) AS tenant_id"),
+			text.includes("current_setting('app.workspace_id', true) AS workspace_id"),
 	);
 }
 
@@ -62,8 +62,8 @@ async function native(
 		try {
 			const before = await app.run(async (selected) => {
 				await selected.execute({
-					text: `SELECT set_config('app.tenant_id', '17', false),
-            set_config('app.bypass_identifier', 'session-identifier', false)`,
+					text: `SELECT set_config('app.workspace_id', '17', false),
+            set_config('app.account_identifier', 'session-identifier', false)`,
 					params: [],
 				});
 
@@ -83,14 +83,14 @@ test('root and nested policies retain settings while using only the necessary na
 		const invoke = createPersistenceInvocation(app.application);
 
 		const policies: EstablishedDatabasePolicy[] = [
-			{ kind: 'tenant', tenantId: 1 },
+			{ kind: 'workspace', workspaceId: 1 },
 			{ kind: 'identifier', identifier: ' pinned ' },
 		];
 
 		for (const nested of [false, true]) {
 			for (const fail of [false, true]) {
 				for (const policy of policies) {
-					await invoke({ kind: 'command', tenant: { id: 1 } }, async (ports) => {
+					await invoke({ kind: 'command', workspace: { id: 1 } }, async (ports) => {
 						const run = async (selected: DatabaseSession | TransactionSession) => {
 							const prior = await settings(selected);
 
@@ -103,9 +103,9 @@ test('root and nested policies retain settings while using only the necessary na
 
 								expect(active).toEqual({
 									pid: prior.pid,
-									tenant: null,
+									workspace: null,
 									identifier: null,
-									...(policy.kind === 'tenant' ? { tenant: '1' } : { identifier: 'pinned' }),
+									...(policy.kind === 'workspace' ? { workspace: '1' } : { identifier: 'pinned' }),
 								});
 
 								if (fail) {
@@ -124,7 +124,7 @@ test('root and nested policies retain settings while using only the necessary na
 							const sql = controls(statements.slice(start));
 
 							expect(sql).toHaveLength(nested ? (fail ? 2 : 3) : 1);
-							expect(sql.filter(({ text }) => text.includes(' AS tenant_id'))).toHaveLength(
+							expect(sql.filter(({ text }) => text.includes(' AS workspace_id'))).toHaveLength(
 								nested ? 1 : 0,
 							);
 							expect(await settings(selected)).toEqual(prior);
@@ -153,38 +153,45 @@ for (const nested of [false, true]) {
 
 			const events: string[] = [];
 
-			const running = app.application.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
-				const database = scope.resolve(DATABASE_SESSION_TOKEN);
+			const running = app.application.run(
+				{ kind: 'command', workspace: { id: 1 } },
+				async (scope) => {
+					const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
-				const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+					const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
-				const policy = createScopedPolicy(
-					scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
-					scope.context,
-					database,
-				);
+					const policy = createScopedPolicy(
+						scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
+						scope.context,
+						database,
+					);
 
-				const run = async (selected: DatabaseSession | TransactionSession) => {
-					const value = await policy.run(selected, { kind: 'tenant', tenantId: 1 }, (child) => {
-						void operations.operation(async () => {
-							descendantEntered.resolve();
-							await release.promise;
-							expect((await settings(child)).tenant).toBe('1');
-							events.push('descendant.sql');
-						});
-						events.push('body.return');
-						bodyReturned.resolve();
+					const run = async (selected: DatabaseSession | TransactionSession) => {
+						const value = await policy.run(
+							selected,
+							{ kind: 'workspace', workspaceId: 1 },
+							(child) => {
+								void operations.operation(async () => {
+									descendantEntered.resolve();
+									await release.promise;
+									expect((await settings(child)).workspace).toBe('1');
+									events.push('descendant.sql');
+								});
+								events.push('body.return');
+								bodyReturned.resolve();
 
-						return 'joined';
-					});
+								return 'joined';
+							},
+						);
 
-					expect(value).toBe('joined');
-					expect(await settings(selected)).toEqual(before);
-					events.push('policy.complete');
-				};
+						expect(value).toBe('joined');
+						expect(await settings(selected)).toEqual(before);
+						events.push('policy.complete');
+					};
 
-				return nested ? database.transaction(run) : run(database);
-			});
+					return nested ? database.transaction(run) : run(database);
+				},
+			);
 
 			void running.catch(() => {});
 			try {
@@ -209,7 +216,7 @@ test('a root facade cannot start a second policy transaction inside an active tr
 	native(async (app, statements, before) => {
 		const invoke = createPersistenceInvocation(app.application);
 
-		await invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
+		await invoke({ kind: 'command', workspace: { id: 1 } }, ({ database, policy }) =>
 			database.transaction(async (outer) => {
 				let callbacks = 0;
 
@@ -227,7 +234,7 @@ test('a root facade cannot start a second policy transaction inside an active tr
 
 test('a failed SQL descendant rolls back its nested policy settings and leaves the outer transaction usable', () =>
 	native(async (app, statements, before) => {
-		await app.application.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
+		await app.application.run({ kind: 'command', workspace: { id: 1 } }, async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);

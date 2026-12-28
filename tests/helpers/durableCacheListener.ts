@@ -1,5 +1,5 @@
-import { resolveTenantCacheScope } from '#core/cache/tenantCacheScope';
 import type { CacheLike } from '#core/cache/tokens';
+import { resolveWorkspaceCacheScope } from '#core/cache/workspaceCacheScope';
 import type { DurableListener } from '#core/events/outbox/index';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 
@@ -11,7 +11,7 @@ export function durableCacheListener(cache: CacheLike): DurableListener {
 		async handle(event) {
 			const { tags } = event.payload as { tags: string[] };
 
-			await new InvalidateCacheTagsJob(cache).handle({ tags, scope: resolveTenantCacheScope() });
+			await new InvalidateCacheTagsJob(cache).handle({ tags, scope: resolveWorkspaceCacheScope() });
 		},
 	};
 }

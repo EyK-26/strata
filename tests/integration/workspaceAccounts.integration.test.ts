@@ -53,8 +53,7 @@ class AssignRequest extends FormRequest.rules({ account: [rule.required(), rule.
 
 const application = defineApplication({
 	name: 'members',
-	tenancy: 'rls',
-	tenants: { subdomains: true },
+	workspaces: { subdomains: true },
 	auth: defineAuth({
 		model: User,
 		guards: ['session', 'api'],
@@ -86,14 +85,14 @@ const fixture = () =>
 export default defineMigration({
 	name: '0003_notes',
 	up(schema) {
-		schema.createTenantTable('notes', (table) => {
+		schema.createWorkspaceTable('notes', (table) => {
 			table.id();
 			table.text('body');
 			table.foreignId('user_id').constrained('users');
 		});
-		schema.createTenantTable('note_links', (table) => {
+		schema.createWorkspaceTable('note_links', (table) => {
 			table.id();
-			table.foreignId('note_id').constrainedToTenant('notes');
+			table.foreignId('note_id').constrainedToWorkspace('notes');
 		});
 	},
 	down() {},
@@ -380,8 +379,8 @@ describe('the accounts of a workspace', () => {
 	/** The scope of the transaction that `db` is in. */
 	const scopeOf = async (db: Parameters<typeof openAccount>[0]) => {
 		const [scope] = await db.execute<{ workspace: string; account: string }>({
-			text: `SELECT current_setting('app.tenant_id', true) AS workspace,
-				current_setting('app.bypass_identifier', true) AS account`,
+			text: `SELECT current_setting('app.workspace_id', true) AS workspace,
+				current_setting('app.account_identifier', true) AS account`,
 			params: [],
 		});
 
@@ -394,7 +393,7 @@ describe('the accounts of a workspace', () => {
 			operations.unsafe(`
 				INSERT INTO users (name, email, email_lookup, password)
 					SELECT 'n', 'm' || n, 'm' || n, 'x' FROM generate_series(1, 2000) n;
-				INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 					SELECT 1, id, 'member', 'active' FROM users WHERE name = 'n'`),
 		);
 
@@ -515,7 +514,7 @@ describe('the accounts of a workspace', () => {
 		await app.run(async (db) => {
 			const account = await db.transaction(async (child) => {
 				await child.execute({
-					text: "SELECT set_config('app.tenant_id', '', true), set_config('app.bypass_identifier', $1, true)",
+					text: "SELECT set_config('app.workspace_id', '', true), set_config('app.account_identifier', $1, true)",
 					params: [String(guest.id)],
 				});
 				await addPendingMember(child, 1, guest.id);
@@ -532,35 +531,37 @@ describe('the accounts of a workspace', () => {
 		/** A row of the workspace in each table, by what the statement needs: `$1` it, `$2` a member. */
 		const ROWS: Readonly<Record<string, string>> = {
 			api_tokens:
-				"INSERT INTO api_tokens (tenant_id, user_id, name, token_hash) VALUES ($1, $2, 'one', 'hash')",
+				"INSERT INTO api_tokens (workspace_id, user_id, name, token_hash) VALUES ($1, $2, 'one', 'hash')",
 			audit_log:
-				"INSERT INTO audit_log (tenant_id, user_id, action, subject_type) VALUES ($1, $2, 'seen', 'note')",
+				"INSERT INTO audit_log (workspace_id, user_id, action, subject_type) VALUES ($1, $2, 'seen', 'note')",
 			auth_external_identities: `INSERT INTO auth_external_identities (workspace_id, user_id, binding_key, provider_key)
 				VALUES ($1, $2, 'sso:${'a'.repeat(64)}', '${'b'.repeat(64)}')`,
-			auth_scim_profiles: `INSERT INTO auth_scim_profiles (tenant_id, user_id, id, user_name, user_name_key, name)
+			auth_passkey_challenges: `INSERT INTO auth_passkey_challenges (workspace_id, user_id, id, purpose, auth_version, expires_at)
+				VALUES ($1, $2, 'challenge', 'session', 0, now())`,
+			auth_scim_profiles: `INSERT INTO auth_scim_profiles (workspace_id, user_id, id, user_name, user_name_key, name)
 				VALUES ($1, $2, gen_random_uuid(), 'mia', 'mia', '{}')`,
-			workspace_invitations: `INSERT INTO workspace_invitations (tenant_id, email, email_lookup, role, created_at, expires_at)
+			workspace_invitations: `INSERT INTO workspace_invitations (workspace_id, email, email_lookup, role, created_at, expires_at)
 				SELECT $1, 'new', 'new', 'member', now(), now() + interval '1 day' FROM users WHERE id = $2`,
 			workspace_removals:
-				'INSERT INTO workspace_removals (tenant_id, user_id, removed_at) VALUES ($1, $2, now())',
+				'INSERT INTO workspace_removals (workspace_id, user_id, removed_at) VALUES ($1, $2, now())',
 			strata_outbox_event: `WITH event AS (
-					INSERT INTO strata_outbox_event (tenant_id, id, name, version, payload, created_at, publication_token)
+					INSERT INTO strata_outbox_event (workspace_id, id, name, version, payload, created_at, publication_token)
 						VALUES ($1, 'event', 'note.seen', 1, '{}', 1, 'token') RETURNING id
 				) INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
 					SELECT event.id, 'mail', 'pending', 3, 1 FROM event, users WHERE users.id = $2`,
-			stripe_customer: `INSERT INTO stripe_customer (tenant_id, stripe_customer_id)
+			stripe_customer: `INSERT INTO stripe_customer (workspace_id, stripe_customer_id)
 				SELECT $1, 'cus_1' FROM users WHERE id = $2`,
-			subscription: `INSERT INTO subscription (tenant_id, stripe_customer_id, stripe_subscription_id, status, stripe_event_time)
+			subscription: `INSERT INTO subscription (workspace_id, stripe_customer_id, stripe_subscription_id, status, stripe_event_time)
 				SELECT $1, 'cus_1', 'sub_1', 'active', now() FROM users WHERE id = $2`,
-			stripe_webhook_event: `INSERT INTO stripe_webhook_event (tenant_id, stripe_customer_id, id, event_type)
+			stripe_webhook_event: `INSERT INTO stripe_webhook_event (workspace_id, stripe_customer_id, id, event_type)
 				SELECT $1, 'cus_1', 'evt_1', 'paid' FROM users WHERE id = $2`,
-			webhooks: `INSERT INTO webhooks (tenant_id, id, url, events)
+			webhooks: `INSERT INTO webhooks (workspace_id, id, url, events)
 				SELECT $1, 1, 'https://hooks.example.test', '[]' FROM users WHERE id = $2`,
-			webhook_deliveries: `INSERT INTO webhook_deliveries (tenant_id, webhook_id, delivery_id, event, outcome)
+			webhook_deliveries: `INSERT INTO webhook_deliveries (workspace_id, webhook_id, delivery_id, event, outcome)
 				SELECT $1, 1, 'delivery', 'note.seen', 'delivered' FROM users WHERE id = $2`,
-			notes: "INSERT INTO notes (tenant_id, user_id, id, body) VALUES ($1, $2, 1, 'first')",
+			notes: "INSERT INTO notes (workspace_id, user_id, id, body) VALUES ($1, $2, 1, 'first')",
 			note_links:
-				'INSERT INTO note_links (tenant_id, note_id) SELECT $1, 1 FROM users WHERE id = $2',
+				'INSERT INTO note_links (workspace_id, note_id) SELECT $1, 1 FROM users WHERE id = $2',
 		};
 
 		/** The rows of a workspace in every table of the database that names one. */
@@ -569,9 +570,9 @@ describe('the accounts of a workspace', () => {
 				SELECT DISTINCT c.relname AS table, a.attname AS column
 				FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped
 				WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
-					AND (a.attname = 'tenant_id' OR EXISTS (
+					AND (a.attname = 'workspace_id' OR EXISTS (
 						SELECT 1 FROM pg_constraint f WHERE f.conrelid = c.oid AND f.contype = 'f'
-							AND f.confrelid = 'tenant'::regclass AND a.attnum = ANY (f.conkey)))`);
+							AND f.confrelid = 'workspaces'::regclass AND a.attnum = ANY (f.conkey)))`);
 
 			const rows: Record<string, number> = {};
 
@@ -623,12 +624,12 @@ describe('the accounts of a workspace', () => {
 
 					await expect(
 						app.run((db) =>
-							db.execute({ text: 'DELETE FROM tenant WHERE id = $1', params: [closed.id] }),
+							db.execute({ text: 'DELETE FROM workspaces WHERE id = $1', params: [closed.id] }),
 						),
 					).rejects.toMatchObject({ cause: { errno: '42501' } });
 					expect(await rowsOf(operations, closed.id)).toEqual(rows);
 
-					await deleting.unsafe('DELETE FROM tenant WHERE id = $1', [closed.id]);
+					await deleting.unsafe('DELETE FROM workspaces WHERE id = $1', [closed.id]);
 
 					expect(Object.values(await rowsOf(operations, closed.id)).some(Boolean)).toBeFalse();
 					expect(await rowsOf(operations, 1)).toEqual(kept);
@@ -766,7 +767,7 @@ describe('the accounts of a workspace', () => {
 
 			await app.run((db) =>
 				db.execute({
-					text: `INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, name)
+					text: `INSERT INTO auth_scim_profiles (id, workspace_id, user_id, user_name, user_name_key, name)
 						VALUES ($1, 1, $2, 'mia', 'mia', '{}')`,
 					params: [profile, account.id],
 				}),
@@ -815,7 +816,7 @@ describe('the accounts of a workspace', () => {
 				const found = await actors(name !== 'accepting an invitation');
 
 				await onOperations((operations) =>
-					operations.unsafe("UPDATE tenant SET status = 'suspended' WHERE id = 1"),
+					operations.unsafe("UPDATE workspaces SET status = 'suspended' WHERE id = 1"),
 				);
 
 				const { waited, answer } = await during(

@@ -59,7 +59,7 @@ test('membership commands validate the action and integral account identity', ()
 	}
 
 	for (const role of ['admin', 'member'] as const) {
-		expect(parseWorkspaceChange({ action: 'role', role, userId: 7, tenantId: 2 })).toEqual({
+		expect(parseWorkspaceChange({ action: 'role', role, userId: 7, workspaceId: 2 })).toEqual({
 			action: 'role',
 			role,
 			userId: 7,

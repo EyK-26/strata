@@ -127,46 +127,46 @@ for (const driverCase of drivers) {
 		test('buffered writes return the canonical key and read back the latest bytes', async () => {
 			const { driver, storage } = await open();
 
-			expect(await storage.put('/tenant//report.txt/', 'first')).toBe('tenant/report.txt');
-			expect(await driver.put('tenant/report.txt', new TextEncoder().encode('second'))).toBe(
-				'tenant/report.txt',
+			expect(await storage.put('/workspace//report.txt/', 'first')).toBe('workspace/report.txt');
+			expect(await driver.put('workspace/report.txt', new TextEncoder().encode('second'))).toBe(
+				'workspace/report.txt',
 			);
-			expect(text(await storage.get('tenant/report.txt'))).toBe('second');
-			expect(text(await driver.get('/tenant/report.txt'))).toBe('second');
+			expect(text(await storage.get('workspace/report.txt'))).toBe('second');
+			expect(text(await driver.get('/workspace/report.txt'))).toBe('second');
 		});
 
 		test('missing objects read as null, report absence, and delete idempotently', async () => {
 			const { driver, storage } = await open();
 
 			for (const store of [driver, storage]) {
-				expect(await store.get('tenant/missing.txt')).toBeNull();
-				expect(await store.readStream('tenant/missing.txt')).toBeNull();
-				expect(await store.exists('tenant/missing.txt')).toBe(false);
-				expect(await store.delete('tenant/missing.txt')).toBeUndefined();
-				expect(await store.delete('tenant/missing.txt')).toBeUndefined();
+				expect(await store.get('workspace/missing.txt')).toBeNull();
+				expect(await store.readStream('workspace/missing.txt')).toBeNull();
+				expect(await store.exists('workspace/missing.txt')).toBe(false);
+				expect(await store.delete('workspace/missing.txt')).toBeUndefined();
+				expect(await store.delete('workspace/missing.txt')).toBeUndefined();
 			}
 		});
 
 		test('existence follows writes and deletion', async () => {
 			const { driver, storage } = await open();
 
-			await storage.put('tenant/present.txt', 'body');
-			expect(await storage.exists('/tenant//present.txt')).toBe(true);
-			expect(await driver.exists('tenant/present.txt')).toBe(true);
-			await storage.delete('tenant/present.txt');
-			expect(await storage.exists('tenant/present.txt')).toBe(false);
-			expect(await storage.get('tenant/present.txt')).toBeNull();
+			await storage.put('workspace/present.txt', 'body');
+			expect(await storage.exists('/workspace//present.txt')).toBe(true);
+			expect(await driver.exists('workspace/present.txt')).toBe(true);
+			await storage.delete('workspace/present.txt');
+			expect(await storage.exists('workspace/present.txt')).toBe(false);
+			expect(await storage.get('workspace/present.txt')).toBeNull();
 		});
 
 		test('stream writes accept a Blob or a byte stream and stream reads return the bytes', async () => {
 			const { driver, storage } = await open();
 
-			expect(await storage.writeStream('tenant//blob.txt', new Blob(['from blob']))).toBe(
-				'tenant/blob.txt',
+			expect(await storage.writeStream('workspace//blob.txt', new Blob(['from blob']))).toBe(
+				'workspace/blob.txt',
 			);
 			expect(
 				await driver.writeStream(
-					'tenant/stream.txt',
+					'workspace/stream.txt',
 					new ReadableStream<Uint8Array>({
 						start(controller) {
 							controller.enqueue(new TextEncoder().encode('from '));
@@ -175,10 +175,10 @@ for (const driverCase of drivers) {
 						},
 					}),
 				),
-			).toBe('tenant/stream.txt');
-			expect(await readAll(await storage.readStream('/tenant/blob.txt'))).toBe('from blob');
-			expect(await readAll(await driver.readStream('tenant/stream.txt'))).toBe('from stream');
-			expect(text(await storage.get('tenant/stream.txt'))).toBe('from stream');
+			).toBe('workspace/stream.txt');
+			expect(await readAll(await storage.readStream('/workspace/blob.txt'))).toBe('from blob');
+			expect(await readAll(await driver.readStream('workspace/stream.txt'))).toBe('from stream');
+			expect(text(await storage.get('workspace/stream.txt'))).toBe('from stream');
 		});
 
 		for (const [size, chunk] of [
@@ -188,7 +188,7 @@ for (const driverCase of drivers) {
 			test(`a ${size} stream whose source fails stores nothing`, async () => {
 				const { driver, storage } = await open();
 
-				await storage.put('tenant/kept.txt', 'original');
+				await storage.put('workspace/kept.txt', 'original');
 				const failure = new Error('the source failed');
 
 				const failing = () => {
@@ -205,22 +205,22 @@ for (const driverCase of drivers) {
 					});
 				};
 
-				for (const key of ['tenant/new.txt', 'tenant/kept.txt']) {
+				for (const key of ['workspace/new.txt', 'workspace/kept.txt']) {
 					await expect(driver.writeStream(key, failing())).rejects.toBe(failure);
 					await expect(
 						driver.writeStream(key, failing(), { signal: new AbortController().signal }),
 					).rejects.toBe(failure);
 				}
 
-				expect(await storage.exists('tenant/new.txt')).toBe(false);
-				expect(text(await storage.get('tenant/kept.txt'))).toBe('original');
+				expect(await storage.exists('workspace/new.txt')).toBe(false);
+				expect(text(await storage.get('workspace/kept.txt'))).toBe('original');
 			});
 		}
 
 		test('an aborted signal rejects every operation before it changes stored bytes', async () => {
 			const { driver, storage } = await open();
 
-			await storage.put('tenant/kept.txt', 'original');
+			await storage.put('workspace/kept.txt', 'original');
 			const controller = new AbortController();
 
 			const reason = new Error('already cancelled');
@@ -230,18 +230,18 @@ for (const driverCase of drivers) {
 
 			for (const store of [driver, storage]) {
 				for (const operation of [
-					() => store.put('tenant/kept.txt', 'replacement', options),
-					() => store.get('tenant/kept.txt', options),
-					() => store.exists('tenant/kept.txt', options),
-					() => store.readStream('tenant/kept.txt', options),
-					() => store.writeStream('tenant/kept.txt', new Blob(['replacement']), options),
-					() => store.delete('tenant/kept.txt', options),
+					() => store.put('workspace/kept.txt', 'replacement', options),
+					() => store.get('workspace/kept.txt', options),
+					() => store.exists('workspace/kept.txt', options),
+					() => store.readStream('workspace/kept.txt', options),
+					() => store.writeStream('workspace/kept.txt', new Blob(['replacement']), options),
+					() => store.delete('workspace/kept.txt', options),
 				]) {
 					await expect(operation()).rejects.toBe(reason);
 				}
 			}
 
-			expect(text(await storage.get('tenant/kept.txt'))).toBe('original');
+			expect(text(await storage.get('workspace/kept.txt'))).toBe('original');
 		});
 
 		test('temporary URLs are offered only by drivers that sign them, as a typed absence otherwise', async () => {
@@ -254,9 +254,9 @@ for (const driverCase of drivers) {
 			expect(temporaryUrlStorage(driver) === null).toBe(!driverCase.signsUrls);
 
 			if (signer !== null) {
-				const url = new URL(await signer.temporaryUrl('/tenant//report.txt', { expiresIn: 60 }));
+				const url = new URL(await signer.temporaryUrl('/workspace//report.txt', { expiresIn: 60 }));
 
-				expect(url.pathname).toEndWith('/tenant/report.txt');
+				expect(url.pathname).toEndWith('/workspace/report.txt');
 				expect(url.searchParams.get('X-Amz-Expires')).toBe('60');
 			}
 		});

@@ -106,7 +106,7 @@ test('BP2 binding copies expired source snapshots and clears loaded relations', 
 	let source!: Note;
 
 	try {
-		await app.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
+		await app.run({ kind: 'command', workspace: { id: 1 } }, (scope) => {
 			source = scope
 				.resolve(DATABASE_SESSION_TOKEN)
 				.model(note)
@@ -119,7 +119,7 @@ test('BP2 binding copies expired source snapshots and clears loaded relations', 
 			source.setLoaded('untrustedOldRelation', { owner: 'source branch' });
 			source.makeHidden('payload');
 		});
-		await app.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
+		await app.run({ kind: 'command', workspace: { id: 1 } }, (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			const copy = db.model(note).bind(source);
@@ -142,10 +142,10 @@ test('BP2 binding copies expired source snapshots and clears loaded relations', 
 				'Identical subclass/row cannot substitute another model definition',
 			);
 		});
-		await foreign.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
+		await foreign.run({ kind: 'command', workspace: { id: 1 } }, (scope) => {
 			assert.throws(() => scope.resolve(DATABASE_SESSION_TOKEN).model(note).bind(source));
 		});
-		await app.run({ kind: 'command', tenant: { id: 2 } }, (scope) => {
+		await app.run({ kind: 'command', workspace: { id: 2 } }, (scope) => {
 			assert.throws(() => scope.resolve(DATABASE_SESSION_TOKEN).model(note).bind(source));
 		});
 		assert.throws(() => source.set('title', 'expired edit'));
@@ -336,7 +336,7 @@ test('a session identity attaches once and cannot be replaced', async () => {
 						ciphers: new Map(),
 						transactional: false,
 						modelSelection: true,
-						tenant: undefined,
+						workspace: undefined,
 						signal: new AbortController().signal,
 						assertActive: () => {},
 						run: async (work) => work(),

@@ -9,7 +9,7 @@ import {
 	ensurePostgresDatabaseAndAppRole,
 	openPostgresAdminConnection,
 	type PostgresSql,
-} from '../../src/core/tenant/postgresAppRole.ts';
+} from '../../src/core/workspace/postgresAppRole.ts';
 
 const RUNTIME_URL = 'postgresql://strata_app:secret@localhost/strata_db';
 

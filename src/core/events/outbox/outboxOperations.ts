@@ -81,7 +81,7 @@ async function forgetBatch(db: TransactionSession, selection: readonly unknown[]
 class OutboxOperations {
 	constructor(private readonly context: OutboxContext) {}
 
-	/** Read-only advisory observation: caller owns tenant/RLS scope; no implicit bypass. */
+	/** Read-only advisory observation: caller owns workspace/RLS scope; no implicit bypass. */
 	getDelivery(
 		db: SelectedSession,
 		eventId: string,

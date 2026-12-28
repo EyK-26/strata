@@ -28,7 +28,7 @@ function gate() {
 }
 
 function fixture(settings: RedisCacheOptions = options) {
-	const namespace = `cache-generations-${crypto.randomUUID()}:cache:v6:`;
+	const namespace = `cache-generations-${crypto.randomUUID()}:cache:v7:`;
 
 	const store = new RedisCacheStore(redisUrl, 10_000, settings, namespace);
 
@@ -116,23 +116,23 @@ suite('Redis cache generation protocol', () => {
 					expect(await cache.get('global')).toBe('retained');
 				}
 
-				scope = 'tenant:5';
-				await cache.set('tenant', 'retained', null, tags.slice(0, 15));
+				scope = 'workspace:5';
+				await cache.set('workspace', 'retained', null, tags.slice(0, 15));
 
 				if (count <= 15) {
-					await cache.set('tenant', count, null, tags);
+					await cache.set('workspace', count, null, tags);
 				} else {
-					await expect(cache.set('tenant', count, null, tags)).rejects.toThrow(
-						'Tenant-scoped cache entries support at most 15 tags',
+					await expect(cache.set('workspace', count, null, tags)).rejects.toThrow(
+						'Workspace-scoped cache entries support at most 15 tags',
 					);
-					expect(await cache.get('tenant')).toBe('retained');
+					expect(await cache.get('workspace')).toBe('retained');
 				}
 
 				scope = null;
 				expect(await cache.flushTags(tags)).toBeUndefined();
 				expect(await cache.get('global')).toBeUndefined();
-				scope = 'tenant:5';
-				expect(await cache.get('tenant')).toBeUndefined();
+				scope = 'workspace:5';
+				expect(await cache.get('workspace')).toBeUndefined();
 			} finally {
 				await f.close();
 			}

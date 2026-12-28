@@ -8,7 +8,7 @@ import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 
 import { installOnCheckout } from './checkoutFramework';
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
@@ -19,15 +19,14 @@ const repoRoot = join(import.meta.dir, '../..');
 
 /**
  * A generated application of its own for one caller, on the published package unless `checkout` is
- * given. Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
- * `extraFlags` comes later and overrides `tenancy` (for example `--tenancy=none`).
+ * given. Every fixture is a PostgreSQL app with its own database.
  *
  * `runtimeRole: 'dedicated'` gives the fixture its own restricted login with a random
  * password and the application's runtime grants. Production profiles need it because
  * they refuse the development placeholder password.
  */
 export async function createGeneratedSecurityApp(
-	tenancy: 'rls' | 'none' = 'rls',
+	workspaces = true,
 	extraFlags: readonly string[] = [],
 	options: {
 		/** An installed `create-strata` entry to generate with, for comparisons. */
@@ -60,10 +59,6 @@ export async function createGeneratedSecurityApp(
 		);
 	}
 
-	if (!['rls', 'none'].includes(tenancy)) {
-		throw new Error('Invalid generated fixture tenancy.');
-	}
-
 	if (
 		options.parentDirectory !== undefined &&
 		(typeof options.parentDirectory !== 'string' || !options.parentDirectory.trim())
@@ -90,7 +85,7 @@ export async function createGeneratedSecurityApp(
 	const defaults = [
 		// A caller that names the frontend decides the sign-in; otherwise React with API tokens.
 		...(explicitFlags.has('--frontend') ? [] : ['--frontend=react', '--api-tokens']),
-		`--tenancy=${tenancy}`,
+		...(workspaces ? ['--workspaces'] : []),
 		'--registration',
 		'--yes',
 	];
@@ -185,7 +180,7 @@ export async function createGeneratedSecurityApp(
 			const target = new SQL({ ...postgresUrlOptions(admin.href), max: 1 });
 
 			try {
-				const rls = selected.tenancy === 'rls';
+				const rls = selected.workspaces;
 
 				await grantPostgresAppRolePrivileges(target, {
 					database: databaseName,
@@ -200,10 +195,9 @@ export async function createGeneratedSecurityApp(
 			runtime.password = password;
 		}
 
-		const operationsUrl =
-			selected.tenancy === 'rls'
-				? await owner.provisionOperationsRole(admin.href, runtime.href)
-				: undefined;
+		const operationsUrl = selected.workspaces
+			? await owner.provisionOperationsRole(admin.href, runtime.href)
+			: undefined;
 
 		return {
 			app,

@@ -13,7 +13,7 @@ import {
 	type ScheduledRuns,
 	SchedulerRunError,
 } from '../../src/core/scheduler/schedule';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 import { cancelProxy } from '../helpers/cancelProxy';
 import { defineTestApplication } from '../helpers/definedApplication';
 import { postgresAdminTest } from '../helpers/infrastructure';

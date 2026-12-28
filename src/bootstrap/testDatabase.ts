@@ -1,7 +1,7 @@
 import {
 	assertPostgresApplicationDatabase,
 	resolvePostgresAdminUrl,
-} from '#core/tenant/enableTenantRls';
+} from '#core/workspace/enableWorkspaceRls';
 
 import { connectionIdentity } from './operationsDatabase';
 
@@ -154,7 +154,7 @@ export function assertSeparateTestRedis(test: string, application?: string): voi
 }
 
 /** What a test database and its services need to know about the application. */
-type TestedApplication = { readonly tenancy?: 'rls' };
+type TestedApplication = { readonly workspaces?: boolean | object };
 
 /**
  * Require explicit test connections. Never reuse the runtime, migration or operations DSN.
@@ -164,13 +164,13 @@ export function testEnvironment(
 	input: Readonly<Record<string, string | undefined>>,
 	app: TestedApplication,
 ) {
-	const rls = app.tenancy === 'rls';
+	const workspaces = Boolean(app.workspaces);
 
 	const database = input.TEST_DATABASE_URL?.trim();
 
-	const operations = rls ? input.TEST_OPERATIONS_DATABASE_URL?.trim() : undefined;
+	const operations = workspaces ? input.TEST_OPERATIONS_DATABASE_URL?.trim() : undefined;
 
-	if (!database || (rls && !operations)) {
+	if (!database || (workspaces && !operations)) {
 		return undefined;
 	}
 
@@ -196,7 +196,7 @@ export function testEnvironment(
 		NODE_ENV: 'test',
 		APP_URL: 'http://test.local',
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 		LOG_LEVEL: input.LOG_LEVEL?.trim() || 'warn',
 		DATABASE_URL: database,
 		APP_DATABASE_URL: database,

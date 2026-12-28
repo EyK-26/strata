@@ -9,8 +9,8 @@ import type { MailDriver } from '#core/mail/mailer';
 import type { DatabaseNotificationStore, NotificationChannels } from '#core/notifications/types';
 import { findApplicationRoot } from '#core/runtime/appEnv';
 import type { AuthEventLogger } from '#core/security/securityEvents';
-import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import type { PostgresRuntimeGrants } from '#core/workspace/enableWorkspaceRls';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import { type AuthDefinition, definedAccounts } from '../auth/definedAccounts';
 import { bootRefusal } from '../bootRefusal';
@@ -30,10 +30,9 @@ import type { ApplicationLoggingOptions } from './logging';
 type Environment = Readonly<Record<string, string | undefined>>;
 
 /** How the application finds a request's workspace, which signed-in accounts must be members of. */
-export interface ApplicationTenants {
+export interface ApplicationWorkspaces {
 	/**
 	 * Serve each workspace at `<slug>.<APP_URL host>`; the APP_URL host itself is workspace 1.
-	 * Needs `tenancy: 'rls'`.
 	 */
 	readonly subdomains?: boolean;
 	/**
@@ -45,10 +44,10 @@ export interface ApplicationTenants {
 		options: { readonly environment: Environment; readonly invoke: PersistenceInvocation },
 	) => Promise<number | null>;
 	/**
-	 * Tenant metadata for SCIM, jobs and durable delivery. It replaces the built-in lookup, so it
-	 * also owns refusing a suspended workspace. Needs `tenancy: 'rls'`.
+	 * Workspace metadata for SCIM, jobs and durable delivery. It replaces the built-in lookup, so it
+	 * also owns refusing a suspended workspace.
 	 */
-	readonly resolve?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
+	readonly resolve?: (database: SelectedSession, id: number) => Promise<WorkspaceContext | null>;
 }
 
 /** What `metrics` collects beside HTTP; the application supplies the read-only session. */
@@ -63,8 +62,11 @@ export interface ApplicationInput extends ApplicationDriverFactories, Integratio
 	readonly name: string;
 	/** `react` renders pages on the server; omitted, the application is an API. */
 	readonly frontend?: 'react';
-	/** `rls` isolates workspaces with row-level security; omitted, there is one workspace. */
-	readonly tenancy?: 'rls';
+	/**
+	 * Separate workspaces, isolated with row-level security: `true`, or how a request's workspace is
+	 * found. `false` or omitted, there is one workspace.
+	 */
+	readonly workspaces?: boolean | ApplicationWorkspaces;
 	/** Accounts and sign-in; without it no route may ask for a signed-in user. */
 	readonly auth?: AuthDefinition;
 	readonly routes?: {
@@ -75,15 +77,14 @@ export interface ApplicationInput extends ApplicationDriverFactories, Integratio
 	readonly metrics?: boolean | ApplicationMetrics;
 	/** Where log lines go; an external sink is closed only with `closeSink: true`. */
 	readonly logging?: ApplicationLoggingOptions & { readonly authEvents?: AuthEventLogger };
-	readonly tenants?: ApplicationTenants;
 	readonly outbox?: {
 		readonly maxAttempts?: number;
 		/** The first delay; it doubles after each failure. */
 		readonly retryDelayMs?: number;
 	};
 	readonly cache?: {
-		/** Partition the cache by workspace; on by default under RLS. */
-		readonly tenantScoped?: boolean;
+		/** Partition the cache by workspace; on by default with workspaces. */
+		readonly workspaceScoped?: boolean;
 		/** Forget a model's cached reads when it is written; on by default. */
 		readonly invalidateOnModelWrite?: boolean;
 	};
@@ -92,7 +93,7 @@ export interface ApplicationInput extends ApplicationDriverFactories, Integratio
 	 * attempt limit on the API.
 	 */
 	readonly throttles?: ApplicationThrottles;
-	/** RLS: the runtime role's privileges on the application's own tables. */
+	/** With workspaces: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 	readonly health?: (database: DatabaseSession) => Promise<boolean>;
 	readonly http?: ApplicationHttpExtensions;
@@ -127,20 +128,23 @@ function defineApplication(input: ApplicationInput): ApplicationDefinition {
 		);
 	}
 
-	for (const [key, expected] of [
-		['frontend', 'react'],
-		['tenancy', 'rls'],
-	] as const) {
-		if (input[key] !== undefined && input[key] !== expected) {
-			throw new TypeError(
-				`defineApplication: "${key}" is ${JSON.stringify(expected)} or left out.`,
-			);
-		}
+	if (input.frontend !== undefined && input.frontend !== 'react') {
+		throw new TypeError('defineApplication: "frontend" is "react" or left out.');
+	}
+
+	const { workspaces } = input;
+
+	if (
+		workspaces !== undefined &&
+		typeof workspaces !== 'boolean' &&
+		(typeof workspaces !== 'object' || workspaces === null || Array.isArray(workspaces))
+	) {
+		throw new TypeError('defineApplication: "workspaces" is true, false or its options.');
 	}
 
 	// Row-level security isolates what the signed-in user may see, so it needs accounts.
-	if (input.tenancy === 'rls' && input.auth === undefined) {
-		throw new TypeError('defineApplication: "tenancy" needs "auth".');
+	if (workspaces && input.auth === undefined) {
+		throw new TypeError('defineApplication: "workspaces" needs "auth".');
 	}
 
 	if (
@@ -156,16 +160,6 @@ function defineApplication(input: ApplicationInput): ApplicationDefinition {
 	if (input.frontend !== 'react' && web && readDefinition(web).length > 0) {
 		throw new TypeError(
 			'defineApplication: "routes.web" holds pages, so it needs "frontend: \'react\'"; put API routes in "routes.api".',
-		);
-	}
-
-	if (input.tenants?.subdomains && input.tenancy !== 'rls') {
-		throw new TypeError('defineApplication: "tenants.subdomains" needs "tenancy: \'rls\'".');
-	}
-
-	if (input.tenants?.resolve && input.tenancy !== 'rls') {
-		throw new TypeError(
-			'defineApplication: "tenants.resolve" needs "tenancy: \'rls\'": without workspaces only workspace 1 exists.',
 		);
 	}
 

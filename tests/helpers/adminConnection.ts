@@ -1,5 +1,5 @@
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { openPostgresAdminConnection } from '#core/tenant/enableTenantRls';
+import { openPostgresAdminConnection } from '#core/workspace/enableWorkspaceRls';
 
 /** Runs `work` on the migration connection of a test database, granting nothing afterwards. */
 export async function withAdminConnection<T>(

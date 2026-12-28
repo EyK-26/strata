@@ -144,7 +144,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		name: 'scim',
 		summary: 'account provisioning from Entra or Okta',
 		env: [
-			'# The token of workspace 1. With workspaces, SCIM_TENANT_TOKENS holds the others: 2:secret,7:secret.',
+			'# The token of workspace 1. With workspaces, SCIM_WORKSPACE_TOKENS holds the others: 2:secret,7:secret.',
 			'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
 		],
 		required: [],

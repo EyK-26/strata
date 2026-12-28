@@ -157,7 +157,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			flags: parseFlags([
 				'app',
 				'--frontend=react',
-				'--tenancy=rls',
+				'--workspaces',
 				'--scim',
 				'--oidc',
 				'--api-tokens',
@@ -182,8 +182,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			OPERATIONS_DATABASE_URL: operations.url,
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'react',
-			TENANCY_DRIVER: 'rls',
-			TENANT_DEV_HEADERS: 'true',
+			WORKSPACE_DEV_HEADERS: 'true',
 			AUTH_DEV_HEADERS: 'false',
 			SESSION_SECRET: 'dev-identity-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
@@ -191,7 +190,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			MAIL_DRIVER: 'log',
 			REDIS_URL: '',
 			SCIM_BEARER_TOKEN: '',
-			SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
+			SCIM_WORKSPACE_TOKENS: '1:fixture-one,2:fixture-two',
 			OIDC_ISSUER: issuer,
 			OIDC_CLIENT_ID: 'fixture',
 			OIDC_CLIENT_SECRET: 'fixture-secret',
@@ -219,7 +218,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		let { boot: bootGenerated, migrations } = await loadGeneratedApp(app, { logging: { sink } });
 
 		await migrations.migrate({ ...process.env });
-		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
+		await admin.unsafe("INSERT INTO workspaces (slug) VALUES ('one'), ('two')");
 
 		await work({
 			app,
@@ -239,7 +238,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 				return reloaded;
 			},
 			async sso(origin, identity) {
-				const headers = { 'x-tenant-id': '1', accept: 'application/json' };
+				const headers = { 'x-workspace-id': '1', accept: 'application/json' };
 
 				const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual', headers });
 
@@ -354,7 +353,7 @@ function scimError(status: number, scimType?: string) {
 }
 
 postgresAdminTest(
-	'generated SCIM filters, pages, conflicts, versions and audits users without revealing other tenants',
+	'generated SCIM filters, pages, conflicts, versions and audits users without revealing other workspaces',
 	async () => {
 		await withIdentityApp(async ({ admin, boot, events }) => {
 			const { http, origin } = await boot();
@@ -402,7 +401,7 @@ postgresAdminTest(
 					expect((await scim('POST', '/Users', { body: scimUser({ userName }) })).status).toBe(201);
 				}
 
-				// One answer whether the address is taken here or in another tenant.
+				// One answer whether the address is taken here or in another workspace.
 				const here = await scim('POST', '/Users', {
 					body: scimUser({ userName: 'alice@example.test' }),
 				});
@@ -600,7 +599,7 @@ postgresAdminTest(
 
 			const provider = { subject: 'directory-employee', email: 'Fresh@Example.test' };
 
-			const tenant = { 'x-tenant-id': '1' };
+			const workspace = { 'x-workspace-id': '1' };
 
 			async function post(path: string, body: object) {
 				const csrf = await jsonCsrfHeaders(origin);
@@ -610,7 +609,7 @@ postgresAdminTest(
 					redirect: 'manual',
 					headers: {
 						...csrf.headers,
-						...tenant,
+						...workspace,
 						cookie: csrf.cookie,
 						'content-type': 'application/json',
 						accept: 'application/json',
@@ -629,7 +628,7 @@ postgresAdminTest(
 
 			async function signedIn(headers: Record<string, string>): Promise<number> {
 				const response = await fetch(`${origin}/api/v1/auth/me`, {
-					headers: { ...tenant, ...headers },
+					headers: { ...workspace, ...headers },
 				});
 
 				await response.text();
@@ -642,7 +641,7 @@ postgresAdminTest(
 				expect(response.headers.get('location')).toBe('/');
 				await response.text();
 				const session = await fetch(`${origin}/api/v1/auth/me`, {
-					headers: { ...tenant, cookie: mergeCookies(response) },
+					headers: { ...workspace, cookie: mergeCookies(response) },
 				});
 
 				expect(session.status).toBe(200);

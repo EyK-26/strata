@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { currentRequestMeta } from '../http/requestMetaContext';
-import { currentTenant } from '../tenant/tenantContext';
 import { traceContextStorage } from '../tracing/traceContext';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -305,7 +305,7 @@ class Logger implements LogWriter {
 
 			const trace = traceContextStorage.getStore();
 
-			const tenant = currentTenant();
+			const workspace = currentWorkspace();
 
 			const fixed = {
 				level,
@@ -316,8 +316,10 @@ class Logger implements LogWriter {
 					meta.requestId === undefined ? undefined : maskSensitiveText(meta.requestId, 200),
 				traceId: trace ? maskSensitiveText(trace.traceId, 64) : undefined,
 				spanId: trace ? maskSensitiveText(trace.spanId, 32) : undefined,
-				tenantId:
-					tenant && Number.isSafeInteger(tenant.id) ? tenant.id : meta.logCorrelation?.tenantId,
+				workspaceId:
+					workspace && Number.isSafeInteger(workspace.id)
+						? workspace.id
+						: meta.logCorrelation?.workspaceId,
 				route:
 					meta.routeTemplate === undefined ? undefined : maskSensitiveText(meta.routeTemplate, 512),
 			};

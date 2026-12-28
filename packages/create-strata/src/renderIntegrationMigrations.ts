@@ -5,7 +5,7 @@ import type { Decisions } from './decisions.ts';
 /** The migration files of the integrations the application starts with. */
 export function renderIntegrationMigrations({
 	extras,
-	rls,
+	workspaces,
 }: Decisions): Readonly<Record<string, string>> {
 	const selected = [
 		...(extras.webhooks ? (['webhooks'] as const) : []),
@@ -19,7 +19,10 @@ export function renderIntegrationMigrations({
 			// The account schema and the outbox are migrations 1 and 2; SCIM and MFA add none.
 			const file = `${String(index + 4).padStart(4, '0')}_${migration.suffix}`;
 
-			return [`db/migrations/${file}.ts`, renderCapabilityMigration(migration, file, { rls })];
+			return [
+				`db/migrations/${file}.ts`,
+				renderCapabilityMigration(migration, file, { rls: workspaces }),
+			];
 		}),
 	);
 }

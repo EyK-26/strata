@@ -141,9 +141,9 @@ describe('HttpKernel explicit configuration guards', () => {
 		expect(() => kernel.route(handler, { surface: 'admin' as never })).toThrow(
 			'Unknown route surface "admin".',
 		);
-		expect(() => kernel.route(handler, { surface: 'web', identity: ['tenant'] as never })).toThrow(
-			'Invalid identity route policy modes.',
-		);
+		expect(() =>
+			kernel.route(handler, { surface: 'web', identity: ['workspace'] as never }),
+		).toThrow('Invalid identity route policy modes.');
 		expect(() =>
 			kernel.route(handler, { surface: 'web', identity: 'identifier' as never }),
 		).toThrow('Invalid identity route policy modes.');

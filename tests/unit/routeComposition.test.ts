@@ -114,7 +114,7 @@ function setUp(phases: string[], { registration, maxBuckets, store, asked }: Lim
 			authenticate: async (request) => signedIn(request),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 		responsePolicy: {
 			...resolveHttpResponsePolicy(environment),
@@ -123,9 +123,9 @@ function setUp(phases: string[], { registration, maxBuckets, store, asked }: Lim
 		},
 		invalidSessionCookie: { name: 'sid', expiredHeader: 'sid=; Max-Age=0' },
 		intendedUrl: { cookieName: 'intended', ttlSeconds: 60, production: false },
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 	});
 }
 
@@ -166,7 +166,7 @@ describe('who a declared route admits', () => {
 		grouped: group({ auth: 'required' }, { show: get('/grouped', reply) }),
 		guest: get('/guest', reply, { auth: 'guest', home: '/dashboard' }),
 		write: post('/write', reply),
-		hook: post('/hook', reply, { csrf: 'exempt', verifiedTenant: async () => 1 }),
+		hook: post('/hook', reply, { csrf: 'exempt', verifiedWorkspace: async () => 1 }),
 	});
 
 	const web = defineRoutes({

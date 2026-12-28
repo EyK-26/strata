@@ -174,11 +174,11 @@ export function createBrowserSessions(
 			async signOutBrowser(ports: AccountRequestPorts, request: Request, location: string) {
 				const manager = session(ports);
 
-				const tenantId = ports.established.tenant.id;
+				const workspaceId = ports.established.workspace.id;
 
 				const scope = manager.store.sessionScopeFromRequest(request);
 
-				const enterprise = scope && config.enterpriseSession(request, tenantId, scope.value);
+				const enterprise = scope && config.enterpriseSession(request, workspaceId, scope.value);
 
 				const response = await manager.signOutRedirect(request, location);
 
@@ -187,7 +187,7 @@ export function createBrowserSessions(
 					enterprise.mechanism === 'oidc' &&
 					enterprise.connection.options.rpInitiatedLogout
 				) {
-					const url = await context.oidcLogout?.(request, tenantId)?.catch(() => undefined);
+					const url = await context.oidcLogout?.(request, workspaceId)?.catch(() => undefined);
 
 					if (url) {
 						response.headers.set('location', url);

@@ -31,9 +31,9 @@ import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { WebFormRequest } from '#core/http/webFormRequest';
 import { appLogger } from '#core/logging/logger';
 import { purposeKey } from '#core/security/purposeKey';
-import { runWithTenant } from '#core/tenant/tenantContext';
 import { rule } from '#core/validation/rules';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { createClient } from '../../src/bootstrap/testing/client';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
@@ -42,7 +42,7 @@ import { moduleRoutes } from '../helpers/compileRoutes';
 import { useMarkedLanguage } from '../helpers/markedLanguage';
 import { inProcess } from '../helpers/openServer';
 
-import { createMockDependencies, defaultTestTenant } from './testHelpers';
+import { createMockDependencies, defaultTestWorkspace } from './testHelpers';
 
 const flash = flashSessionOptionsFromEnvironment(process.env);
 
@@ -199,8 +199,8 @@ const duplicate = (table: string) => () => {
 		code: 'ERR_POSTGRES_SERVER_ERROR',
 		errno: '23505',
 		table,
-		constraint: `${table}_tenant_id_name_key`,
-		detail: 'Key (tenant_id, name)=(1, Ada) already exists.',
+		constraint: `${table}_workspace_id_name_key`,
+		detail: 'Key (workspace_id, name)=(1, Ada) already exists.',
 	});
 };
 
@@ -303,7 +303,7 @@ function application(signedIn = false) {
 			},
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => defaultTestTenant,
+			workspace: async () => defaultTestWorkspace,
 		}),
 	});
 
@@ -703,7 +703,7 @@ describe('the form cookie', () => {
 		user: number,
 		work: () => T,
 	) =>
-		runWithTenant({ id: workspace, slug: 'w' }, () =>
+		runWithWorkspace({ id: workspace, slug: 'w' }, () =>
 			runWithAuthUser(
 				{ id: user, role: 'member', authVersion: 0, isActive: true, abilities: [] },
 				() =>

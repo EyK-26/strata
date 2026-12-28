@@ -186,7 +186,7 @@ The name and `params` are those of [`url()`](routing.md). `query: { format: 'pdf
 
 The method, path and query are signed: a changed `id` is refused, and so is a `DELETE` to the path of a `GET` link. `HEAD` counts as `GET`, and a route of several methods takes `GET` if it has it, else the first. A form can post back to the page its link opened: on the posting route, `signed: ['/invoices/:id']` also takes a `GET` link to that path, with the route's own `:id`. Check the user's rights before you hand out a link: whoever has it can use it.
 
-In a [workspace application](workspaces.md#work-outside-a-request), a link is bound to the workspace it was made in and leads to a host that serves it. Make it in a request, `withWorkspace` or a job with `tenantScope: "database"`.
+In a [workspace application](workspaces.md#work-outside-a-request), a link is bound to the workspace it was made in and leads to a host that serves it. Make it in a request, `withWorkspace` or a job with `workspaceScope: "database"`.
 
 The key is `SIGNED_URL_SECRET`, a long random value. Without it, an app with `auth` uses `SESSION_SECRET`, then `OAUTH_STATE_SECRET`.
 
@@ -210,7 +210,7 @@ export default defineJob({
 });
 ```
 
-In a workspace application, such a job also needs `tenantScope: 'database'`.
+In a workspace application, such a job also needs `workspaceScope: 'database'`.
 
 ## When something fails
 
@@ -221,6 +221,6 @@ In a workspace application, such a job also needs `tenantScope: 'database'`.
 | `403` `Invalid or expired signed URL.`          | Make a new link.                                                  |
 | `a bound model needs a policy`                  | Add `policy` to the route, see [authorization](authorization.md). |
 | `is not declared signed: true.`                 | Add `signed: true` to the route.                                  |
-| `A link is made inside a workspace`             | Use `withWorkspace` or `tenantScope: "database"`.                 |
-| `No host is known to serve workspace`           | Set `tenants.subdomains`.                                         |
+| `A link is made inside a workspace`             | Use `withWorkspace` or `workspaceScope: "database"`.              |
+| `No host is known to serve workspace`           | Set `workspaces.subdomains`.                                      |
 | `Signed routes need a signed URL key`           | Set `SIGNED_URL_SECRET`.                                          |

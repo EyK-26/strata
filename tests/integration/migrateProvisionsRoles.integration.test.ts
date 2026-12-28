@@ -7,9 +7,9 @@ import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioning
 
 const NO_MIGRATIONS = join(import.meta.dir, 'no-such-migrations');
 
-for (const tenancy of ['none', 'rls'] as const) {
+for (const workspaces of [false, true]) {
 	postgresAdminTest(
-		`strata migrate provisions the roles of a ${tenancy} application outside production`,
+		`strata migrate provisions the roles of an application ${workspaces ? 'with' : 'without'} workspaces outside production`,
 		async () => {
 			await withPostgresProvisioningFixture(async (f) => {
 				const appRole = f.runtimeRole.replace('_app_', '_migrate_app_');
@@ -31,12 +31,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 					APP_ENV: 'local',
 					MIGRATION_DATABASE_URL: f.connectionUrl(administrator),
 					DATABASE_URL: f.connectionUrl(appRole),
-					...(tenancy === 'rls'
-						? { OPERATIONS_DATABASE_URL: f.connectionUrl(operationsRole) }
-						: {}),
+					...(workspaces ? { OPERATIONS_DATABASE_URL: f.connectionUrl(operationsRole) } : {}),
 				};
 
-				const { commands } = composeMigrationCommands({ directory: NO_MIGRATIONS, tenancy });
+				const { commands } = composeMigrationCommands({ directory: NO_MIGRATIONS, workspaces });
 
 				const roles = () =>
 					f.admin.unsafe(
@@ -50,9 +48,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 				).rejects.toThrow(appRole);
 				expect([...(await roles())]).toEqual([]);
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					// Workspace 1 is written into the table an account migration creates.
-					await f.admin.unsafe('CREATE TABLE tenant (id serial PRIMARY KEY, slug text)');
+					await f.admin.unsafe('CREATE TABLE workspaces (id serial PRIMARY KEY, slug text)');
 				}
 
 				await commands.migrate(environment, { log: () => {} });
@@ -66,7 +64,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				};
 
 				expect([...(await roles())]).toEqual(
-					tenancy === 'rls'
+					workspaces
 						? [restricted, { ...restricted, rolname: operationsRole, rolbypassrls: true }]
 						: [restricted],
 				);

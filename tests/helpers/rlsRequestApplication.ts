@@ -15,7 +15,7 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { createApplication } from '#core/runtime/application';
 import { AuthEvents } from '#core/security/securityEvents';
-import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
+import { enableWorkspaceRlsSql } from '#core/workspace/enableWorkspaceRls';
 
 import { createHttpKernel, type HttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -37,9 +37,9 @@ const password = 'Traffic!Password123';
 
 export class Note extends defineModel({
 	table: 'notes',
-	fields: { id: field.number(), tenant_id: field.number(), title: field.string() },
+	fields: { id: field.number(), workspace_id: field.number(), title: field.string() },
 }) {
-	static $fillable = ['tenant_id', 'title'] as const;
+	static $fillable = ['workspace_id', 'title'] as const;
 	static $timestamps = false;
 }
 
@@ -72,7 +72,7 @@ function accountServices(settings: Settings) {
 			authEvents: new AuthEvents({ info() {}, warn() {} }),
 			credentialAdmission: async () => undefined,
 			mail: { send: async () => {} },
-			runInTenant: async () => {},
+			runInWorkspace: async () => {},
 			dispatchAccountMail: Object.assign(() => {}, { send() {} }),
 			...settings.services,
 		},
@@ -80,13 +80,13 @@ function accountServices(settings: Settings) {
 			cookie: true,
 			token: settings.guards?.includes('api') ?? true,
 			guards: settings.guards ?? ['session', 'api'],
-			tenantTable: true,
+			workspaces: true,
 			serverViews: false,
 			workspaceGrants: { owner: [], admin: [], member: [] },
 		},
 		defineAccountDirectory({
 			model: User,
-			rls: true,
+			workspaces: true,
 			mfa: true,
 		}),
 	);
@@ -135,9 +135,9 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 		await createAccountFlowSchema(admin);
 		await admin.unsafe(
-			'CREATE TABLE notes (id serial PRIMARY KEY, tenant_id integer NOT NULL, title text NOT NULL)',
+			'CREATE TABLE notes (id serial PRIMARY KEY, workspace_id integer NOT NULL, title text NOT NULL)',
 		);
-		await admin.unsafe(enableTenantRlsSql('notes'));
+		await admin.unsafe(enableWorkspaceRlsSql('notes'));
 		const rolePassword = crypto.randomUUID();
 
 		await ensurePostgresAppRole(admin, {
@@ -177,11 +177,11 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 		fixture.userId = user.id;
 		await admin.unsafe(
-			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, $1, 'member', 'active')
+			`INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES (1, $1, 'member', 'active')
 			ON CONFLICT DO NOTHING`,
 			[user.id],
 		);
-		await admin.unsafe("INSERT INTO notes (tenant_id, title) VALUES (1, 'first')");
+		await admin.unsafe("INSERT INTO notes (workspace_id, title) VALUES (1, 'first')");
 
 		const credentials = { email: fixture.email, password };
 
@@ -192,7 +192,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 		const signedIn = await invoke(
 			{
 				kind: 'command',
-				tenant: { id: 1 },
+				workspace: { id: 1 },
 				actor: { kind: 'system', policy: 'fixture.rls-request' },
 			},
 			async (ports) => {
@@ -200,7 +200,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 					...ports,
 					established: {
 						auth: { user: null, credentialSource: null },
-						tenant: { id: 1, slug: 'one' },
+						workspace: { id: 1, slug: 'one' },
 						memberships: [],
 					},
 				};
@@ -231,7 +231,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 		fixture.cookie = [signedIn.session.setCookie].flat()[0]?.split(';')[0] ?? '';
 		fixture.token = signedIn.token?.status === 'issued' ? signedIn.token.token : '';
-		await admin.unsafe('UPDATE api_tokens SET tenant_id = 1');
+		await admin.unsafe('UPDATE api_tokens SET workspace_id = 1');
 
 		fixture.kernel = (container = new ServiceContainer(), metadata = services.metadata) => {
 			// The kernels of this application serve every test of the file.
@@ -241,7 +241,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 
 			return createHttpKernel(
 				createMockDependencies(container, undefined, undefined, invoke, {
-					tenancy: 'rls',
+					workspaces: true,
 					metadata,
 					...settings.http,
 				}),
@@ -263,7 +263,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 					async (incoming) => {
 						const { title } = (await incoming.json()) as { title: string };
 
-						const note = await Note.create({ tenant_id: 1, title });
+						const note = await Note.create({ workspace_id: 1, title });
 
 						return Response.json({ title: note.get('title') }, { status: 201 });
 					},

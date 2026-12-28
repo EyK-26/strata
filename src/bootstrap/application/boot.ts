@@ -115,7 +115,7 @@ export interface CommandBootstrappedApp
 	maintenanceRights(): readonly TableRights[];
 	/** What commands and schedules are given. */
 	readonly services: ModuleServices;
-	/** Run a development seed in one transaction; under RLS, in the given workspace. */
+	/** Run a development seed in one transaction; with workspaces, in the given one. */
 	seed(
 		run: (context: SeedContext) => unknown,
 		options?: { readonly workspaceId?: number },
@@ -124,7 +124,7 @@ export interface CommandBootstrappedApp
 	readonly commandScope: CommandScope;
 	/** What failed or waits in the outbox, and what an operator does about it. */
 	readonly outboxOperations: OutboxCommandOperations;
-	/** The separately validated operations authority; present only with one (RLS). */
+	/** The separately validated operations authority; an application with workspaces has one. */
 	readonly operations?: PersistenceInvocation;
 }
 

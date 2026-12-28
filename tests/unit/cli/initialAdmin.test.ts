@@ -26,7 +26,7 @@ async function runInitialAdminCommand(
 		{
 			email: String(given.email),
 			name: String(given.name),
-			tenant: given.tenant === undefined ? undefined : String(given.tenant),
+			workspace: given.workspace === undefined ? undefined : String(given.workspace),
 			localMfa: given['local-mfa'] === true,
 		},
 		options,
@@ -41,7 +41,7 @@ test('initial admin input normalizes identity, preserves secret whitespace, and 
 	let result: InitialAdminInput | undefined;
 
 	await runInitialAdminCommand(args, {
-		tenantRequired: false,
+		workspaceRequired: false,
 		input: input(` ${secret} \r\n`),
 		provision: async (value) => {
 			result = value;
@@ -51,14 +51,14 @@ test('initial admin input normalizes identity, preserves secret whitespace, and 
 		email: 'operator@example.test',
 		name: 'Initial Operator',
 		password: ` ${secret} `,
-		tenantId: undefined,
+		workspaceId: undefined,
 	});
 });
 
 test('invalid options and secrets fail before any provisioning callback', async () => {
 	let calls = 0;
 
-	for (const [flags, value, tenantRequired] of [
+	for (const [flags, value, workspaceRequired] of [
 		[[...args, '--password', secret], secret, false],
 		[[...args, '--email', 'other@example.test'], secret, false],
 		[args.slice(0, -1), secret, false],
@@ -70,14 +70,14 @@ test('invalid options and secrets fail before any provisioning callback', async 
 		[args, `${secret}\nsecond-line`, false],
 		[args, 'é'.repeat(129), false],
 		[args, secret, true],
-		[[...args, '--tenant', '1e2'], secret, true],
-		[[...args, '--tenant', '9007199254740992'], secret, true],
-		[[...args, '--tenant', '1'], secret, false],
+		[[...args, '--workspace', '1e2'], secret, true],
+		[[...args, '--workspace', '9007199254740992'], secret, true],
+		[[...args, '--workspace', '1'], secret, false],
 		[['--email', 'invalid', '--name', 'Name', '--password-stdin'], secret, false],
 	] as const) {
 		await expect(
 			runInitialAdminCommand(flags, {
-				tenantRequired,
+				workspaceRequired,
 				input: input(value),
 				provision: async () => {
 					calls++;
@@ -104,7 +104,7 @@ test('oversized or malformed UTF-8 input is bounded and rejected', async () => {
 	for (const stream of [huge(), invalid()]) {
 		await expect(
 			runInitialAdminCommand(args, {
-				tenantRequired: false,
+				workspaceRequired: false,
 				input: stream,
 				provision: async () => {
 					calls++;
@@ -116,20 +116,20 @@ test('oversized or malformed UTF-8 input is bounded and rejected', async () => {
 	expect(calls).toBe(0);
 });
 
-test('tenant selection is explicit and credential-bearing provider errors are redacted', async () => {
+test('workspace selection is explicit and credential-bearing provider errors are redacted', async () => {
 	await expect(
-		runInitialAdminCommand([...args, '--tenant', '12'], {
-			tenantRequired: true,
+		runInitialAdminCommand([...args, '--workspace', '12'], {
+			workspaceRequired: true,
 			input: input(),
 			provision: async (value) => {
-				expect(value.tenantId).toBe(12);
+				expect(value.workspaceId).toBe(12);
 				throw new Error(`SQL driver included ${secret}`);
 			},
 		}),
 	).rejects.toThrow('Initial-admin provisioning failed.');
 	try {
 		await runInitialAdminCommand(args, {
-			tenantRequired: false,
+			workspaceRequired: false,
 			input: input(),
 			provision: async () => {
 				throw new Error(secret);
@@ -158,7 +158,7 @@ test('an initial admin needs a name without control characters', async () => {
 	for (const name of [' ', 'a\u0007b', 'n'.repeat(201)]) {
 		await expect(
 			runInitialAdminCommand(['--email', 'a@example.com', '--name', name, '--password-stdin'], {
-				tenantRequired: false,
+				workspaceRequired: false,
 				input: input('a-long-enough-operator-password'),
 				provision: async () => {
 					throw new Error('must not provision');

@@ -55,7 +55,7 @@ export class SearchController {
 ```
 
 The context has `request`, `params`, `input` (validated body), `query`, `record`, `parent`,
-`page`, `user`, `visitor` (`null` for a guest), `tenant`, `database`, `url` and `authorize()`.
+`page`, `user`, `visitor` (`null` for a guest), `workspace`, `database`, `url` and `authorize()`.
 
 An API handler returns plain data, or models when the route has an `output` that shapes them. A
 web handler returns `view(Page, data)` for a [page](pages.md), `redirect(path)` or a `Response`.
@@ -135,7 +135,7 @@ A route takes these, and a `group` those that control access, besides `prefix`:
 | `passwordConfirm: true`   | The password, confirmed recently.                                                                                                                       |
 | `signed: true`            | [Signed links](responses.md#signed-links).                                                                                                              |
 | `csrf: 'exempt'`          | No CSRF check, for calls that prove themselves, such as signed webhooks.                                                                                |
-| `verifiedTenant`          | A signed call names its workspace.                                                                                                                      |
+| `verifiedWorkspace`       | A signed call names its workspace.                                                                                                                      |
 | `throttle`, `request`     | See [limits](#limits).                                                                                                                                  |
 | `input`, `query`          | Validate the body or query before the handler.                                                                                                          |
 | `output`, `pagination`    | Shape the JSON; wrap a page as `{ data, meta }`.                                                                                                        |

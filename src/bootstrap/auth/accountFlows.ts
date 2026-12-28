@@ -20,12 +20,12 @@ import { createAccountMail } from './accountMail';
 import { createAccountProfile } from './accountProfile';
 import { createBrowserSessions } from './browserSessions';
 import { createFederatedSignIn } from './federatedSignIn';
-import type { AccountMailDispatcher, TenantRunner } from './mailDispatcher';
+import type { AccountMailDispatcher, WorkspaceRunner } from './mailDispatcher';
 import { createMfaEnrollment } from './mfaEnrollment';
 import { createPasswordSignIn } from './passwordSignIn';
 import type { createAuthRuntimeConfig } from './runtimeConfig';
 
-/** Request ports of an account workflow: the selected database, its policy and the tenant. */
+/** Request ports of an account workflow: the selected database, its policy and the workspace. */
 export type AccountRequestPorts = Pick<BusinessRequestPorts, 'database' | 'policy' | 'established'>;
 
 /** The signed pending-MFA proof between the password and the second-factor step. */
@@ -42,7 +42,7 @@ export interface AccountFlowContext {
 	readonly events: AuthEvents;
 	readonly mail: MailSender;
 	readonly dispatchAccountMail: AccountMailDispatcher;
-	readonly runInTenant: TenantRunner;
+	readonly runInWorkspace: WorkspaceRunner;
 	readonly credentialAdmission: CredentialAdmission;
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly accounts: AccountStore;
@@ -50,7 +50,7 @@ export interface AccountFlowContext {
 	readonly roleAbilities: (role: string) => string[];
 	readonly intendedUrl: IntendedUrlCookieOptions;
 	readonly csrf?: CsrfTokenOptions;
-	readonly tokenTenant: boolean;
+	readonly tokenWorkspace: boolean;
 	readonly workspace?: ReturnType<typeof createWorkspacePolicy>;
 	readonly session?: (ports: AccountRequestPorts) => CookieSessionAuthManager;
 	readonly pendingMfa?: PendingMfaProof;
@@ -119,7 +119,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 		{
 			roleAbilities: context.roleAbilities,
 			session: context.session,
-			tokenTenant: context.tokenTenant,
+			tokenWorkspace: context.tokenWorkspace,
 			workspace: context.workspace,
 			accounts,
 			config,
@@ -170,7 +170,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 	const invitations = createAccountInvitations(
 		{
 			mail: context.mail,
-			runInTenant: context.runInTenant,
+			runInWorkspace: context.runInWorkspace,
 			workspace: context.workspace,
 			workspaceOrigin: context.workspaceOrigin,
 			accounts,

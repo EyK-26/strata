@@ -185,7 +185,7 @@ async function readRedisQueueSnapshot(
 	}
 }
 
-/** Fixed metric/label vocabulary; no job IDs, tenant IDs, payloads or credentials. */
+/** Fixed metric/label vocabulary; no job IDs, workspace IDs, payloads or credentials. */
 function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 	if (
 		snapshot.transport !== 'streams' ||

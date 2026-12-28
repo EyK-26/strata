@@ -55,9 +55,9 @@ function recordingStorage() {
 test('storage keys normalize identically before a custom adapter sees any operation', async () => {
 	const { driver, storage } = recordingStorage();
 
-	const key = ' /tenants//acme/reports//summary.txt/ ';
+	const key = ' /workspaces//acme/reports//summary.txt/ ';
 
-	const expected = 'tenants/acme/reports/summary.txt';
+	const expected = 'workspaces/acme/reports/summary.txt';
 
 	const options = { signal: new AbortController().signal };
 
@@ -75,15 +75,15 @@ test('storage keys normalize identically before a custom adapter sees any operat
 	}
 });
 
-test('unsafe keys never reach an adapter even after a tenant prefix was supplied', async () => {
+test('unsafe keys never reach an adapter even after a workspace prefix was supplied', async () => {
 	for (const key of [
 		'',
 		' ',
 		'/',
 		'.',
 		'..',
-		'tenants/acme/../other/key',
-		'tenants/acme/./key',
+		'workspaces/acme/../other/key',
+		'workspaces/acme/./key',
 		'bad\\key',
 		'bad\0key',
 		'bad\nkey',
@@ -170,11 +170,11 @@ test('S3 uses native existence and presigning instead of downloading objects', a
 
 	const storage = new StorageManager(new S3StorageDriver({ file } as never));
 
-	expect(await storage.exists('/tenant//report')).toBe(true);
-	expect(await signer(storage).temporaryUrl('/tenant//report', { expiresIn: 60 })).toBe(
+	expect(await storage.exists('/workspace//report')).toBe(true);
+	expect(await signer(storage).temporaryUrl('/workspace//report', { expiresIn: 60 })).toBe(
 		'https://signed.example/object',
 	);
-	expect(file.mock.calls.map(([path]) => path)).toEqual(['tenant/report', 'tenant/report']);
+	expect(file.mock.calls.map(([path]) => path)).toEqual(['workspace/report', 'workspace/report']);
 	expect(exists).toHaveBeenCalledTimes(1);
 	expect(presign).toHaveBeenCalledWith({ method: 'GET', expiresIn: 60 });
 	for (const expiresIn of [0, -1, 604801, Number.NaN, 1.5]) {
@@ -253,17 +253,17 @@ test('native S3 metadata uses HEAD and native temporary URLs are signed without 
 	);
 
 	try {
-		expect(await storage.exists('/tenant//report')).toBe(true);
+		expect(await storage.exists('/workspace//report')).toBe(true);
 		present = false;
-		expect(await storage.exists('tenant/report')).toBe(false);
+		expect(await storage.exists('workspace/report')).toBe(false);
 		expect(methods).toEqual(['HEAD', 'HEAD']);
 		const signed = new URL(
-			await signer(storage).temporaryUrl('/tenant//report', { expiresIn: 60 }),
+			await signer(storage).temporaryUrl('/workspace//report', { expiresIn: 60 }),
 		);
 
 		expect(signed.searchParams.get('X-Amz-Expires')).toBe('60');
 		expect(signed.searchParams.get('X-Amz-Signature')).toBeTruthy();
-		expect(signed.pathname).toContain('/tenant/report');
+		expect(signed.pathname).toContain('/workspace/report');
 		expect(methods).toEqual(['HEAD', 'HEAD']);
 	} finally {
 		await server.stop(true);

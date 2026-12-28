@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createTenantRunner } from '#bootstrap/auth/mailDispatcher';
+import { createWorkspaceRunner } from '#bootstrap/auth/mailDispatcher';
 import {
 	acceptWorkspaceInvite,
 	listWorkspaceInvitations,
@@ -95,14 +95,14 @@ function workflows(
 				mailed.push(message);
 			},
 		},
-		runInTenant: async (tenantId: number, work: (child: unknown) => Promise<void>) => {
+		runInWorkspace: async (workspaceId: number, work: (child: unknown) => Promise<void>) => {
 			if (failures.delay) {
 				throw failures.delay;
 			}
 
 			await work({
 				execute: async ({ params }: { params: unknown[] }) => {
-					delayed.push([tenantId, ...params]);
+					delayed.push([workspaceId, ...params]);
 
 					return [];
 				},
@@ -135,7 +135,7 @@ function workflows(
 		},
 		workspaceOrigin: createWorkspaceOrigin('https://app.example.test', {
 			subdomains: true,
-			resolveTenantId: async (host) => (host.startsWith('acme.') ? 3 : null),
+			resolveWorkspaceId: async (host) => (host.startsWith('acme.') ? 3 : null),
 		}),
 	} as unknown as Invitations[0];
 
@@ -156,7 +156,7 @@ function workflows(
 		ports: (workspaceHostname?: string) =>
 			({
 				database,
-				established: { tenant: { id: 3, slug: 'acme' }, workspaceHostname },
+				established: { workspace: { id: 3, slug: 'acme' }, workspaceHostname },
 			}) as unknown as AccountRequestPorts,
 	};
 }
@@ -346,7 +346,7 @@ test('listing and accepting open a transaction of their own outside one', async 
 	expect(opened).toBe(2);
 });
 
-test('the tenant runner opens a system command scoped to the workspace', async () => {
+test('the workspace runner opens a system command scoped to the workspace', async () => {
 	const seen: unknown[] = [];
 
 	const child = {};
@@ -363,19 +363,19 @@ test('the tenant runner opens a system command scoped to the workspace', async (
 				},
 			},
 		});
-	}) as unknown as Parameters<typeof createTenantRunner>[0];
+	}) as unknown as Parameters<typeof createWorkspaceRunner>[0];
 
-	await createTenantRunner(invoke)(3, async (database) => {
+	await createWorkspaceRunner(invoke)(3, async (database) => {
 		seen.push(database === child);
 	});
 
 	expect(seen).toEqual([
 		{
 			kind: 'command',
-			tenant: { id: 3 },
+			workspace: { id: 3 },
 			actor: { kind: 'system', policy: 'auth.invitation-mail' },
 		},
-		['root', { kind: 'tenant', tenantId: 3 }],
+		['root', { kind: 'workspace', workspaceId: 3 }],
 		true,
 	]);
 });
@@ -433,7 +433,7 @@ test.each([
 			{ id: 'first', email },
 		]);
 		expect(warn.mock.calls).toEqual(
-			email ? [] : [['Unreadable workspace invitations', { tenantId: 3, count: 1 }]],
+			email ? [] : [['Unreadable workspace invitations', { workspaceId: 3, count: 1 }]],
 		);
 	} finally {
 		warn.mockRestore();
@@ -556,7 +556,7 @@ test('a link to an address the running keys cannot read is closed', async () => 
 
 	expect(
 		await invitations.linkedInvitation(
-			{ established: { tenant: { id: 3 } } } as unknown as AccountRequestPorts,
+			{ established: { workspace: { id: 3 } } } as unknown as AccountRequestPorts,
 			new Request(`https://acme.example.test${signed}`),
 		),
 	).toBe('closed');
@@ -592,7 +592,7 @@ test('a workspace that requires single sign-on serves no password sign-up', asyn
 		{} as Invitations[3],
 	);
 
-	const ports = { established: { tenant: { id: 3 } } } as unknown as AccountRequestPorts;
+	const ports = { established: { workspace: { id: 3 } } } as unknown as AccountRequestPorts;
 
 	const signed = temporarySignedUrl('/invitation', 60, { invitation: INVITATION }, SECRET, {
 		workspace: 3,
@@ -627,7 +627,7 @@ test('a sign-up through a link records the verification once, and only when it c
 
 	const signUp = () =>
 		invitations.registerInvited(
-			{ established: { tenant: { id: 3 } } } as unknown as AccountRequestPorts,
+			{ established: { workspace: { id: 3 } } } as unknown as AccountRequestPorts,
 			{ email: 'new@example.test', registered: false },
 			{ name: 'New', password: 'Long-enough-password' },
 		);
@@ -667,7 +667,7 @@ test('joining through the link of an unproven address records its verification',
 	};
 
 	const ports = {
-		established: { tenant: { id: 3 } },
+		established: { workspace: { id: 3 } },
 		database: {
 			model: () => ({ findOrFail: async () => account }),
 			execute: async () => [],

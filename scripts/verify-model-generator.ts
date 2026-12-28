@@ -19,9 +19,8 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp('none', [
+	const fixture = await createGeneratedSecurityApp(false, [
 		'--frontend=react',
-		'--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
 		'--mail=log',
@@ -40,7 +39,6 @@ for (const database of databases) {
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		// Administrators have a second factor, whose secret is encrypted.
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		TENANCY_DRIVER: 'none',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -514,7 +512,7 @@ try {
     });
   } else {
     assert.equal((await send(root, 'POST', { name: '' })).status, 422);
-    const created = await send(root, 'POST', { name: 'Original', id: 1200, tenant_id: 999 });
+    const created = await send(root, 'POST', { name: 'Original', id: 1200, workspace_id: 999 });
     assert.equal(created.status, 201);
     const widget = await created.json();
     assert.equal(typeof widget.id, 'number');

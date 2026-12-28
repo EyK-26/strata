@@ -96,7 +96,7 @@ test('a switch is decided from the environment each boot receives', async () => 
 	expect(paths(on)).toContain('/scim/v2/Users');
 	expect(() => app.checkEnvironment(environment)).not.toThrow();
 	expect(() => app.checkEnvironment({ ...environment, PROVISIONING: 'on' })).toThrow(
-		'scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+		'scim: set SCIM_WORKSPACE_TOKENS or SCIM_BEARER_TOKEN',
 	);
 });
 

@@ -189,13 +189,7 @@ for (const mode of ['token', 'cookie', 'cookie-token'] as const) {
 				generateProject({
 					projectName: 'app',
 					targetDir: app,
-					flags: parseFlags([
-						'app',
-						...publicAuthFlags(mode),
-						'--tenancy=none',
-						'--registration',
-						'--yes',
-					]),
+					flags: parseFlags(['app', ...publicAuthFlags(mode), '--registration', '--yes']),
 					templateRoot: resolveTemplateRoot(),
 				});
 				await installOnCheckout(app);

@@ -18,18 +18,18 @@ import { createApplication } from '#core/runtime/application';
 import {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_SERVER_VERSION_SQL,
-} from '#core/tenant/enableTenantRls';
+} from '#core/workspace/enableWorkspaceRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { createScopedPolicy } from '../../src/core/tenant/scopedDatabasePolicy';
+import { createScopedPolicy } from '../../src/core/workspace/scopedDatabasePolicy';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-type Settings = { tenant: string; identifier: string; pid: number };
+type Settings = { workspace: string; identifier: string; pid: number };
 
 const settings = {
-	text: `SELECT current_setting('app.tenant_id', true) AS tenant,
-  current_setting('app.bypass_identifier', true) AS identifier, pg_backend_pid() AS pid`,
+	text: `SELECT current_setting('app.workspace_id', true) AS workspace,
+  current_setting('app.account_identifier', true) AS identifier, pg_backend_pid() AS pid`,
 	params: [],
 };
 
@@ -69,10 +69,10 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 
 	let after!: Settings;
 
-	let wrongTenantEffects = 0;
+	let wrongWorkspaceEffects = 0;
 
 	await app.start();
-	const run = app.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
+	const run = app.run({ kind: 'command', workspace: { id: 1 } }, async (scope) => {
 		const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 		const [role] = await db.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -88,43 +88,47 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		const policy = createScopedPolicy(ownership, scope.context, db);
 
 		await assert.rejects(async () =>
-			policy.run(db, { kind: 'tenant', tenantId: 2 }, () => {
-				wrongTenantEffects++;
+			policy.run(db, { kind: 'workspace', workspaceId: 2 }, () => {
+				wrongWorkspaceEffects++;
 			}),
 		);
 		await db.transaction(async (outer) => {
 			await outer.execute({
-				text: `SELECT set_config('app.tenant_id','7',true),
-        set_config('app.bypass_identifier','prior',true)`,
+				text: `SELECT set_config('app.workspace_id','7',true),
+        set_config('app.account_identifier','prior',true)`,
 				params: [],
 			});
 			const rows = await outer.execute<Settings>(settings);
 
 			assert.equal(rows.length, 1);
 			before = rows[0] as Settings;
-			const value = await policy.run(outer, { kind: 'tenant', tenantId: 1 }, async (child) => {
-				await assert.rejects(
-					async () => outer.execute(settings),
-					'The parent cannot borrow child policy authority',
-				);
-				await assert.rejects(
-					async () => db.execute(settings),
-					'The root cannot switch to an unrelated pool path',
-				);
-				void operations.operation(async () => {
-					descendantEntered.resolve();
-					await releaseDescendant.promise;
-					const rows = await child.execute<Settings>(settings);
+			const value = await policy.run(
+				outer,
+				{ kind: 'workspace', workspaceId: 1 },
+				async (child) => {
+					await assert.rejects(
+						async () => outer.execute(settings),
+						'The parent cannot borrow child policy authority',
+					);
+					await assert.rejects(
+						async () => db.execute(settings),
+						'The root cannot switch to an unrelated pool path',
+					);
+					void operations.operation(async () => {
+						descendantEntered.resolve();
+						await releaseDescendant.promise;
+						const rows = await child.execute<Settings>(settings);
 
-					assert.equal(rows.length, 1);
-					inDescendant = rows[0] as Settings;
-					events.push('descendant.sql');
-				});
-				events.push('callback.body.return');
-				bodyReturned.resolve();
+						assert.equal(rows.length, 1);
+						inDescendant = rows[0] as Settings;
+						events.push('descendant.sql');
+					});
+					events.push('callback.body.return');
+					bodyReturned.resolve();
 
-				return 'body-value';
-			});
+					return 'body-value';
+				},
+			);
 
 			assert.equal(value, 'body-value');
 			const restored = await outer.execute<Settings>(settings);
@@ -166,13 +170,13 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 			throw outcome.error;
 		}
 
-		assert.equal(wrongTenantEffects, 0);
+		assert.equal(wrongWorkspaceEffects, 0);
 		assert.deepEqual(
 			{
-				tenant: inDescendant.tenant,
+				workspace: inDescendant.workspace,
 				identifier: inDescendant.identifier,
 			},
-			{ tenant: '1', identifier: '' },
+			{ workspace: '1', identifier: '' },
 		);
 		assert.equal(inDescendant.pid, before.pid);
 		assert.deepEqual(
@@ -210,7 +214,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let cancelledAfterJoin = false;
 
 		const cancelled = await app
-			.run({ kind: 'command', tenant: { id: 1 }, signal: external.signal }, async (scope) => {
+			.run({ kind: 'command', workspace: { id: 1 }, signal: external.signal }, async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				const real = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
@@ -230,7 +234,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 
 				return createScopedPolicy(instrumented, scope.context, db).run(
 					db,
-					{ kind: 'tenant', tenantId: 1 },
+					{ kind: 'workspace', workspaceId: 1 },
 					async (child) => {
 						await child.execute({
 							text: `INSERT INTO "${scratch}" VALUES (1)`,
@@ -268,7 +272,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let cleanupAttempts = 0;
 
 		await assert.rejects(
-			app.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
+			app.run({ kind: 'command', workspace: { id: 1 } }, async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
@@ -276,7 +280,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 				await assert.rejects(
 					createScopedPolicy(ownership, scope.context, db).run(
 						db,
-						{ kind: 'tenant', tenantId: 1 },
+						{ kind: 'workspace', workspaceId: 1 },
 						async (child) => {
 							await child.execute({ text: `INSERT INTO "${scratch}" VALUES (2)`, params: [] });
 							await ownership.joined(async (task) => {
@@ -313,7 +317,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let foreignEffects = 0;
 
 		try {
-			await app.run({ kind: 'command', tenant: { id: 1 } }, async (ownerScope) => {
+			await app.run({ kind: 'command', workspace: { id: 1 } }, async (ownerScope) => {
 				const ownerPolicy = createScopedPolicy(
 					ownerScope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
 					ownerScope.context,
@@ -322,17 +326,21 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 
 				await assert.rejects(
 					async () =>
-						ownerPolicy.run(ownerScope.resolve(otherPool), { kind: 'tenant', tenantId: 1 }, () => {
-							foreignEffects++;
-						}),
+						ownerPolicy.run(
+							ownerScope.resolve(otherPool),
+							{ kind: 'workspace', workspaceId: 1 },
+							() => {
+								foreignEffects++;
+							},
+						),
 					'An explicitly configured different pool cannot borrow selected policy authority',
 				);
-				await app.run({ kind: 'command', tenant: { id: 1 } }, async (otherRun) => {
+				await app.run({ kind: 'command', workspace: { id: 1 } }, async (otherRun) => {
 					await assert.rejects(
 						async () =>
 							ownerPolicy.run(
 								otherRun.resolve(DATABASE_SESSION_TOKEN),
-								{ kind: 'tenant', tenantId: 1 },
+								{ kind: 'workspace', workspaceId: 1 },
 								() => {
 									foreignEffects++;
 								},
@@ -340,12 +348,12 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 						'A different run of the same app cannot borrow the captured policy authority',
 					);
 				});
-				await foreign.run({ kind: 'command', tenant: { id: 1 } }, async (foreignScope) => {
+				await foreign.run({ kind: 'command', workspace: { id: 1 } }, async (foreignScope) => {
 					await assert.rejects(
 						async () =>
 							ownerPolicy.run(
 								foreignScope.resolve(DATABASE_SESSION_TOKEN),
-								{ kind: 'tenant', tenantId: 1 },
+								{ kind: 'workspace', workspaceId: 1 },
 								() => {
 									foreignEffects++;
 								},
@@ -413,10 +421,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 			providers: [],
 			services: [
 				...bindings,
-				...createDatabaseReadinessBindings({
-					TENANCY_DRIVER: 'rls',
-					APP_DATABASE_URL: runtimeUrl,
-				}),
+				...createDatabaseReadinessBindings({ APP_DATABASE_URL: runtimeUrl }, async () => []),
 			],
 			overrides: [
 				resourceService(pool.token as import('#core/contracts/token').ServiceToken<RawPool>, {
@@ -570,7 +575,7 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 		await invoke(
 			{
 				kind: 'command',
-				tenant: { id: 1 },
+				workspace: { id: 1 },
 				actor: { kind: 'system', policy: 'policy.context-proof' },
 			},
 			async ({ database, policy }) => {
@@ -604,39 +609,43 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 				assert.deepEqual(calls, [], 'Neither malformed public policy nor callback may issue SQL');
 				await database.transaction(async (outer) => {
 					await outer.execute({
-						text: "SELECT set_config('app.tenant_id','7',true),set_config('app.bypass_identifier','prior',true)",
+						text: "SELECT set_config('app.workspace_id','7',true),set_config('app.account_identifier','prior',true)",
 						params: [],
 					});
 					const [initial] = await outer.execute<Settings>(settings);
 
 					assert.ok(initial);
 					before = initial;
-					const value = await policy.run(outer, { kind: 'tenant', tenantId: 1 }, async (child) => {
-						callbacks++;
-						assert.notEqual(
-							child,
-							outer,
-							'Public helper must forward the actual selected policy child',
-						);
-						const [observed] = await child.execute<Settings>(settings);
+					const value = await policy.run(
+						outer,
+						{ kind: 'workspace', workspaceId: 1 },
+						async (child) => {
+							callbacks++;
+							assert.notEqual(
+								child,
+								outer,
+								'Public helper must forward the actual selected policy child',
+							);
+							const [observed] = await child.execute<Settings>(settings);
 
-						assert.ok(observed);
-						childSettings = observed;
-						assert.deepEqual(
-							{
-								tenant: observed.tenant,
-								identifier: observed.identifier,
-							},
-							{ tenant: '1', identifier: '' },
-						);
-						assert.equal(
-							observed.pid,
-							before.pid,
-							'Policy child uses the original native transaction pin',
-						);
+							assert.ok(observed);
+							childSettings = observed;
+							assert.deepEqual(
+								{
+									workspace: observed.workspace,
+									identifier: observed.identifier,
+								},
+								{ workspace: '1', identifier: '' },
+							);
+							assert.equal(
+								observed.pid,
+								before.pid,
+								'Policy child uses the original native transaction pin',
+							);
 
-						return observed.pid;
-					});
+							return observed.pid;
+						},
+					);
 
 					assert.equal(value, before.pid, 'Public helper forwards the callback result');
 					const [restored] = await outer.execute<Settings>(settings);
@@ -675,7 +684,7 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 	}
 });
 
-test('native PostgreSQL policy rejects malformed tenant ID types before selected SQL or callback admission', async () => {
+test('native PostgreSQL policy rejects malformed workspace ID types before selected SQL or callback admission', async () => {
 	const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 	assert.ok(url, 'Existing restricted PostgreSQL fixture is required');
@@ -688,7 +697,7 @@ test('native PostgreSQL policy rejects malformed tenant ID types before selected
 	});
 
 	try {
-		await owner.application.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
+		await owner.application.run({ kind: 'command', workspace: { id: 1 } }, async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			const [role] = await database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -705,12 +714,12 @@ test('native PostgreSQL policy rejects malformed tenant ID types before selected
 
 			const before = statements;
 
-			for (const tenantId of ['1', null, undefined, true, {}, [1]]) {
+			for (const workspaceId of ['1', null, undefined, true, {}, [1]]) {
 				await assert.rejects(
-					policy.run(database, { kind: 'tenant', tenantId } as never, () => {
+					policy.run(database, { kind: 'workspace', workspaceId } as never, () => {
 						callbacks++;
 					}),
-					{ name: 'TypeError', message: 'Tenant identity must be a positive integer.' },
+					{ name: 'TypeError', message: 'Workspace identity must be a positive integer.' },
 				);
 				assert.equal(
 					statements,

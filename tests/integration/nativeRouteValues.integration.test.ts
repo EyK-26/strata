@@ -24,17 +24,12 @@ import { createMockDependencies } from '../unit/testHelpers';
 
 let previousOrigin: string | undefined;
 
-let previousTenancy: string | undefined;
-
 beforeEach(() => {
 	previousOrigin = process.env.CORS_ALLOWED_ORIGINS;
 	process.env.CORS_ALLOWED_ORIGINS = 'https://client.example';
-	previousTenancy = process.env.TENANCY_DRIVER;
-	process.env.TENANCY_DRIVER = 'none';
 });
 afterEach(() => {
 	restoreEnvVar('CORS_ALLOWED_ORIGINS', previousOrigin);
-	restoreEnvVar('TENANCY_DRIVER', previousTenancy);
 });
 
 describe('native route values at the framework server boundary', () => {

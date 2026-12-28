@@ -118,7 +118,7 @@ function writeGeneratedFiles(options: GenerateOptions, decisions: Decisions): vo
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(decisions));
 
-	if (decisions.rls) {
+	if (decisions.workspaces) {
 		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs());
 	}
 
@@ -170,7 +170,7 @@ function printNextSteps(projectName: string, decisions: Decisions, cdTarget = pr
 	console.log('  bun install');
 
 	console.log(
-		decisions.rls
+		decisions.workspaces
 			? '  bun run db:migrate # Initializes workspace 1 on an empty local database'
 			: '  bun run db:migrate',
 	);

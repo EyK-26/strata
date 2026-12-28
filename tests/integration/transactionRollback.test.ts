@@ -6,7 +6,7 @@ import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import type {
 	Decision,
@@ -18,7 +18,7 @@ import type {
 } from '../../src/core/database/driverPorts';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
-import { defaultTestTenant } from '../unit/testHelpers';
+import { defaultTestWorkspace } from '../unit/testHelpers';
 
 type SqlCall = { query: string; params: readonly unknown[] };
 
@@ -35,7 +35,7 @@ async function fixture(
 
 			return (
 				statement.text.includes('current_setting') && options.sessionRow !== false
-					? [{ tenant_id: '1', bypass_identifier: '' }]
+					? [{ workspace_id: '1', account_identifier: '' }]
 					: []
 			) as T[];
 		},
@@ -134,15 +134,19 @@ async function fixture(
 	await app.start();
 	try {
 		await createPersistenceInvocation(app)(
-			{ kind: 'command', tenant: { id: 1 }, actor: { kind: 'system', policy: 'rollback-fixture' } },
-			(ports) => runWithTenant(defaultTestTenant, () => work(ports, calls, sql)),
+			{
+				kind: 'command',
+				workspace: { id: 1 },
+				actor: { kind: 'system', policy: 'rollback-fixture' },
+			},
+			(ports) => runWithWorkspace(defaultTestWorkspace, () => work(ports, calls, sql)),
 		);
 	} finally {
 		await app.stop();
 	}
 }
 
-const tenant = { kind: 'tenant' as const, tenantId: 1 };
+const workspace = { kind: 'workspace' as const, workspaceId: 1 };
 
 describe('transaction rollback boundaries', () => {
 	for (const wrapped of [false, true]) {
@@ -154,7 +158,7 @@ describe('transaction rollback boundaries', () => {
 				fixture(
 					async ({ database, policy }, calls) => {
 						const response = await withJsonErrorHandling(() =>
-							policy.run(database, tenant, async () => {
+							policy.run(database, workspace, async () => {
 								throw new Error('observer failed');
 							}),
 						)();
@@ -172,7 +176,7 @@ describe('transaction rollback boundaries', () => {
 		fixture(async ({ database, policy }, calls) => {
 			const response = await policy.run(
 				database,
-				tenant,
+				workspace,
 				async () => new Response('invalid', { status: 422 }),
 			);
 
@@ -183,24 +187,24 @@ describe('transaction rollback boundaries', () => {
 	test('propagates a thrown error and rolls back the outer transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
 			await expect(
-				policy.run(database, tenant, async () => {
+				policy.run(database, workspace, async () => {
 					throw new Error('db down');
 				}),
 			).rejects.toThrow('db down');
 			expect(calls).toContain('rollback');
 			expect(calls).not.toContain('commit');
 		}));
-	test('rejects a different tenant before changing the database context', async () =>
+	test('rejects a different workspace before changing the database context', async () =>
 		fixture(async ({ database, policy }, calls, sql) => {
-			await policy.run(database, tenant, async (child) => {
+			await policy.run(database, workspace, async (child) => {
 				await expect(
-					policy.run(child, { kind: 'tenant', tenantId: 2 }, async () => undefined),
-				).rejects.toThrow('tenant identity mismatch');
-				expect(currentTenant()?.id).toBe(1);
+					policy.run(child, { kind: 'workspace', workspaceId: 2 }, async () => undefined),
+				).rejects.toThrow('workspace identity mismatch');
+				expect(currentWorkspace()?.id).toBe(1);
 			});
 			expect(
 				sql
-					.filter((call) => call.query.includes("set_config('app.tenant_id'"))
+					.filter((call) => call.query.includes("set_config('app.workspace_id'"))
 					.map((call) => call.params[0]),
 			).toEqual(['1']);
 			expect(calls).not.toContain('savepoint');
@@ -208,9 +212,9 @@ describe('transaction rollback boundaries', () => {
 		}));
 	test('rolls back a nested savepoint when the inner scope throws', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const result = await policy.run(database, tenant, async (child) => {
+			const result = await policy.run(database, workspace, async (child) => {
 				try {
-					await policy.run(child, tenant, async () => {
+					await policy.run(child, workspace, async () => {
 						throw new Error('inner');
 					});
 
@@ -227,9 +231,9 @@ describe('transaction rollback boundaries', () => {
 		}));
 	test('rolls back a nested savepoint before error handling returns a response', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const response = await policy.run(database, tenant, (child) =>
+			const response = await policy.run(database, workspace, (child) =>
 				withJsonErrorHandling(() =>
-					policy.run(child, tenant, async () => {
+					policy.run(child, workspace, async () => {
 						throw new Error('observer failed');
 					}),
 				)(),
@@ -240,14 +244,14 @@ describe('transaction rollback boundaries', () => {
 			expect(calls).toContain('commit');
 			expect(calls).not.toContain('rollback');
 		}));
-	test('restores missing tenant session settings via canonical savepoints', async () =>
+	test('restores missing workspace session settings via canonical savepoints', async () =>
 		fixture(
 			async ({ database, policy }, calls, sql) => {
-				await policy.run(database, tenant, async (child) => {
-					await policy.run(child, tenant, async () => {
-						expect(currentTenant()?.id).toBe(1);
+				await policy.run(database, workspace, async (child) => {
+					await policy.run(child, workspace, async () => {
+						expect(currentWorkspace()?.id).toBe(1);
 					});
-					expect(currentTenant()?.id).toBe(1);
+					expect(currentWorkspace()?.id).toBe(1);
 				});
 				expect(calls).toContain('savepoint');
 				expect(sql.some((call) => call.params[0] === '')).toBe(true);
@@ -255,9 +259,9 @@ describe('transaction rollback boundaries', () => {
 			},
 			{ sessionRow: false },
 		));
-	test('uses a savepoint for an explicit transaction inside an open tenant transaction', async () =>
+	test('uses a savepoint for an explicit transaction inside an open workspace transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const result = await policy.run(database, tenant, async (child) => {
+			const result = await policy.run(database, workspace, async (child) => {
 				await expect(
 					child.transaction(async () => {
 						throw new Error('save');

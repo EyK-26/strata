@@ -36,9 +36,9 @@ import { defineJsonResource } from '#core/http/resources';
 import { WebFormRequest } from '#core/http/webFormRequest';
 import { runWithLogger } from '#core/logging/logger';
 import { generateOpenApiSpec } from '#core/openapi/generator';
-import { currentTenant } from '#core/tenant/tenantContext';
 import { rule } from '#core/validation/rules';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -55,7 +55,7 @@ class Task extends defineModel({
 		id: field.number(),
 		title: field.string(),
 		secret: field.string(),
-		tenant_id: field.number(),
+		workspace_id: field.number(),
 	},
 }) {
 	static $fillable = ['title'] as const;
@@ -95,8 +95,8 @@ const taskResource = defineJsonResource<Task>()({
 				throw new Error('reader failed');
 			}
 
-			// A reader still has the request's tenant and database scope.
-			journal.push(`read ${currentTenant()?.id}`);
+			// A reader still has the request's workspace and database scope.
+			journal.push(`read ${currentWorkspace()?.id}`);
 			Task.query();
 
 			return title;
@@ -216,7 +216,7 @@ async function serve(
 		registry = false,
 		verification = false,
 		etags = true,
-		tenancy = 'rls' as 'none' | 'rls',
+		workspaces = true,
 		surface = 'api' as 'api' | 'web',
 		checker = { tokenCan: () => true, requireAbility: () => undefined } as AbilityChecker,
 	} = {},
@@ -259,7 +259,7 @@ async function serve(
 									rows.title = rows.onLock;
 								}
 
-								const row = { id: 1, title: rows.title, secret: 'hidden', tenant_id: 1 };
+								const row = { id: 1, title: rows.title, secret: 'hidden', workspace_id: 1 };
 
 								if (params[0] === 'unreadable') {
 									throw new Error('The lookup failed');
@@ -295,7 +295,7 @@ async function serve(
 				(envelope, execute) =>
 					invoke((database, policy) => execute({ database, policy }), envelope),
 				{
-					tenancy,
+					workspaces,
 					features: {
 						sessionEnabled: false,
 						etagEnabled: etags,
@@ -338,10 +338,10 @@ async function serve(
 										)
 									: absentAuth;
 							},
-							memberships: async () => [{ organization_id: 1, role: membership }],
+							memberships: async () => [{ workspace_id: 1, role: membership }],
 							workspaceAbilities: (role) =>
 								role === 'member' ? claimed : [...claimed, ...elevated],
-							tenant: async (id) => ({ id, slug: `workspace-${id}` }),
+							workspace: async (id) => ({ id, slug: `workspace-${id}` }),
 						};
 					},
 				},
@@ -548,11 +548,11 @@ describe('declared routes at runtime', () => {
 			list: get('/list', () => Task.query().get(), { output: [taskResource], auth: 'required' }),
 			search: get(
 				'/search/:kind',
-				({ query, params, user, tenant, request, database, authorize }) => ({
+				({ query, params, user, workspace, request, database, authorize }) => ({
 					term: query.term,
 					kind: params.kind,
 					user: user.id,
-					tenant: tenant.id,
+					workspace: workspace.id,
 					method: request.method,
 					scoped: Boolean(database && authorize),
 				}),
@@ -572,7 +572,7 @@ describe('declared routes at runtime', () => {
 				term: 'ada',
 				kind: 'open',
 				user: 1,
-				tenant: 1,
+				workspace: 1,
 				method: 'GET',
 				scoped: true,
 			});
@@ -693,7 +693,7 @@ describe('declared routes at runtime', () => {
 			},
 			undefined,
 			// A platform role reaches the handler only without workspaces.
-			{ cache, tenancy: 'none' },
+			{ cache, workspaces: false },
 		);
 		// A deployment that changes the output never serves the fields it removed.
 		await serve(
@@ -1141,7 +1141,7 @@ describe('declared routes at runtime', () => {
 		const routes = defineRoutes({
 			notes: resource('/tasks/:project/notes', TaskController, {
 				model: Task,
-				parent: { model: Task, column: 'tenant_id' },
+				parent: { model: Task, column: 'workspace_id' },
 				only: ['index', 'show'],
 				output: taskResource,
 			}),
@@ -1149,7 +1149,7 @@ describe('declared routes at runtime', () => {
 
 		await serve(routes, async ({ request, statements }) => {
 			expect((await request('/tasks/1/notes/1', 1)).status).toBe(200);
-			expect(statements.some((text) => /WHERE .*tenant_id.* = /.test(text))).toBeTrue();
+			expect(statements.some((text) => /WHERE .*workspace_id.* = /.test(text))).toBeTrue();
 			expect((await request('/tasks/1/notes', 1)).status).toBe(200);
 			// The notes policy allows everyone: only the parent keeps the second user out.
 			expect((await request('/tasks/1/notes/1', 2)).status).toBe(404);
@@ -1181,7 +1181,7 @@ describe('declared routes at runtime', () => {
 				named: get('/named/:id', show, { ...access, key: 'title' }),
 				notes: resource('/tasks/:project/notes', Notes, {
 					model: Task,
-					parent: { model: Task, column: 'tenant_id' },
+					parent: { model: Task, column: 'workspace_id' },
 					only: ['index', 'show'],
 				}),
 				boards: resource('/boards/:board/notes', Notes, {
@@ -1301,7 +1301,7 @@ describe('declared routes at runtime', () => {
 			}),
 			notes: resource('/tasks/:note/notes', TaskController, {
 				model: Task,
-				parent: { model: Task, column: 'tenant_id', policy: 'notes' },
+				parent: { model: Task, column: 'workspace_id', policy: 'notes' },
 				key: 'title',
 				only: ['show'],
 				output: taskResource,
@@ -1321,7 +1321,9 @@ describe('declared routes at runtime', () => {
 
 			expect(await shown.json()).toEqual({ title: 'First' });
 			expect(shown.headers.get('etag')).not.toBeNull();
-			expect(statements.some((text) => /WHERE .*"title" = .*"tenant_id" = /.test(text))).toBeTrue();
+			expect(
+				statements.some((text) => /WHERE .*"title" = .*"workspace_id" = /.test(text)),
+			).toBeTrue();
 			expect((await request('/tasks/1/notes/First/pin', 1, { method: 'POST' })).status).toBe(404);
 			// A collection route of the resource sends no record.
 			expect(await (await request('/tasks/1/notes/count')).json()).toEqual({
@@ -1559,7 +1561,7 @@ describe('declared routes at runtime', () => {
 			const routes = defineRoutes({
 				notes: resource('/tasks/:note/notes', Notes, {
 					model: Task,
-					parent: { model: Task, column: 'tenant_id', policy: 'notes' },
+					parent: { model: Task, column: 'workspace_id', policy: 'notes' },
 					only: ['update'],
 				}),
 			});
@@ -1587,7 +1589,7 @@ describe('declared routes at runtime', () => {
 		const routes = defineRoutes({
 			notes: resource('/tasks/:note/notes', TaskController, {
 				model: Task,
-				parent: { model: Task, column: 'tenant_id', policy: 'notes' },
+				parent: { model: Task, column: 'workspace_id', policy: 'notes' },
 				input: { store: StoreTask, update: StoreTask },
 				output: taskResource,
 				only: ['store', 'update'],

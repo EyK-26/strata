@@ -47,7 +47,7 @@ const identity = {
 const details = {
 	memberships: async () => [],
 	workspaceAbilities: () => [],
-	tenant: async (id: number) => ({ id, slug: 'fixture' }),
+	workspace: async (id: number) => ({ id, slug: 'fixture' }),
 };
 
 test('an opaque token needs a named route ability or explicit identity admission', async () => {
@@ -208,7 +208,7 @@ test('describes the request, response and actual credentials together at the rou
 
 	for (const sessionEnabled of [true, false]) {
 		const routes = kernel({
-			tenancy: 'rls',
+			workspaces: true,
 			features: {
 				sessionEnabled,
 				tokenEnabled: true,
@@ -359,8 +359,8 @@ test('an identity-only account request can report its membership without workspa
 	const lookups: Array<number | undefined> = [];
 
 	const routes = kernel({
-		tenancy: 'rls',
-		publicTenancy: { resolveTenantId: async () => 1 },
+		workspaces: true,
+		workspaceSelection: { resolveWorkspaceId: async () => 1 },
 		metadata: () => ({
 			...details,
 			authenticate: async () => authenticatedAuth(identity, 'bearer'),
@@ -370,8 +370,8 @@ test('an identity-only account request can report its membership without workspa
 
 				return user.tokenId === undefined
 					? [
-							{ organization_id: 2, role: 'admin' },
-							{ organization_id: 1, role: 'owner' },
+							{ workspace_id: 2, role: 'admin' },
+							{ workspace_id: 1, role: 'owner' },
 						]
 					: [];
 			},
@@ -416,9 +416,9 @@ test.each(['basic', 'guest'] as const)(
 				undefined,
 				(envelope, work) => withPolicyPersistence({ unsafe: async () => [] }, work, { envelope }),
 				{
-					tenancy: 'rls',
+					workspaces: true,
 					responsePolicy: { rateLimitPerMinute: 1 },
-					publicTenancy: { resolveTenantId: async () => 1 },
+					workspaceSelection: { resolveWorkspaceId: async () => 1 },
 					metadata: () => ({
 						...details,
 						authenticate: async () =>
@@ -512,12 +512,12 @@ test.each(['bearer', 'basic', 'session'] as const)(
 	},
 );
 
-test('a selected workspace rejects malformed tenant headers before the handler receives scoped claims', async () => {
+test('a selected workspace rejects malformed workspace headers before the handler receives scoped claims', async () => {
 	const requests: number[] = [];
 
 	const routes = kernel({
-		tenancy: 'rls',
-		publicTenancy: { resolveTenantId: async () => 1 },
+		workspaces: true,
+		workspaceSelection: { resolveWorkspaceId: async () => 1 },
 		metadata: () => ({
 			...details,
 			authenticate: async () =>
@@ -531,21 +531,21 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 				),
 			workspaceAbilities: (role) =>
 				role === 'owner' ? ['workspace:read', 'workspace:manage'] : [],
-			memberships: async () => [{ organization_id: 1, role: 'owner' }],
+			memberships: async () => [{ workspace_id: 1, role: 'owner' }],
 		}),
 	});
 
 	const route = routes.route(
 		(_request, { established }) => {
-			requests.push(established.tenant.id);
+			requests.push(established.workspace.id);
 
 			return Response.json(established);
 		},
 		{ auth: 'required', identity: true, token: 'identity' },
 	);
 
-	const request = (tenantId: string) =>
-		new Request('https://workspace.example.test/', { headers: { 'x-tenant-id': tenantId } });
+	const request = (workspaceId: string) =>
+		new Request('https://workspace.example.test/', { headers: { 'x-workspace-id': workspaceId } });
 
 	for (const header of ['01', '1e0', '9007199254740992']) {
 		const response = await enterTransport(route)(request(header));
@@ -553,7 +553,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({
 			code: 'bad_request',
-			error: 'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+			error: 'Invalid x-workspace-id header. Expected a positive integer workspace ID.',
 		});
 	}
 
@@ -562,7 +562,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 	expect(wrong.status).toBe(403);
 	expect(await wrong.json()).toEqual({
 		code: 'forbidden',
-		error: 'Tenant header does not match the selected workspace.',
+		error: 'Workspace header does not match the selected workspace.',
 	});
 	expect(requests).toEqual([]);
 
@@ -571,7 +571,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 	expect(admitted.status).toBe(200);
 	expect(await admitted.json()).toMatchObject({
 		auth: { user: { role: 'member', abilities: ['workspace:read'] } },
-		memberships: [{ organization_id: 1, role: 'owner' }],
+		memberships: [{ workspace_id: 1, role: 'owner' }],
 		workspaceMembershipRole: 'owner',
 	});
 	expect(requests).toEqual([1]);
@@ -579,8 +579,8 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 
 test('identity and guest routes need no workspace membership, unlike other routes', async () => {
 	const routes = kernel({
-		tenancy: 'rls',
-		publicTenancy: { resolveTenantId: async () => 1 },
+		workspaces: true,
+		workspaceSelection: { resolveWorkspaceId: async () => 1 },
 		metadata: () => ({
 			...details,
 			authenticate: async () =>
@@ -656,8 +656,8 @@ test('identity and guest routes need no workspace membership, unlike other route
 test('a token without access to the workspace is refused for the token, not the account', async () => {
 	const refusal = async (identity: { tokenId?: number }) => {
 		const routes = kernel({
-			tenancy: 'rls',
-			publicTenancy: { resolveTenantId: async () => 1 },
+			workspaces: true,
+			workspaceSelection: { resolveWorkspaceId: async () => 1 },
 			metadata: () => ({
 				...details,
 				authenticate: async () =>
@@ -688,14 +688,14 @@ test('a token without access to the workspace is refused for the token, not the 
 
 test('no exported means gives a business route identifier database access', async () => {
 	const routes = kernel({
-		tenancy: 'rls',
-		publicTenancy: { resolveTenantId: async () => 1 },
+		workspaces: true,
+		workspaceSelection: { resolveWorkspaceId: async () => 1 },
 		metadata: () => ({
 			...details,
 			authenticate: async () =>
 				authenticatedAuth({ id: 5, isActive: true, authVersion: 0 }, 'session'),
 			workspaceAbilities: () => [],
-			memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+			memberships: async () => [{ workspace_id: 1, role: 'member' as const }],
 		}),
 	});
 
@@ -731,7 +731,7 @@ test('no exported means gives a business route identifier database access', asyn
 		200,
 	);
 	expect(refusals).toEqual([
-		'Business routes allow only their established tenant database policy.',
+		'Business routes allow only their established workspace database policy.',
 	]);
 	expect(Object.keys(membershipService).filter((name) => /lookup/i.test(name))).toEqual([]);
 });
@@ -752,7 +752,7 @@ test('auth "account" requires a signed-in account and takes no member ability', 
 });
 
 test('OpenAPI marks what a route asks of a visitor in a workspace application', () => {
-	const routes = kernel({ tenancy: 'rls' });
+	const routes = kernel({ workspaces: true });
 
 	const handler = () => new Response('ok');
 
@@ -771,8 +771,8 @@ test('OpenAPI marks what a route asks of a visitor in a workspace application', 
 
 test('a route that only confirms the password still asks for membership', async () => {
 	const routes = kernel({
-		tenancy: 'rls',
-		publicTenancy: { resolveTenantId: async () => 1 },
+		workspaces: true,
+		workspaceSelection: { resolveWorkspaceId: async () => 1 },
 		passwordConfirmation: { matches: () => true },
 		metadata: () => ({
 			...details,

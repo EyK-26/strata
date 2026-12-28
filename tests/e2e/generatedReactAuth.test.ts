@@ -29,8 +29,8 @@ for (const auth of ['cookie', 'cookie-token']) {
 	scenario('react', auth, ['--mfa']);
 }
 
-scenario('react', 'cookie-token', ['--tenancy=rls', '--mfa']);
-scenario('react', 'cookie-token', ['--tenancy=rls']);
-scenario('react', 'cookie', ['--tenancy=rls']);
+scenario('react', 'cookie-token', ['--workspaces', '--mfa']);
+scenario('react', 'cookie-token', ['--workspaces']);
+scenario('react', 'cookie', ['--workspaces']);
 // A signed-in account without membership can register, set up MFA and sign out.
-scenario('react', 'cookie', ['--tenancy=rls', '--mfa']);
+scenario('react', 'cookie', ['--workspaces', '--mfa']);

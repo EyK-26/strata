@@ -200,21 +200,21 @@ function diagnoseRedis(node: unknown): FailureDiagnosis | undefined {
 }
 
 /**
- * The tenant schema check's own sentence, which names each relation and the rule it breaks. A
+ * The workspace schema check's own sentence, which names each relation and the rule it breaks. A
  * migration runner or the database may raise it, wrapped in a failure that says neither.
  */
-function diagnoseTenantSchema(node: unknown): FailureDiagnosis | undefined {
+function diagnoseWorkspaceSchema(node: unknown): FailureDiagnosis | undefined {
 	const message = property(node, 'message');
 
 	const found =
 		typeof message === 'string' &&
-		/tenant schema validation failed|fails tenant isolation validation/.test(message);
+		/workspace schema validation failed|fails workspace isolation validation/.test(message);
 
 	return found
 		? {
 				// It names relations as the catalog spells them.
 				reason: escapeTerminal(message),
-				fix: 'Force RLS, declare a deliberately shared relation, or pair the tenant columns of the foreign key.',
+				fix: 'Force RLS, declare a deliberately shared relation, or pair the workspace columns of the foreign key.',
 			}
 		: undefined;
 }
@@ -223,7 +223,7 @@ function diagnoseTenantSchema(node: unknown): FailureDiagnosis | undefined {
 function diagnoseFailure(error: unknown, context: FailureContext): FailureDiagnosis | undefined {
 	for (const node of failureNodes(error)) {
 		const diagnosis =
-			diagnoseTenantSchema(node) ?? diagnosePostgres(node, context) ?? diagnoseRedis(node);
+			diagnoseWorkspaceSchema(node) ?? diagnosePostgres(node, context) ?? diagnoseRedis(node);
 
 		if (diagnosis) {
 			return diagnosis;

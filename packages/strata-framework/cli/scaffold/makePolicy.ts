@@ -7,8 +7,8 @@ import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffol
 import { importedAs, scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 /** What makes someone an administrator of the place a record lives in. */
-function administrator(rls: boolean): string {
-	return rls ? 'isWorkspaceAdmin' : 'isGlobalAdmin';
+function administrator(workspaces: boolean): string {
+	return workspaces ? 'isWorkspaceAdmin' : 'isGlobalAdmin';
 }
 
 const AUDIENCES = ['admins', 'users', 'owner'] as const;
@@ -36,10 +36,10 @@ interface PolicyShape {
 }
 
 /** What a command that wrote a policy says about it. */
-function policySummary(policy: string, allow: Audience, rls: boolean): string {
+function policySummary(policy: string, allow: Audience, workspaces: boolean): string {
 	const allowed = {
 		admins: 'administrators',
-		users: rls ? 'every member of the workspace' : 'every signed-in user',
+		users: workspaces ? 'every member of the workspace' : 'every signed-in user',
 		owner: 'each signed-in user their own records',
 	}[allow];
 
@@ -48,11 +48,11 @@ function policySummary(policy: string, allow: Audience, rls: boolean): string {
 
 /** The five actions: one line per action to change. */
 function policyActions(
-	rls: boolean,
+	workspaces: boolean,
 	record = 'unknown',
 	{ allow = 'admins', ownerColumn }: PolicyShape = {},
 ): string {
-	const anyone = allow === 'admins' ? `${administrator(rls)}(user)` : 'user !== null';
+	const anyone = allow === 'admins' ? `${administrator(workspaces)}(user)` : 'user !== null';
 
 	const owns = allow === 'owner';
 
@@ -85,8 +85,8 @@ function policyActions(
 }
 
 /** The imports a policy with `policyActions` needs. */
-function policyImports(rls: boolean, { allow = 'admins' }: PolicyShape = {}): string {
-	const name = allow === 'admins' ? `${administrator(rls)}, ` : '';
+function policyImports(workspaces: boolean, { allow = 'admins' }: PolicyShape = {}): string {
+	const name = allow === 'admins' ? `${administrator(workspaces)}, ` : '';
 
 	return `import { type AuthUser, ${name}Policy } from "@getstrata/framework/auth";`;
 }
@@ -96,22 +96,23 @@ function policyScaffold(
 	groups: string[],
 	className: string,
 	resource: string | undefined,
-	rls: boolean,
+	workspaces: boolean,
 	shape: PolicyShape & { readonly model?: Readonly<{ name: string; from: string }> } = {},
 ) {
 	// An owner policy reads the record, so it names its model.
 	const model = shape.allow === 'owner' ? shape.model : undefined;
 
-	const imported = model && importedAs(model.name, ['AuthUser', 'Policy', administrator(rls)]);
+	const imported =
+		model && importedAs(model.name, ['AuthUser', 'Policy', administrator(workspaces)]);
 
 	const imports = model ? `\nimport type { ${imported?.clause} } from ${model.from};` : '';
 
-	const content = `${policyImports(rls, shape)}${imports}
+	const content = `${policyImports(workspaces, shape)}${imports}
 
 class ${className} extends Policy {${
 		resource === undefined ? '' : `\n  static resource = ${JSON.stringify(resource)};\n`
 	}
-${policyActions(rls, imported?.local, shape)}}
+${policyActions(workspaces, imported?.local, shape)}}
 
 export default ${className};
 `;
@@ -136,9 +137,9 @@ async function run(_app: StrataAppConfig, { args }: CommandInput): Promise<void>
 
 	const resource = pluralize(toKebabCase(name.replace(/Policy$/, '')));
 
-	const rls = (await scaffoldChoices())?.tenancy === 'rls';
+	const workspaces = (await scaffoldChoices())?.workspaces === true;
 
-	const file = policyScaffold(parts.slice(0, -1), className, undefined, rls);
+	const file = policyScaffold(parts.slice(0, -1), className, undefined, workspaces);
 
 	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 

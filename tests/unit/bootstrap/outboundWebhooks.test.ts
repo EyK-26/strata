@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { JobContext, QueueDispatcher } from '#core/queue/index';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import {
 	APPLICATION_WEBHOOKS,
@@ -10,7 +10,7 @@ import {
 } from '../../../src/bootstrap/webhooks';
 import { ServiceContainer } from '../../../src/core/contracts/container';
 
-const env = { TENANCY_DRIVER: 'rls', APP_ENV: 'test' };
+const env = { APP_ENV: 'test' };
 
 test('webhook jobs validate their payload before resolving services or attempting delivery', async () => {
 	const job = new DispatchOutboundWebhookJob();
@@ -45,19 +45,21 @@ test('webhook jobs validate their payload before resolving services or attemptin
 test('outbound webhook configuration only permits private destinations in development', () => {
 	const DEV = { ...env, APP_ENV: 'development', WEBHOOK_ALLOW_PRIVATE: 'true' };
 
-	expect(new OutboundWebhooks(DEV, true).allowPrivate).toBe(true);
-	expect(new OutboundWebhooks({ ...DEV, APP_ENV: 'production' }, true).allowPrivate).toBe(false);
+	const options = { enabled: true, workspaces: false };
+
+	expect(new OutboundWebhooks(DEV, options).allowPrivate).toBe(true);
+	expect(new OutboundWebhooks({ ...DEV, APP_ENV: 'production' }, options).allowPrivate).toBe(false);
 	expect(
-		new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: ' X-Synthetic-Signature ' }, true)
+		new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: ' X-Synthetic-Signature ' }, options)
 			.signatureHeader,
 	).toBe('x-synthetic-signature');
 	expect(
-		() => new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: 'signature' }, true),
+		() => new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: 'signature' }, options),
 	).toThrow('WEBHOOK_SIGNATURE_HEADER must be an x- prefixed HTTP field name.');
 });
 
-test('webhook dispatch requires tenant context and preserves a workspace-specific delivery id', async () => {
-	const service = new OutboundWebhooks(env, true);
+test('webhook dispatch requires workspace context and preserves a workspace-specific delivery id', async () => {
+	const service = new OutboundWebhooks(env, { enabled: true, workspaces: true });
 
 	const parameters: Array<unknown[]> = [];
 
@@ -80,11 +82,11 @@ test('webhook dispatch requires tenant context and preserves a workspace-specifi
 	const dispatch = () =>
 		service.dispatch(database, queue, 'order.created', { id: 7 }, { id: 'public-event' });
 
-	await expect(dispatch()).rejects.toThrow('Tenant context is required.');
+	await expect(dispatch()).rejects.toThrow('Workspace context is required.');
 	expect(parameters).toEqual([]);
-	await runWithTenant({ id: 1, slug: 'alpha' }, dispatch);
-	await runWithTenant({ id: 1, slug: 'alpha' }, dispatch);
-	await runWithTenant({ id: 2, slug: 'beta' }, dispatch);
+	await runWithWorkspace({ id: 1, slug: 'alpha' }, dispatch);
+	await runWithWorkspace({ id: 1, slug: 'alpha' }, dispatch);
+	await runWithWorkspace({ id: 2, slug: 'beta' }, dispatch);
 
 	expect(parameters).toEqual([
 		['order.created', null, 1],
@@ -105,10 +107,13 @@ test('webhook dispatch requires tenant context and preserves a workspace-specifi
 	]);
 });
 
-test('tenant job refuses database work without verified tenancy', async () => {
+test('a delivery job without a verified workspace sends no statement', async () => {
 	const services = new ServiceContainer();
 
-	services.set(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, true));
+	services.set(
+		APPLICATION_WEBHOOKS,
+		new OutboundWebhooks(env, { enabled: true, workspaces: true }),
+	);
 	const job = new DispatchOutboundWebhookJob();
 
 	let queries = 0;
@@ -121,7 +126,7 @@ test('tenant job refuses database work without verified tenancy', async () => {
 		},
 	} as unknown as NonNullable<JobContext['database']>;
 
-	// Without a database, and with one but no tenant.
+	// Without a database, and with one but no workspace.
 	for (const scope of [{}, { database }]) {
 		await expect(
 			job.handle(

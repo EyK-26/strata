@@ -9,7 +9,7 @@ import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -28,8 +28,8 @@ const compositionDatabaseLabels = [
 	'b3_composition',
 ] as const;
 
-test('a nested persistence invocation uses its own tenant cache authority', async () => {
-	const tenant = { id: 7, slug: 'fixture' };
+test('a nested persistence invocation uses its own workspace cache authority', async () => {
+	const workspace = { id: 7, slug: 'fixture' };
 
 	const app = createApplication({
 		providers: [],
@@ -46,19 +46,19 @@ test('a nested persistence invocation uses its own tenant cache authority', asyn
 	try {
 		const invoke = createPersistenceInvocation(app);
 
-		await runWithTenant(tenant, async () => {
-			await cache.put('scope', 'tenant value');
+		await runWithWorkspace(workspace, async () => {
+			await cache.put('scope', 'workspace value');
 			await invoke({ kind: 'command' }, async () => {
-				assert.equal(currentTenant(), null);
+				assert.equal(currentWorkspace(), null);
 				assert.equal(await cache.get('scope'), undefined);
 				await cache.put('scope', 'command value');
 			});
-			await invoke({ kind: 'command', tenant: { id: tenant.id } }, async () => {
-				assert.equal(currentTenant(), null);
+			await invoke({ kind: 'command', workspace: { id: workspace.id } }, async () => {
+				assert.equal(currentWorkspace(), null);
 				assert.equal(await cache.get('scope'), 'command value');
 			});
-			assert.equal(currentTenant(), tenant);
-			assert.equal(await cache.get('scope'), 'tenant value');
+			assert.equal(currentWorkspace(), workspace);
+			assert.equal(await cache.get('scope'), 'workspace value');
 		});
 		assert.equal(await cache.get('scope'), 'command value');
 	} finally {

@@ -12,11 +12,14 @@ import type { ServiceToken } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
-import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
+import {
+	type LivePostgresRole,
+	POSTGRES_RUNTIME_ROLE_SQL,
+} from '#core/workspace/enableWorkspaceRls';
 
 import { loadGeneratedApp } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 import { repository } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
@@ -235,7 +238,7 @@ function idpShapedHeaders(): Record<string, string> {
 }
 
 beforeAll(async () => {
-	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim', '--metrics'], {
+	fixture = await createGeneratedSecurityApp(true, ['--saml', '--scim', '--metrics'], {
 		checkout: repository,
 	});
 	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
@@ -246,13 +249,12 @@ beforeAll(async () => {
 	process.env.APP_ENV = 'local';
 	process.env.APP_DEBUG = 'false';
 	process.env.FRONTEND_MODE = 'react';
-	process.env.TENANCY_DRIVER = 'rls';
 	process.env.AUTH_DEV_HEADERS = 'false';
 	process.env.SESSION_SECRET =
 		process.env.SESSION_SECRET || 'dev-session-secret-change-me-please-32ch';
 	process.env.TOKEN_HASH_PEPPER = process.env.TOKEN_HASH_PEPPER || 'dev-token-pepper-change-me';
-	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1-production-length-token';
-	process.env.SCIM_TENANT_TOKENS = '2:strata-scim-tenant-2-production-length-token';
+	process.env.SCIM_BEARER_TOKEN = 'strata-scim-workspace-1-production-length-token';
+	process.env.SCIM_WORKSPACE_TOKENS = '2:strata-scim-workspace-2-production-length-token';
 	// As in the generated .env: MFA secrets encrypt, account emails stay plaintext.
 	// SAML is selected, so every boot needs its settings; the ACS case supplies a real IdP.
 	Object.assign(process.env, {
@@ -452,7 +454,7 @@ describe('Generated application security', () => {
 		);
 	});
 
-	test('health is ok after migrate with tenant RLS enabled', async () => {
+	test('health is ok after migrate with workspace RLS enabled', async () => {
 		const response = await fetch(`${origin}/health`, { redirect: 'manual' });
 
 		if (response.status !== 200) {
@@ -492,8 +494,6 @@ describe('Generated application security', () => {
 
 		const previousAppUrl = process.env.APP_DATABASE_URL;
 
-		const previousDriver = process.env.TENANCY_DRIVER;
-
 		const previousAppEnv = process.env.APP_ENV;
 
 		const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
@@ -504,7 +504,6 @@ describe('Generated application security', () => {
 
 		try {
 			process.env.APP_ENV = 'local';
-			process.env.TENANCY_DRIVER = 'rls';
 			process.env.DATABASE_URL = migrationUrl;
 			process.env.APP_DATABASE_URL = migrationUrl;
 			let inspections = 0;
@@ -513,7 +512,6 @@ describe('Generated application security', () => {
 				assertRlsLiveDatabaseRole(
 					{
 						APP_ENV: 'local',
-						TENANCY_DRIVER: 'rls',
 						DATABASE_URL: migrationUrl,
 						APP_DATABASE_URL: migrationUrl,
 					},
@@ -527,7 +525,6 @@ describe('Generated application security', () => {
 		} finally {
 			restoreEnv('DATABASE_URL', previousDatabaseUrl);
 			restoreEnv('APP_DATABASE_URL', previousAppUrl);
-			restoreEnv('TENANCY_DRIVER', previousDriver);
 			restoreEnv('APP_ENV', previousAppEnv);
 		}
 		const rows = (await runtimeQuery('SELECT current_user AS rolname')) as Array<{
@@ -539,7 +536,6 @@ describe('Generated application security', () => {
 
 	test('live pg_roles inspect of the application request pool', async () => {
 		expect(process.env.APP_ENV).toBe('local');
-		expect(process.env.TENANCY_DRIVER).toBe('rls');
 		const [role] = await runtimeQuery<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);
 
 		await expect(
@@ -1063,8 +1059,8 @@ describe('Generated application security', () => {
 
 		expect(home.status).toBe(200);
 		expect(home.headers.get('x-authenticated-user-id')).toBeNull();
-		expect(home.headers.get('x-tenant-id')).toBeNull();
-		expect(home.headers.get('x-tenant-region')).toBeNull();
+		expect(home.headers.get('x-workspace-id')).toBeNull();
+		expect(home.headers.get('x-workspace-region')).toBeNull();
 	});
 
 	test('MFA enroll stores enc:v2', async () => {
@@ -1339,30 +1335,30 @@ describe('Generated application security', () => {
 		);
 	});
 
-	test('SCIM empty token is 401 and tenant tokens cannot read another tenant', async () => {
+	test('SCIM empty token is 401 and workspace tokens cannot read another workspace', async () => {
 		expect((await fetch(`${origin}/scim/v2/Users`)).status).toBe(401);
 		expect(
 			(await fetch(`${origin}/scim/v2/Users`, { headers: { authorization: 'Bearer ' } })).status,
 		).toBe(401);
 
-		await sql.unsafe('INSERT INTO tenant (slug) VALUES ($1) ON CONFLICT DO NOTHING', ['other']);
-		const tenants = (await sql.unsafe('SELECT id FROM tenant WHERE slug = $1', [
+		await sql.unsafe('INSERT INTO workspaces (slug) VALUES ($1) ON CONFLICT DO NOTHING', ['other']);
+		const workspaces = (await sql.unsafe('SELECT id FROM workspaces WHERE slug = $1', [
 			'other',
 		])) as Array<{
 			id: number;
 		}>;
 
-		const otherId = tenants[0]?.id;
+		const otherId = workspaces[0]?.id;
 
 		if (!otherId) {
-			throw new Error('SCIM fixture tenant allocation returned no identifier');
+			throw new Error('SCIM fixture workspace allocation returned no identifier');
 		}
 
 		expect(otherId).toBeGreaterThan(1);
 
 		await withOwner(
 			{
-				SCIM_TENANT_TOKENS: `${otherId}:strata-scim-tenant-2-production-length-token`,
+				SCIM_WORKSPACE_TOKENS: `${otherId}:strata-scim-workspace-2-production-length-token`,
 			},
 			async (app) => {
 				const origin = app.server.url.origin;
@@ -1370,30 +1366,30 @@ describe('Generated application security', () => {
 				const created = await fetch(`${origin}/scim/v2/Users`, {
 					method: 'POST',
 					headers: {
-						authorization: 'Bearer strata-scim-tenant-2-production-length-token',
+						authorization: 'Bearer strata-scim-workspace-2-production-length-token',
 						'content-type': 'application/scim+json',
 					},
 					body: JSON.stringify({
 						schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
-						userName: 'other-tenant@example.test',
+						userName: 'other-workspace@example.test',
 					}),
 				});
 
 				expect(created.status).toBe(201);
 
 				const list = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer strata-scim-tenant-1-production-length-token' },
+					headers: { authorization: 'Bearer strata-scim-workspace-1-production-length-token' },
 				});
 
 				expect(list.status).toBe(200);
 				const body = (await list.json()) as { Resources: Array<{ userName: string }> };
 
-				expect(body.Resources.some((row) => row.userName === 'other-tenant@example.test')).toBe(
+				expect(body.Resources.some((row) => row.userName === 'other-workspace@example.test')).toBe(
 					false,
 				);
 
 				const reverse = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer strata-scim-tenant-2-production-length-token' },
+					headers: { authorization: 'Bearer strata-scim-workspace-2-production-length-token' },
 				});
 
 				expect(reverse.status).toBe(200);
@@ -1403,7 +1399,7 @@ describe('Generated application security', () => {
 					false,
 				);
 				expect(
-					reverseBody.Resources.some((row) => row.userName === 'other-tenant@example.test'),
+					reverseBody.Resources.some((row) => row.userName === 'other-workspace@example.test'),
 				).toBe(true);
 			},
 		);
@@ -1838,30 +1834,35 @@ describe('Generated application security', () => {
 		expect(body.token.startsWith('strp_')).toBe(true);
 	});
 
-	test('cookie login still works for a user in another tenant', async () => {
-		await sql.unsafe('INSERT INTO tenant (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING', [
+	test('cookie login still works for a user in another workspace', async () => {
+		await sql.unsafe('INSERT INTO workspaces (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING', [
 			'second',
 		]);
-		const tenants = (await sql.unsafe('SELECT id FROM tenant WHERE slug = $1', [
+		const workspaces = (await sql.unsafe('SELECT id FROM workspaces WHERE slug = $1', [
 			'second',
 		])) as Array<{ id: number }>;
 
-		const tenantId = tenants[0]?.id;
+		const workspaceId = workspaces[0]?.id;
 
-		expect(tenantId).toBeTruthy();
+		expect(workspaceId).toBeTruthy();
 		const demo = (await sql.unsafe('SELECT password FROM users WHERE email = $1', [
 			'demo@example.com',
 		])) as Array<{ password: string }>;
 
 		await sql.unsafe(
 			'INSERT INTO users (name, email, email_lookup, password, is_admin, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4) ON CONFLICT (email) DO UPDATE SET password = $3',
-			['Second Tenant', 'second-tenant@example.test', demo[0]?.password, new Date().toISOString()],
+			[
+				'Second Workspace',
+				'second-workspace@example.test',
+				demo[0]?.password,
+				new Date().toISOString(),
+			],
 		);
 		await sql.unsafe(
-			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-			 SELECT $1, id, 'member', 'active' FROM users WHERE email = 'second-tenant@example.test'
-			 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-			[tenantId],
+			`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
+			 SELECT $1, id, 'member', 'active' FROM users WHERE email = 'second-workspace@example.test'
+			 ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+			[workspaceId],
 		);
 
 		const loginPage = await fetch(`${origin}/login`);
@@ -1881,7 +1882,7 @@ describe('Generated application security', () => {
 			},
 			body: new URLSearchParams({
 				_token: csrf,
-				email: 'second-tenant@example.test',
+				email: 'second-workspace@example.test',
 				password: 'StrataDemo!ChangeMe',
 			}),
 			redirect: 'manual',
@@ -1890,7 +1891,7 @@ describe('Generated application security', () => {
 		expect(signedIn.status).toBe(302);
 		expect(signedIn.headers.get('location')).toBe('/');
 		const userRows = (await sql.unsafe('SELECT id FROM users WHERE email = $1', [
-			'second-tenant@example.test',
+			'second-workspace@example.test',
 		])) as Array<{ id: number }>;
 
 		const sessions = (await sql.unsafe('SELECT id FROM sessions WHERE user_id = $1', [
@@ -1995,7 +1996,7 @@ describe('Generated application security', () => {
 		expect(signedIn.status).toBe(302);
 	});
 
-	test('FORCE RLS hides other-tenant users and api_tokens, and every session, from a NOBYPASSRLS login role', async () => {
+	test('FORCE RLS hides other-workspace users and api_tokens, and every session, from a NOBYPASSRLS login role', async () => {
 		const role = `strata_e2e_${crypto.randomUUID().replaceAll('-', '')}`;
 
 		const password = 'strata-app-e2e-secret';
@@ -2041,14 +2042,14 @@ describe('Generated application security', () => {
 			expect(attrs[0]?.rolsuper).toBe(false);
 			expect(attrs[0]?.rolbypassrls).toBe(false);
 
-			await sql.unsafe('INSERT INTO tenant (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING', [
+			await sql.unsafe('INSERT INTO workspaces (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING', [
 				'rls-probe',
 			]);
-			const tenants = (await sql.unsafe('SELECT id FROM tenant WHERE slug = $1', [
+			const workspaces = (await sql.unsafe('SELECT id FROM workspaces WHERE slug = $1', [
 				'rls-probe',
 			])) as Array<{ id: number }>;
 
-			const otherTenantId = tenants[0]?.id;
+			const otherWorkspaceId = workspaces[0]?.id;
 
 			const demo = (await sql.unsafe('SELECT id, password FROM users WHERE email = $1', [
 				'demo@example.com',
@@ -2069,10 +2070,10 @@ describe('Generated application security', () => {
 			expect(otherUserId).toBeTruthy();
 			expect(sameUserId).toBeTruthy();
 			await sql.unsafe(
-				`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 				 VALUES ($1, $2, 'member', 'active'), (1, $3, 'member', 'active')
-				 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-				[otherTenantId, otherUserId, sameUserId],
+				 ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+				[otherWorkspaceId, otherUserId, sameUserId],
 			);
 
 			await sql.unsafe(
@@ -2084,11 +2085,11 @@ describe('Generated application security', () => {
 				['rls-same-session', sameUserId, new Date(Date.now() + 3600_000).toISOString()],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
-				[otherUserId, 'rls-other-token', 'rls-other-token-hash', otherTenantId],
+				'INSERT INTO api_tokens (user_id, name, token_hash, workspace_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, workspace_id = $4',
+				[otherUserId, 'rls-other-token', 'rls-other-token-hash', otherWorkspaceId],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
+				'INSERT INTO api_tokens (user_id, name, token_hash, workspace_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, workspace_id = $4',
 				[sameUserId, 'rls-same-token', 'rls-same-token-hash', 1],
 			);
 
@@ -2122,7 +2123,7 @@ describe('Generated application security', () => {
 			probe = new Bun.SQL(postgresUrlOptions(probeUrl.toString()));
 			probeClosed = false;
 			await probe.begin(async (appSql) => {
-				await appSql.unsafe("SELECT set_config('app.tenant_id', $1, false)", ['1']);
+				await appSql.unsafe("SELECT set_config('app.workspace_id', $1, false)", ['1']);
 				await appSql.unsafe("SELECT set_config('app.bypass_rls', $1, false)", ['false']);
 				expect(
 					(await appSql.unsafe('SELECT email FROM users WHERE email = $1', [
@@ -2147,7 +2148,7 @@ describe('Generated application security', () => {
 					])) as Array<{ name: string }>,
 				).toEqual([{ name: 'rls-same-token' }]);
 				await appSql.unsafe(
-					"SELECT set_config('app.tenant_id', '', true), set_config('app.bypass_identifier', $1, true)",
+					"SELECT set_config('app.workspace_id', '', true), set_config('app.account_identifier', $1, true)",
 					['rls-same-session'],
 				);
 				expect([

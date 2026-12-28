@@ -71,14 +71,14 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 	let forbiddenPolicyEffects = 0;
 
-	const tenant = { id: 1, slug: 'one', plan: 'free' as const, region: 'eu' as const };
+	const workspace = { id: 1, slug: 'one', plan: 'free' as const, region: 'eu' as const };
 
 	const container = new ServiceContainer();
 
 	const options: HttpPersistenceOptions = {
-		tenancy: 'rls',
+		workspaces: true,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata(ports) {
 			const find = async () => {
 				const rows = await ports.database.execute<AuthUserRecord>({
@@ -126,9 +126,9 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 			return {
 				authenticate: (request) => manager.authenticate(request),
-				memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+				memberships: async () => [{ workspace_id: 1, role: 'member' as const }],
 				workspaceAbilities: () => [],
-				tenant: async (id) => (id === 1 ? tenant : null),
+				workspace: async (id) => (id === 1 ? workspace : null),
 			};
 		},
 	};
@@ -208,7 +208,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				headers: {
 					authorization: basic,
 					'x-mfa-code': recovery,
-					'x-tenant-id': '1',
+					'x-workspace-id': '1',
 					accept: 'application/json',
 				},
 			}),
@@ -227,7 +227,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		assert.equal(sessionReads, 0, 'Basic proof cannot fall through to configured session');
 		const web = await enterTransport(kernel.route(handler, { surface: 'web' }))(
 			new Request('http://example.test/web', {
-				headers: { 'x-tenant-id': '1', accept: 'application/json' },
+				headers: { 'x-workspace-id': '1', accept: 'application/json' },
 			}),
 		);
 
@@ -238,7 +238,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					headers: {
 						authorization,
 						'x-mfa-code': recovery,
-						'x-tenant-id': '1',
+						'x-workspace-id': '1',
 						'x-user-id': '1',
 						'x-user-role': 'admin',
 						accept: 'application/json',
@@ -276,7 +276,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					assert.equal(
 						'requestRollback' in ports.database,
 						false,
-						'Identity operation starts on selected root, not normal tenant transaction',
+						'Identity operation starts on selected root, not normal workspace transaction',
 					);
 					await assert.rejects(async () =>
 						ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
@@ -304,7 +304,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 		const identityResponse = await identity(
 			new Request('http://example.test/identity', {
-				headers: { accept: 'application/json', 'x-tenant-id': '1' },
+				headers: { accept: 'application/json', 'x-workspace-id': '1' },
 			}),
 		);
 
@@ -367,7 +367,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 		try {
 			const response = await fetch(`http://127.0.0.1:${nativeServer.port}/native-owned`, {
-				headers: { accept: 'application/json', 'x-tenant-id': '1' },
+				headers: { accept: 'application/json', 'x-workspace-id': '1' },
 			});
 
 			assert.equal(response.status, 200);
@@ -452,9 +452,9 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 	let authentications = 0;
 
 	const http = createHttpPersistence(createPersistenceInvocation(app), {
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => {
 				authentications++;
@@ -463,7 +463,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 			},
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => ({ id: 1, slug: 'default' }),
+			workspace: async () => ({ id: 1, slug: 'default' }),
 		}),
 	});
 
@@ -576,7 +576,7 @@ const noIdentityMetadata: HttpPersistenceOptions['metadata'] = () => ({
 	authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
 	memberships: async () => [],
 	workspaceAbilities: () => [],
-	tenant: async () => null,
+	workspace: async () => null,
 });
 
 for (const mode of ['missing', 'rejected'] as const) {
@@ -588,9 +588,9 @@ for (const mode of ['missing', 'rejected'] as const) {
 		let handlers = 0;
 
 		const fixture = await compositionFixture({
-			tenancy: 'none',
+			workspaces: false,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata: (ports) => {
 				metadataCalls++;
 
@@ -649,8 +649,8 @@ for (const mode of ['missing', 'rejected'] as const) {
 	});
 }
 
-test('HTTP SCIM callback uses its selected session and a detached tenant snapshot with system actor', async () => {
-	const tenant = { id: 3, slug: 'scim-three', metadata: { tags: ['original'] } };
+test('HTTP SCIM callback uses its selected session and a detached workspace snapshot with system actor', async () => {
+	const workspace = { id: 3, slug: 'scim-three', metadata: { tags: ['original'] } };
 
 	let callbacks = 0;
 
@@ -658,9 +658,9 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 
 	const fixture = await compositionFixture(
 		{
-			tenancy: 'rls',
+			workspaces: true,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata: (ports) => {
 				normalMetadata++;
 
@@ -675,13 +675,13 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 					7,
 				);
 
-				return tenant;
+				return workspace;
 			},
 		},
 		() => {
-			tenant.id = 99;
-			tenant.slug = 'mutated';
-			tenant.metadata.tags.push('mutated');
+			workspace.id = 99;
+			workspace.slug = 'mutated';
+			workspace.metadata.tags.push('mutated');
 		},
 	);
 
@@ -689,13 +689,13 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 		const response = await enterTransport(
 			fixture.kernel.route(
 				async (request, ports) => {
-					assert.deepEqual(ports.established.tenant, {
+					assert.deepEqual(ports.established.workspace, {
 						id: 3,
 						slug: 'scim-three',
 						metadata: { tags: ['original'] },
 					});
-					assert.equal(Object.isFrozen(ports.established.tenant), true);
-					assert.equal(currentTenant(), ports.established.tenant);
+					assert.equal(Object.isFrozen(ports.established.workspace), true);
+					assert.equal(currentWorkspace(), ports.established.workspace);
 					assert.equal(await ports.auth.user(request), null);
 					assert.deepEqual(await ports.auth.resolveWithSource(request), {
 						user: null,
@@ -720,18 +720,18 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 			fixture.envelopes.map((envelope) => ({
 				phase: envelope.metadata?.phase,
 				actor: envelope.actor,
-				tenant: envelope.tenant,
+				workspace: envelope.workspace,
 			})),
 			[
 				{
 					phase: 'metadata',
 					actor: { kind: 'system', policy: 'http.identity-metadata' },
-					tenant: undefined,
+					workspace: undefined,
 				},
 				{
 					phase: 'business',
 					actor: { kind: 'system', policy: 'http.scim' },
-					tenant: { id: 3 },
+					workspace: { id: 3 },
 				},
 			],
 		);
@@ -741,15 +741,15 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 	}
 });
 
-test('HTTP mismatched tenant lookup is denied before business invocation or SQL', async () => {
+test('HTTP mismatched workspace lookup is denied before business invocation or SQL', async () => {
 	let handlers = 0;
 
 	let resolutions = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'rls',
+		workspaces: true,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => ({
 				status: 'authenticated',
@@ -758,7 +758,7 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 			}),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async (id) => {
+			workspace: async (id) => {
 				resolutions++;
 
 				return { id: id + 1, slug: 'wrong' };
@@ -795,7 +795,7 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 	}
 });
 
-test('identity routes cannot select tenant policy or submit its business SQL', async () => {
+test('identity routes cannot select workspace policy or submit its business SQL', async () => {
 	let attempted = 0;
 
 	let admitted = 0;
@@ -803,9 +803,9 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 	let policyDenial: unknown;
 
 	const fixture = await compositionFixture({
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: noIdentityMetadata,
 	});
 
@@ -817,7 +817,7 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 					try {
 						return await ports.policy.run(
 							ports.database,
-							{ kind: 'tenant', tenantId: 1 },
+							{ kind: 'workspace', workspaceId: 1 },
 							async (child) => {
 								admitted++;
 								await child.execute({
@@ -855,7 +855,7 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 test('established auth user and membership snapshots restore through nested and competing HTTP requests', async () => {
 	const { establishedAuthReader } = await import('#core/auth/authReader');
 
-	const { currentOrgRole } = await import('#core/auth/membershipContext');
+	const { currentWorkspaceRole } = await import('#core/auth/membershipContext');
 
 	const { bounded, deferred } = await import('../fixtures/applicationOwnershipSupport');
 
@@ -866,9 +866,9 @@ test('established auth user and membership snapshots restore through nested and 
 	let authentications = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async (request) => {
 				authentications++;
@@ -884,9 +884,9 @@ test('established auth user and membership snapshots restore through nested and 
 					credentialSource: 'session',
 				};
 			},
-			memberships: async (user) => [{ organization_id: user.id * 10, role: 'member' }],
+			memberships: async (user) => [{ workspace_id: user.id * 10, role: 'member' }],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	});
 
@@ -903,7 +903,7 @@ test('established auth user and membership snapshots restore through nested and 
 				const assertOwned = async () => {
 					assert.equal(await establishedAuthReader.user(), snapshot);
 					assert.equal(await ports.auth.user(request), snapshot);
-					assert.equal(currentOrgRole(id * 10), 'member');
+					assert.equal(currentWorkspaceRole(id * 10), 'member');
 					await assert.rejects(ports.auth.user(new Request(request.url)), /scope mismatch/);
 				};
 
@@ -952,7 +952,7 @@ test('established auth user and membership snapshots restore through nested and 
 			[1, 2, 11, 12],
 		);
 		await assert.rejects(establishedAuthReader.user(), /scope mismatch/);
-		assert.equal(currentOrgRole(10), null);
+		assert.equal(currentWorkspaceRole(10), null);
 	} finally {
 		entered.resolve();
 		await fixture.close();
@@ -963,9 +963,9 @@ test('a failing membership lookup refuses the request before its handler', async
 	let handled = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => ({
 				status: 'authenticated',
@@ -976,7 +976,7 @@ test('a failing membership lookup refuses the request before its handler', async
 				throw new Error('membership store unavailable');
 			},
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	});
 
@@ -1040,9 +1040,9 @@ test('owned HTTP business admission carries detached principal claims and never 
 
 	container.set(HTTP_PERSISTENCE_OPTIONS, {
 		csrf: csrfOptionsFromEnvironment(process.env),
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => {
 				authentications++;
@@ -1053,7 +1053,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 			},
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	} satisfies HttpPersistenceOptions);
 	const kernel = createHttpKernel({
@@ -1068,11 +1068,11 @@ test('owned HTTP business admission carries detached principal claims and never 
 			async (request, ports) => {
 				const actor = present(envelopes.at(-1)).actor;
 
-				assert.deepEqual(ports.established.tenant, DEFAULT_TENANT);
-				assert.notEqual(ports.established.tenant, DEFAULT_TENANT);
-				assert.equal(currentTenant(), ports.established.tenant);
-				// A single-tenant execution must not stamp its display default onto durable events.
-				assert.equal(present(envelopes.at(-1)).tenant, undefined);
+				assert.deepEqual(ports.established.workspace, DEFAULT_WORKSPACE);
+				assert.notEqual(ports.established.workspace, DEFAULT_WORKSPACE);
+				assert.equal(currentWorkspace(), ports.established.workspace);
+				// An execution without workspaces must not stamp its display default onto durable events.
+				assert.equal(present(envelopes.at(-1)).workspace, undefined);
 
 				if (user) {
 					assert.deepEqual(actor, {
@@ -1108,7 +1108,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 								throw new Error('Guest identifier policy must never be admitted');
 							},
 						),
-						/Business routes allow only their established tenant database policy/,
+						/Business routes allow only their established workspace database policy/,
 					);
 				}
 
@@ -1148,19 +1148,19 @@ test('owned HTTP business admission carries detached principal claims and never 
 	}
 });
 
-import { DEFAULT_TENANT } from '#core/tenant/requestTenant';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { DEFAULT_WORKSPACE } from '#core/workspace/requestWorkspace';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { enterTransport } from '../helpers/enterTransport';
 import { openingRoute } from '../helpers/openingRoute';
 
-test('malformed public SCIM metadata never admits business work or substitutes a default tenant', async () => {
+test('malformed public SCIM metadata never admits business work or substitutes a default workspace', async () => {
 	const invalid: unknown[] = [
 		null,
 		undefined,
 		false,
-		'tenant',
+		'workspace',
 		1,
 		[],
 		{ id: 0, slug: 'zero' },
@@ -1184,9 +1184,9 @@ test('malformed public SCIM metadata never admits business work or substitutes a
 	let handlers = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'rls',
+		workspaces: true,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: (ports) => {
 			normalMetadata++;
 
@@ -1208,7 +1208,7 @@ test('malformed public SCIM metadata never admits business work or substitutes a
 					params: [],
 				});
 
-				return new Response('Malformed tenant admitted', { status: 200 });
+				return new Response('Malformed workspace admitted', { status: 200 });
 			},
 			{ scim: [] },
 		),
@@ -1232,19 +1232,19 @@ test('malformed public SCIM metadata never admits business work or substitutes a
 			assert.deepEqual(
 				fixture.envelopes
 					.slice(before)
-					.map((envelope) => ({ phase: envelope.metadata?.phase, tenant: envelope.tenant })),
-				[{ phase: 'metadata', tenant: undefined }],
+					.map((envelope) => ({ phase: envelope.metadata?.phase, workspace: envelope.workspace })),
+				[{ phase: 'metadata', workspace: undefined }],
 				'No business envelope means no business policy, SQL or handler admission',
 			);
 			assert.deepEqual(await fixture.rows(), []);
-			assert.equal(currentTenant(), null);
+			assert.equal(currentWorkspace(), null);
 		}
 	} finally {
 		await fixture.close();
 	}
 });
 
-test('ordinary selected tenant snapshots validate before equality and retain detached opaque extensions', async () => {
+test('ordinary selected workspace snapshots validate before equality and retain detached opaque extensions', async () => {
 	let idReads = 0;
 
 	let slugReads = 0;
@@ -1260,7 +1260,7 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 		values: new Map([['key', 'value']]),
 	};
 
-	const tenant = {
+	const workspace = {
 		get id() {
 			idReads++;
 
@@ -1278,9 +1278,9 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 
 	const fixture = await compositionFixture(
 		{
-			tenancy: 'rls',
+			workspaces: true,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata: () => ({
 				authenticate: async () => {
 					authentications++;
@@ -1291,12 +1291,12 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 						credentialSource: 'session',
 					};
 				},
-				memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+				memberships: async () => [{ workspace_id: 1, role: 'member' as const }],
 				workspaceAbilities: () => [],
-				tenant: async () => {
+				workspace: async () => {
 					resolutions++;
 
-					return tenant;
+					return workspace;
 				},
 			}),
 		},
@@ -1311,19 +1311,23 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 		const response = await enterTransport(
 			fixture.kernel.route(
 				async (_request, ports) => {
-					assert.equal(ports.established.tenant.id, 1);
-					assert.equal(ports.established.tenant.slug, '', 'String slug need not be nonempty');
-					assert.equal('plan' in ports.established.tenant, false, 'Only declared fields are kept');
-					assert.equal('region' in ports.established.tenant, false);
-					assert.deepEqual(ports.established.tenant.metadata, {
+					assert.equal(ports.established.workspace.id, 1);
+					assert.equal(ports.established.workspace.slug, '', 'String slug need not be nonempty');
+					assert.equal(
+						'plan' in ports.established.workspace,
+						false,
+						'Only declared fields are kept',
+					);
+					assert.equal('region' in ports.established.workspace, false);
+					assert.deepEqual(ports.established.workspace.metadata, {
 						arbitraryPlan: 'custom',
 						tags: ['original'],
 						at: new Date('2026-01-01T00:00:00Z'),
 						values: new Map([['key', 'value']]),
 					});
-					assert.notEqual(ports.established.tenant.metadata, extension);
-					assert.equal(Object.isFrozen(ports.established.tenant), true);
-					assert.equal(currentTenant(), ports.established.tenant);
+					assert.notEqual(ports.established.workspace.metadata, extension);
+					assert.equal(Object.isFrozen(ports.established.workspace), true);
+					assert.equal(currentWorkspace(), ports.established.workspace);
 					await ports.database.execute({
 						text: 'INSERT INTO composition_rows VALUES (1)',
 						params: [],
@@ -1340,16 +1344,16 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 			{ idReads, slugReads, resolutions, authentications },
 			{ idReads: 1, slugReads: 1, resolutions: 1, authentications: 1 },
 		);
-		assert.deepEqual(fixture.envelopes.at(-1)?.tenant, { id: 1 });
+		assert.deepEqual(fixture.envelopes.at(-1)?.workspace, { id: 1 });
 		assert.equal(fixture.envelopes.at(-1)?.actor?.kind, 'principal');
 		assert.deepEqual(await fixture.rows(), [{ id: 1 }]);
-		assert.equal(currentTenant(), null);
+		assert.equal(currentWorkspace(), null);
 	} finally {
 		await fixture.close();
 	}
 });
 
-test('ordinary metadata preserves missing-tenant refusal and rejects malformed selected tenant shape', async () => {
+test('ordinary metadata preserves missing-workspace refusal and rejects malformed selected workspace shape', async () => {
 	let returned: unknown;
 
 	let resolutions = 0;
@@ -1357,9 +1361,9 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 	let handlers = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'rls',
+		workspaces: true,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => ({
 				status: 'authenticated',
@@ -1368,7 +1372,7 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 			}),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => {
+			workspace: async () => {
 				resolutions++;
 
 				return returned as never;
@@ -1381,7 +1385,7 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 			async () => {
 				handlers++;
 
-				return new Response('Unexpected tenant');
+				return new Response('Unexpected workspace');
 			},
 			{ surface: 'api' },
 		),
@@ -1427,9 +1431,9 @@ test('HTTP metadata rejects invalid and malformed auth outcomes before entering 
 			handled = 0;
 
 		const fixture = await compositionFixture({
-			tenancy: 'none',
+			workspaces: false,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata: () => ({
 				authenticate: async () => outcome as import('#core/auth/guard').AuthOutcome,
 				memberships: async () => {
@@ -1438,7 +1442,7 @@ test('HTTP metadata rejects invalid and malformed auth outcomes before entering 
 					return [];
 				},
 				workspaceAbilities: () => [],
-				tenant: async () => null,
+				workspace: async () => null,
 			}),
 		});
 
@@ -1481,9 +1485,9 @@ test('invalid owned session cookies expire on denial without admitting or downgr
 	};
 
 	const fixture = await compositionFixture({
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		invalidSessionCookie: cookie,
 		metadata: () => ({
 			authenticate: async (request) =>
@@ -1496,7 +1500,7 @@ test('invalid owned session cookies expire on denial without admitting or downgr
 				return [];
 			},
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	});
 
@@ -1594,9 +1598,9 @@ for (const scenario of [
 		let handled = 0;
 
 		const fixture = await compositionFixture({
-			tenancy: 'none',
+			workspaces: false,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			invalidSessionCookie: {
 				name: 'owner_session',
 				expiredHeader: 'owner_session=; Path=/; Max-Age=0',
@@ -1605,7 +1609,7 @@ for (const scenario of [
 				authenticate: async () => scenario.outcome,
 				memberships: async () => [],
 				workspaceAbilities: () => [],
-				tenant: async () => null,
+				workspace: async () => null,
 			}),
 		});
 

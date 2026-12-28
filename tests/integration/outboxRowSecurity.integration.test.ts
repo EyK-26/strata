@@ -23,7 +23,7 @@ import {
 	type SqlOutbox,
 } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -38,15 +38,17 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
-const tenant = { id: 101, slug: 'outbox', metadata: { plan: 'free', region: 'eu' } };
+const workspace = { id: 101, slug: 'outbox', metadata: { plan: 'free', region: 'eu' } };
 
-/** Reports the tenant of the context it is called in. */
-const TENANT_PROBE = createServiceToken<{ tenant(): number | null }>('fixture.outbox-tenant-probe');
+/** Reports the workspace of the context it is called in. */
+const WORKSPACE_PROBE = createServiceToken<{ workspace(): number | null }>(
+	'fixture.outbox-workspace-probe',
+);
 
 /** The application container the outbox's listeners receive as `services`. */
 const listenerServices = new ServiceContainer();
 
-listenerServices.set(TENANT_PROBE, { tenant: () => currentTenant()?.id ?? null });
+listenerServices.set(WORKSPACE_PROBE, { workspace: () => currentWorkspace()?.id ?? null });
 
 // Kernel execution failures retain native timeout evidence in their causal tree.
 function failureErrors(error: unknown): Error[] {
@@ -131,12 +133,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		options?: TransactionOptions,
 	) => run((database) => database.transaction(work, options));
 
-	const runWithTenantDatabase = <T>(
-		value: typeof tenant,
+	const runWithWorkspaceDatabase = <T>(
+		value: typeof workspace,
 		work: (selected: TransactionSession) => T | Promise<T>,
 	) =>
-		invoke({ kind: 'command', tenant: { id: value.id } }, ({ database, policy }) =>
-			policy.run(database, { kind: 'tenant', tenantId: value.id }, work),
+		invoke({ kind: 'command', workspace: { id: value.id } }, ({ database, policy }) =>
+			policy.run(database, { kind: 'workspace', workspaceId: value.id }, work),
 		);
 
 	const runWithOperations = <T>(work: (selected: TransactionSession) => T | Promise<T>) =>
@@ -153,7 +155,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		name: string,
 		payload: unknown,
 		options: { id?: string } = {},
-	) => outbox.publish(selected, name, payload, { ...options, tenantId: tenant.id });
+	) => outbox.publish(selected, name, payload, { ...options, workspaceId: workspace.id });
 
 	// Hold the application's actual native pool, with explicit selected transactions.
 	const saturate = async (transaction: typeof runInTransaction = runInTransaction) => {
@@ -221,9 +223,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		expect(role.rolbypassrls).toBe(false);
 		await migration.up(admin);
 		await admin.unsafe(`GRANT SELECT, INSERT, UPDATE ON strata_outbox_event, strata_outbox_delivery TO "${role.role}";
-      CREATE TABLE effects (event_id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL);
+      CREATE TABLE effects (event_id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL);
       ALTER TABLE effects ENABLE ROW LEVEL SECURITY; ALTER TABLE effects FORCE ROW LEVEL SECURITY;
-      CREATE POLICY tenant_scope ON effects USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer);
+      CREATE POLICY workspace_scope ON effects USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::integer);
       GRANT SELECT, INSERT ON effects TO "${role.role}";`);
 		const connection = { url: workerUrl, max: 8 };
 
@@ -234,8 +236,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				invoke: (input, work, options) => operationsInvoke(input, work, options),
 			},
 			connection: 'main',
-			tenancy: 'rls',
-			resolveTenant: async () => tenant,
+			workspaces: true,
+			resolveWorkspace: async () => workspace,
 			services: listenerServices,
 			listeners: [
 				{
@@ -318,7 +320,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			expect(empty.states.every((row) => row.count === 0)).toBe(true);
 			await admin.unsafe(
-				`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1, 'private-token')`,
+				`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at, publication_token) VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1, 'private-token')`,
 			);
 			for (const [listener, status, available, lease] of [
 				['due1', 'pending', 1, null],
@@ -452,19 +454,22 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			expect(settings?.timeout).toBe('0');
 			expect(settings?.bypass === 'true').toBe(false);
-			await runWithTenantDatabase(tenant, async (selected) => {
+			await runWithWorkspaceDatabase(workspace, async (selected) => {
 				await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
 				const duringBusiness = await collector.collect();
 
 				expect(duringBusiness.states.map(({ state, count }) => ({ state, count }))).toEqual(
 					snapshot.states.map(({ state, count }) => ({ state, count })),
 				);
-				const [retainedScope] = await selected.execute<{ tenant: string; bypass: string | null }>({
-					text: "SELECT current_setting('app.tenant_id',true) AS tenant,current_setting('app.bypass_rls',true) AS bypass",
+				const [retainedScope] = await selected.execute<{
+					workspace: string;
+					bypass: string | null;
+				}>({
+					text: "SELECT current_setting('app.workspace_id',true) AS workspace,current_setting('app.bypass_rls',true) AS bypass",
 					params: [],
 				});
 
-				expect(retainedScope?.tenant).toBe('101');
+				expect(retainedScope?.workspace).toBe('101');
 				expect(retainedScope?.bypass).not.toBe('true');
 			});
 			await runWithOperations(async (selected) => {
@@ -497,7 +502,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	test('operations on RLS tables seek indexes instead of scanning completed history', async () => {
 		await admin.unsafe(
-			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
+			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at, publication_token) VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
 		);
 		try {
 			await admin.unsafe(`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
@@ -657,25 +662,29 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		);
 	});
 
-	test('a transaction waits for a saturated pool and keeps restricted-role tenant scopes', async () => {
+	test('a transaction waits for a saturated pool and keeps restricted-role workspace scopes', async () => {
 		const reserved = await saturate();
 
 		const operation = invoke(
-			{ kind: 'command', tenant: { id: tenant.id } },
+			{ kind: 'command', workspace: { id: workspace.id } },
 			({ database, policy }) =>
 				database.transaction(async (selected) => {
-					await policy.run(selected, { kind: 'tenant', tenantId: tenant.id }, async (scoped) => {
-						const db = sessionSql(scoped);
+					await policy.run(
+						selected,
+						{ kind: 'workspace', workspaceId: workspace.id },
+						async (scoped) => {
+							const db = sessionSql(scoped);
 
-						const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
-							"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
-						);
+							const [settings] = await db.unsafe<{ bypass: string; workspace: string }>(
+								"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.workspace_id', true) AS workspace",
+							);
 
-						expect(settings?.tenant).toBe('101');
-						expect(settings?.bypass).not.toBe('true');
-						await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
-						await Bun.sleep(20);
-					});
+							expect(settings?.workspace).toBe('101');
+							expect(settings?.bypass).not.toBe('true');
+							await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
+							await Bun.sleep(20);
+						},
+					);
 				}),
 		);
 
@@ -704,7 +713,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	async function managedWorker() {
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'rls',
+			workspaces: true,
 			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
 			invoke: (...args) => createPersistenceInvocation(managed)(...args),
 			operations: {
@@ -766,7 +775,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		}
 	});
 
-	test('managed configured worker preserves tenant extensions and restricted-role RLS', async () => {
+	test('managed configured worker preserves workspace extensions and restricted-role RLS', async () => {
 		const id = 'managed-configured';
 
 		let observed: unknown;
@@ -775,7 +784,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'rls',
+			workspaces: true,
 			leaseMs: 300,
 			invoke: (input, work) => createPersistenceInvocation(managed)(input, work),
 			operations: {
@@ -783,7 +792,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				invoke: (input, work, options) =>
 					createPersistenceInvocation(managed, operationsSession)(input, work, options),
 			},
-			resolveTenant: async () => tenant,
+			resolveWorkspace: async () => workspace,
 			listeners: [
 				{
 					name: 'effect',
@@ -791,12 +800,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 					async handle(event, { database }) {
 						const db = sessionSql(database);
 
-						observed = currentTenant();
-						const [scope] = await db.unsafe<{ tenant_id: string }>(
-							"SELECT current_setting('app.tenant_id') AS tenant_id",
+						observed = currentWorkspace();
+						const [scope] = await db.unsafe<{ workspace_id: string }>(
+							"SELECT current_setting('app.workspace_id') AS workspace_id",
 						);
 
-						expect(scope?.tenant_id).toBe('101');
+						expect(scope?.workspace_id).toBe('101');
 						await db.unsafe('INSERT INTO effects VALUES ($1, $2)', [event.id, 101]);
 					},
 				},
@@ -820,8 +829,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		await managed.start();
 		const publisher = make(async () => {});
 
-		await runWithTenantDatabase(tenant, (selected) =>
-			publisher.publish(selected, 'order', {}, { id, tenantId: tenant.id }),
+		await runWithWorkspaceDatabase(workspace, (selected) =>
+			publisher.publish(selected, 'order', {}, { id, workspaceId: workspace.id }),
 		);
 		const running = runOutboxWorkerCommand({
 			boot: () => ({ application: managed, outboxWorker: worker }),
@@ -847,13 +856,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				await Bun.sleep(10);
 			}
 
-			expect(observed).toEqual(tenant);
+			expect(observed).toEqual(workspace);
 			expect(await pool.unsafe('SELECT * FROM effects WHERE event_id=$1', [id])).toEqual([]);
-			await runWithTenantDatabase(tenant, async (selected) => {
+			await runWithWorkspaceDatabase(workspace, async (selected) => {
 				const db = sessionSql(selected);
 
 				expect(await db.unsafe('SELECT * FROM effects WHERE event_id=$1', [id])).toEqual([
-					{ event_id: id, tenant_id: 101 },
+					{ event_id: id, workspace_id: 101 },
 				]);
 			});
 		} finally {
@@ -864,31 +873,31 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		}
 	});
 
-	test('tenant publication rolls back atomically and delivery runs with captured RLS scope', async () => {
+	test('workspace publication rolls back atomically and delivery runs with captured RLS scope', async () => {
 		const outbox = make(async (event, { database, services }) => {
 			const db = sessionSql(database);
 
-			expect(currentTenant()?.id).toBe(tenant.id);
-			// Application services resolve inside the delivery's tenant context.
-			expect(services.resolve(TENANT_PROBE).tenant()).toBe(tenant.id);
+			expect(currentWorkspace()?.id).toBe(workspace.id);
+			// Application services resolve inside the delivery's workspace context.
+			expect(services.resolve(WORKSPACE_PROBE).workspace()).toBe(workspace.id);
 			expect(services.has(DATABASE_MANAGER_TOKEN)).toBe(false);
-			const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
-				"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
+			const [settings] = await db.unsafe<{ bypass: string; workspace: string }>(
+				"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.workspace_id', true) AS workspace",
 			);
 
-			expect(settings?.tenant).toBe('101');
+			expect(settings?.workspace).toBe('101');
 			expect(settings?.bypass).not.toBe('true');
 			await db.unsafe('INSERT INTO effects VALUES ($1, $2) ON CONFLICT DO NOTHING', [
 				event.id,
-				tenant.id,
+				workspace.id,
 			]);
-			expect(await db.unsafe('SELECT * FROM effects WHERE tenant_id <> $1', [tenant.id])).toEqual(
-				[],
-			);
+			expect(
+				await db.unsafe('SELECT * FROM effects WHERE workspace_id <> $1', [workspace.id]),
+			).toEqual([]);
 		});
 
 		await expect(
-			runWithTenantDatabase(tenant, async (selected) => {
+			runWithWorkspaceDatabase(workspace, async (selected) => {
 				await publish(selected, 'order', 1, { id: 'rolled-back' });
 				throw new Error('rollback');
 			}),
@@ -896,11 +905,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		expect(Array.from(await admin.unsafe<unknown[]>('SELECT * FROM strata_outbox_event'))).toEqual(
 			[],
 		);
-		await runWithTenantDatabase(tenant, (selected) =>
+		await runWithWorkspaceDatabase(workspace, (selected) =>
 			publish(selected, 'order', 1, { id: 'committed' }),
 		);
 		expect(Array.from(await admin.unsafe<unknown[]>('SELECT * FROM effects'))).toEqual([]);
-		// Anonymous/current-tenant RLS cannot inspect another tenant's delivery.
+		// Anonymous/current-workspace RLS cannot inspect another workspace's delivery.
 		expect(
 			await runInTransaction((selected) =>
 				sessionSql(selected).unsafe('SELECT * FROM strata_outbox_event'),
@@ -908,7 +917,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		).toEqual([]);
 		expect(await outbox.processNext()).toBe(true);
 		expect(Array.from(await admin.unsafe<unknown[]>('SELECT * FROM effects'))).toEqual([
-			{ event_id: 'committed', tenant_id: 101 },
+			{ event_id: 'committed', workspace_id: 101 },
 		]);
 		expect(
 			await runWithOperations((selected) => outbox.getDelivery(selected, 'committed', 'effect')),
@@ -920,11 +929,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		const id = 'inspection-private';
 
 		try {
-			await runWithTenantDatabase(tenant, (selected) =>
+			await runWithWorkspaceDatabase(workspace, (selected) =>
 				publish(selected, 'order', { secret: 'not-in-snapshot' }, { id }),
 			);
 			expect(
-				await runWithTenantDatabase(tenant, (selected) =>
+				await runWithWorkspaceDatabase(workspace, (selected) =>
 					outbox.getDelivery(selected, id, 'effect'),
 				),
 			).toEqual({
@@ -933,7 +942,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				maxAttempts: 5,
 			});
 			expect(
-				await runWithTenantDatabase({ ...tenant, id: 102 }, (selected) =>
+				await runWithWorkspaceDatabase({ ...workspace, id: 102 }, (selected) =>
 					outbox.getDelivery(selected, id, 'effect'),
 				),
 			).toBeNull();
@@ -947,7 +956,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				attempts: 0,
 				maxAttempts: 5,
 			});
-			await runWithTenantDatabase(tenant, async (selected) => {
+			await runWithWorkspaceDatabase(workspace, async (selected) => {
 				const db = sessionSql(selected);
 
 				await outbox.getDelivery(selected, id, 'effect');
@@ -961,11 +970,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await admin.unsafe('DELETE FROM strata_outbox_event WHERE id=$1', [id]);
 		}
 	});
-	test('three workers claim independently; listener retry rolls back its tenant writes', async () => {
+	test('three workers claim independently; listener retry rolls back its workspace writes', async () => {
 		const outbox = make(async (event, { database }) => {
 			const db = sessionSql(database);
 
-			await db.unsafe('INSERT INTO effects VALUES ($1, $2)', [event.id, tenant.id]);
+			await db.unsafe('INSERT INTO effects VALUES ($1, $2)', [event.id, workspace.id]);
 
 			if (event.id === 'retry') {
 				throw new Error('redacted');
@@ -973,7 +982,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		});
 
 		for (const id of ['parallel-1', 'parallel-2', 'retry']) {
-			await runWithTenantDatabase(tenant, (selected) => publish(selected, 'order', 1, { id }));
+			await runWithWorkspaceDatabase(workspace, (selected) =>
+				publish(selected, 'order', 1, { id }),
+			);
 		}
 
 		const claims = await Promise.all([
@@ -1007,11 +1018,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		const outbox = make(async (event) => {
 			await admin.unsafe('INSERT INTO effects VALUES ($1, $2) ON CONFLICT DO NOTHING', [
 				event.id,
-				tenant.id,
+				workspace.id,
 			]);
 		});
 
-		await runWithTenantDatabase(tenant, (selected) =>
+		await runWithWorkspaceDatabase(workspace, (selected) =>
 			publish(selected, 'order', { value: 7 }, { id: 'crash' }),
 		);
 		const proc = Bun.spawn(
@@ -1064,11 +1075,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await proc.exited;
 			expect(
 				Array.from(
-					await admin.unsafe<{ event_id: string; tenant_id: number }[]>(
-						"SELECT event_id, tenant_id FROM effects WHERE event_id='crash'",
+					await admin.unsafe<{ event_id: string; workspace_id: number }[]>(
+						"SELECT event_id, workspace_id FROM effects WHERE event_id='crash'",
 					),
 				),
-			).toEqual([{ event_id: 'crash', tenant_id: tenant.id }]);
+			).toEqual([{ event_id: 'crash', workspace_id: workspace.id }]);
 			const [interrupted] = await admin.unsafe<{ status: string; attempts: number }[]>(
 				"SELECT status, attempts FROM strata_outbox_delivery WHERE event_id='crash'",
 			);
@@ -1134,14 +1145,14 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'rls',
+			workspaces: true,
 			leaseMs: expires ? 1_500 : 60_000,
 			invoke: (...args) => createPersistenceInvocation(application)(...args),
 			operations: {
 				connection: 'operations',
 				invoke: (...args) => createPersistenceInvocation(application, operationsSession)(...args),
 			},
-			resolveTenant: async () => tenant,
+			resolveWorkspace: async () => workspace,
 			listeners: [
 				{
 					name: 'finish-proof',
@@ -1176,9 +1187,12 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 		const outbox = await application.run((scope) => scope.resolve(bindings.token));
 
 		const publish = (id: string) =>
-			invoke({ kind: 'command', tenant: { id: tenant.id } }, (ports) =>
-				ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
-					outbox.publish(selected, 'finish.created', {}, { tenantId: tenant.id, id }),
+			invoke({ kind: 'command', workspace: { id: workspace.id } }, (ports) =>
+				ports.policy.run(
+					ports.database,
+					{ kind: 'workspace', workspaceId: workspace.id },
+					(selected) =>
+						outbox.publish(selected, 'finish.created', {}, { workspaceId: workspace.id, id }),
 				),
 			);
 

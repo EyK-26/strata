@@ -6,12 +6,12 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { postgresAdminTest } from '../helpers/infrastructure';
 
-for (const tenancy of ['none', 'rls'] as const) {
+for (const workspaces of [false, true]) {
 	postgresAdminTest(
-		`installed browser verification resumes only the matching signed-in account (${tenancy})`,
+		`installed browser verification resumes only the matching signed-in account ${workspaces ? 'with' : 'without'} workspaces`,
 		async () => {
 			const fixture = await createGeneratedSecurityApp(
-				tenancy,
+				workspaces,
 				['--frontend=react', '--cache=array', '--queue=sync', '--mail=log'],
 				{ runtimeRole: 'dedicated' },
 			);
@@ -31,7 +31,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 							TEST_DATABASE_URL: fixture.runtimeUrl,
 							TEST_OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 							TEST_MIGRATION_DATABASE_URL: fixture.migrationUrl,
-							TENANCY_DRIVER: tenancy,
 							APP_KEY_PREFIX: 'verification-journey',
 							SESSION_SECRET: `${crypto.randomUUID()}${crypto.randomUUID()}`,
 							TOKEN_HASH_PEPPER: `${crypto.randomUUID()}${crypto.randomUUID()}`,

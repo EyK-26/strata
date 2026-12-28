@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { SQL } from 'bun';
 import type { Browser, Locator, Page, Response as BrowserResponse } from 'playwright';
@@ -23,21 +24,29 @@ import { publicAuthFlags } from '../tests/helpers/starterFixture';
 import { applicationSpecifier } from './generated-app.ts';
 import { launchChromium } from './playwright-chromium';
 
-const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
-
-const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
+const {
+	values: { auth, frontend, mfa, workspaces },
+} = parseArgs({
+	options: {
+		auth: { type: 'string' },
+		frontend: { type: 'string' },
+		mfa: { type: 'boolean', default: false },
+		workspaces: { type: 'boolean', default: false },
+	},
+});
 
 assert.ok(auth === 'cookie' || auth === 'cookie-token');
 assert.equal(frontend, 'react');
 
-const mfa = process.argv.includes('--mfa');
-
-const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) ?? 'none';
-
-assert.ok(tenancy === 'none' || tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(
-	tenancy,
-	[...publicAuthFlags(auth), `--tenancy=${tenancy}`, '--cache=array', '--queue=sync', '--mail=log'],
+	workspaces,
+	[
+		...publicAuthFlags(auth),
+		...(workspaces ? ['--workspaces'] : []),
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+	],
 	{ runtimeRole: 'dedicated' },
 );
 
@@ -68,7 +77,6 @@ const env = {
 		lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
 	}),
 	AUTH_DEV_HEADERS: 'true',
-	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };
 
@@ -274,11 +282,11 @@ import type {Database} from '@getstrata/framework/database';
 import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
+const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${workspaces ? ',workspace:{id:1}' : ''}};
 let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
- await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
+ await app.invoke(envelope,async({database${workspaces ? ',policy' : ''}})=>{
   const mutate=async(selected:Database)=>{
    const user=await selected.model(User).where({email:'demo@example.com'}).first();assert.ok(user,'Missing fixture user');
    const active=process.argv.includes('--active');
@@ -286,7 +294,7 @@ try{
    const saved=await selected.model(User).where({id:user.get('id')}).first();
    assert.equal(saved?.get('is_active'),active);
   };
-  await ${tenancy === 'rls' ? "policy.run(database,{kind:'identifier',identifier:'demo@example.com'},mutate)" : 'mutate(database)'};
+  await ${workspaces ? "policy.run(database,{kind:'identifier',identifier:'demo@example.com'},mutate)" : 'mutate(database)'};
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'React account state probe complete'});if(!stopped.successful)throw new Error('React account owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
@@ -328,11 +336,11 @@ async function invitationJourney(
 		await admin`UPDATE workspace_memberships SET role = 'owner'
 			WHERE user_id = (SELECT id FROM users WHERE email = ${owner.email ?? ''})`;
 		// A member of another workspace, whom this workspace can also invite.
-		await admin`INSERT INTO tenant (id, slug) VALUES (900, 'elsewhere')`;
+		await admin`INSERT INTO workspaces (id, slug) VALUES (900, 'elsewhere')`;
 		await admin`INSERT INTO users SELECT (jsonb_populate_record(u,
 			'{"id": 900, "workspace_ids": [], "email": "away@example.test", "email_lookup": "away@example.test"}')).*
 			FROM users u WHERE email = ${owner.email ?? ''}`;
-		await admin`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+		await admin`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 			VALUES (900, 900, 'member', 'active')`;
 	} finally {
 		await admin.close();
@@ -540,17 +548,16 @@ import {defineRoutes,get,post,type Context} from '@getstrata/framework/routes';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes:defineRoutes({
 identity:get('/acceptance-identity',({user}:Context)=>Response.json({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
-notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=(await request.json()) as {body:string};const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return Response.json(note.toObject(),{status:201});},{auth:'required'})
+notes:post('/acceptance-notes',async({request,database,workspace}:Context)=>{const input=(await request.json()) as {body:string};const note=await database.model(Note).create({body:input.body${workspaces ? ',workspace_id:workspace.id' : ''}});return Response.json(note.toObject(),{status:201});},{auth:'required'})
 }),webRoutes:defineRoutes({
 cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><title>Cache policy</title>',{
   headers:{'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},
 }),{auth:'required'})
 })} satisfies AppModule;`,
 	);
-	await installQualificationNotes(fixture.app, tenancy);
-	const TENANCY_ENABLED = tenancy !== 'none';
+	await installQualificationNotes(fixture.app, workspaces);
 
-	const qualificationModule = qualificationNotesModule(TENANCY_ENABLED);
+	const qualificationModule = qualificationNotesModule(workspaces);
 
 	await mkdir(join(fixture.app, 'src/modules/notes'));
 	await writeFile(join(fixture.app, 'src/modules/notes/index.ts'), qualificationModule);
@@ -580,34 +587,34 @@ cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><tit
 		}
 	}
 
-	if (tenancy !== 'none') {
+	if (workspaces) {
 		await writeFile(
-			join(fixture.app, 'other-tenant.ts'),
+			join(fixture.app, 'other-workspace.ts'),
 			`import assert from 'node:assert/strict';
 import {defineTable,type Database} from '@getstrata/framework/database';
 import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
-const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-other-tenant'}};
+const workspaces=defineTable<{id:number;slug:string},'id'>({name:'workspaces',primaryKey:'id',columns:['id','slug']});
+const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-other-workspace'}};
 let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
- const other=await operations(envelope,async({database})=>{const tenant=await database.table(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
- await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
+ const other=await operations(envelope,async({database})=>{const workspace=await database.table(workspaces).create({slug:'browser-other'});assert.equal(workspace.id,2);return workspace;});
+ await app.invoke({...envelope,workspace:{id:other.id}},async({database${workspaces ? ',policy' : ''}})=>{
   const create=async(selected:Database)=>{
-   const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);
-   const notes=await selected.model(Note).where({tenant_id:other.id}).get();assert.deepEqual(notes.map(note=>note.get('body')),['other-tenant-note']);
+   const note=await selected.model(Note).create({body:'other-workspace-note',workspace_id:other.id});assert.equal(note.get('workspace_id'),2);
+   const notes=await selected.model(Note).where({workspace_id:other.id}).get();assert.deepEqual(notes.map(note=>note.get('body')),['other-workspace-note']);
   };
-  await ${tenancy === 'rls' ? "policy.run(database,{kind:'tenant',tenantId:other.id},create)" : 'create(database)'};
+  await ${workspaces ? "policy.run(database,{kind:'workspace',workspaceId:other.id},create)" : 'create(database)'};
  });
 }catch(error){errors.push(error);}
-if(owner)try{const stopped=await owner.stop({reason:'React other tenant fixture complete'});if(!stopped.successful)throw new Error('React tenant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
-if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'React tenant fixture and cleanup failed.');
+if(owner)try{const stopped=await owner.stop({reason:'React other workspace fixture complete'});if(!stopped.successful)throw new Error('React workspace owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
+if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'React workspace fixture and cleanup failed.');
 `,
 		);
-		await command(['other-tenant.ts']);
+		await command(['other-workspace.ts']);
 	}
 
 	await start();
@@ -733,13 +740,13 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	assert.equal(created.body, 'browser-authenticated-write');
 	const notesResponse = await browserPage.request.get(`${origin}/api/v1/notes`);
 
-	const notes = (await notesResponse.json()) as { data: { id: number; tenant_id?: number }[] };
+	const notes = (await notesResponse.json()) as { data: { id: number; workspace_id?: number }[] };
 
 	assert.equal(notesResponse.status(), 200);
 	assert.ok(notes.data.some((note) => note.id === created.id));
 
-	if (tenancy !== 'none') {
-		assert.ok(notes.data.every((note) => note.tenant_id === 1));
+	if (workspaces) {
+		assert.ok(notes.data.every((note) => note.workspace_id === 1));
 	}
 
 	const authenticatedHome = await browserPage.reload();
@@ -943,7 +950,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
 
-	if (tenancy === 'rls') {
+	if (workspaces) {
 		await nonMemberJourney(
 			browserPage,
 			ownerRecoveryCode
@@ -1129,5 +1136,5 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 }
 throwFailures(failures, 'Server-rendered React verification and cleanup failed.');
 console.log(
-	`PASS server-rendered postgres/${tenancy}/${frontend}/${auth}${mfa ? '/mfa' : ''}: native forms, CSRF, cache policy, session guard, reload, logout, account state and confirmed cleanup`,
+	`PASS server-rendered postgres${workspaces ? ' with workspaces' : ''}/${frontend}/${auth}${mfa ? '/mfa' : ''}: native forms, CSRF, cache policy, session guard, reload, logout, account state and confirmed cleanup`,
 );

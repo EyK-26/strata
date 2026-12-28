@@ -15,7 +15,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 /** What a command boot of the application gives the account commands. */
 interface AccountCommandApp {
 	readonly invoke: PersistenceInvocation;
-	/** The separately validated operations authority; RLS applications have one. */
+	/** The separately validated operations authority; an application with workspaces has one. */
 	readonly operations?: PersistenceInvocation;
 	readonly context: { dispose(): Promise<void> };
 }
@@ -32,7 +32,7 @@ interface InitialAdminInput {
 	readonly email: string;
 	readonly name: string;
 	readonly password: string;
-	readonly tenantId?: number;
+	readonly workspaceId?: number;
 	readonly localMfa?: boolean;
 }
 
@@ -63,15 +63,15 @@ export function initialAdminRefusalMessage(error: unknown): string | undefined {
 	return typeof error === 'object' && error !== null ? initialAdminMessages.get(error) : undefined;
 }
 
-/** RLS writes every tenant's rows through the operations role; the runtime role cannot. */
-function commandInvocation(app: AccountCommandApp, rls: boolean, purpose: string) {
-	if (!rls) {
+/** With workspaces, the operations role writes the rows of every one; the runtime role cannot. */
+function commandInvocation(app: AccountCommandApp, workspaces: boolean, purpose: string) {
+	if (!workspaces) {
 		return app.invoke;
 	}
 
 	if (!app.operations) {
 		throw new Error(
-			`RLS ${purpose} requires OPERATIONS_DATABASE_URL with a separately validated operations role.`,
+			`With workspaces, ${purpose} requires OPERATIONS_DATABASE_URL with a separately validated operations role.`,
 		);
 	}
 
@@ -80,7 +80,7 @@ function commandInvocation(app: AccountCommandApp, rls: boolean, purpose: string
 
 /**
  * Create the first administrator: one transaction that records the one-time claim, refuses
- * when an admin or the account already exists and, with tenancy, when the tenant does not.
+ * when an admin or the account already exists and, with workspaces, when the workspace does not.
  * The application completes assurance, except when an operator explicitly selects local MFA.
  */
 async function provisionInitialAdmin(
@@ -106,7 +106,7 @@ async function provisionInitialAdmin(
 
 	const lookup = emails.emailIdentifier(input.email);
 
-	const { tenantId } = input;
+	const { workspaceId } = input;
 
 	const values: [string, unknown][] = [
 		['name', input.name],
@@ -122,10 +122,10 @@ async function provisionInitialAdmin(
 	const app = await boot();
 
 	try {
-		const invoke = commandInvocation(app, accounts.rls, 'initial-admin provisioning');
+		const invoke = commandInvocation(app, accounts.workspaces, 'initial-admin provisioning');
 
 		const provision = async (db: TransactionSession) => {
-			// The singleton primary key serializes bootstrap commands across all tenants/processes.
+			// The singleton primary key serializes bootstrap commands across all workspaces/processes.
 			const [claim] = await db.execute<{ id: number }>({
 				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
 				// The claim records which address took it, as it is looked up.
@@ -159,9 +159,13 @@ async function provisionInitialAdmin(
 			}
 
 			if (
-				accounts.rls &&
-				!(await db.execute({ text: 'SELECT id FROM tenant WHERE id = $1', params: [tenantId] }))
-					.length
+				accounts.workspaces &&
+				!(
+					await db.execute({
+						text: 'SELECT id FROM workspaces WHERE id = $1',
+						params: [workspaceId],
+					})
+				).length
 			) {
 				throw new InitialAdminRefusal('missingWorkspace');
 			}
@@ -173,10 +177,10 @@ async function provisionInitialAdmin(
 				params: stored.map(([, value]) => value),
 			});
 
-			if (accounts.rls) {
+			if (accounts.workspaces) {
 				const owned = await db.execute({
-					text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active') RETURNING user_id",
-					params: [tenantId, created?.id],
+					text: "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active') RETURNING user_id",
+					params: [workspaceId, created?.id],
 				});
 
 				if (owned.length !== 1) {
@@ -214,7 +218,7 @@ async function createWorkspace(
 	const app = await boot();
 
 	try {
-		const invoke = commandInvocation(app, accounts.rls, 'workspace creation');
+		const invoke = commandInvocation(app, accounts.workspaces, 'workspace creation');
 
 		return await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'cli.workspace-create' } },
@@ -224,7 +228,7 @@ async function createWorkspace(
 
 					if (lookup !== undefined) {
 						const [membership] = await db.execute({
-							text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+							text: `INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 								SELECT $1, id, 'owner', 'active' FROM users
 								WHERE email_lookup = $2 AND is_active
 								RETURNING user_id`,
@@ -259,7 +263,7 @@ async function resetAccountMfa(
 	const app = await boot();
 
 	try {
-		const invoke = commandInvocation(app, accounts.rls, 'MFA recovery');
+		const invoke = commandInvocation(app, accounts.workspaces, 'MFA recovery');
 
 		await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'cli.mfa-recovery' } },

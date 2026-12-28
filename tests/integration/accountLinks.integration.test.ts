@@ -23,8 +23,7 @@ class User extends defineModel({ table: 'users', fields: userFields }) {
 const accounts = (links: Record<string, string>) =>
 	defineApplication({
 		name: 'links',
-		tenancy: 'rls',
-		tenants: { subdomains: true },
+		workspaces: { subdomains: true },
 		auth: defineAuth({
 			model: User,
 			guards: ['api'],

@@ -10,7 +10,7 @@ import type { RawPool } from '#core/database/driverPorts';
 import type { DatabaseSession } from '#core/database/session';
 import { createOutboxWorkerTransport, createSqlOutboxBindings } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -37,27 +37,27 @@ if (process.argv.includes('--boot-failure')) {
 // The database is dropped after both native pools close; a killed worker's database is swept by
 // the next process that creates one.
 const isolated = await createIsolatedPostgres('b2_outbox_sig');
-const tenant = { id: 42, slug: 'configured', metadata: { plan: 'custom', region: 'test' } };
+const workspace = { id: 42, slug: 'configured', metadata: { plan: 'custom', region: 'test' } };
 let settled = false;
 let app!: ReturnType<typeof createApplication>;
 const operations = createServiceToken<DatabaseSession>('fixture.shutdown.operations');
 const bindings = createSqlOutboxBindings({
 	invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 	connection: 'main',
-	tenancy: 'rls',
+	workspaces: true,
 	operations: {
 		connection: 'operations',
 		invoke: (input, work) => createPersistenceInvocation(app, operations)(input, work),
 	},
 	leaseMs: 500,
-	resolveTenant: async () => tenant,
+	resolveWorkspace: async () => workspace,
 	listeners: [
 		{
 			name: 'shutdown-regression',
 			event: 'test.created',
 			async handle(_event, { signal, database }) {
-				if (JSON.stringify(currentTenant()) !== JSON.stringify(tenant))
-					throw new Error('Configured tenant resolver must be preserved');
+				if (JSON.stringify(currentWorkspace()) !== JSON.stringify(workspace))
+					throw new Error('Configured workspace resolver must be preserved');
 				await database.execute({ text: 'SELECT 1', params: [] });
 				const stopped = new Promise<void>((resolve) => process.once('SIGTERM', () => resolve()));
 				console.log('ACTIVE');
@@ -145,15 +145,18 @@ await runOutboxWorkerCommand({
 		await app.start();
 		const invoke = createPersistenceInvocation(app);
 		const outbox = await app.run((scope) => scope.resolve(bindings.token));
-		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database, policy }) => {
-			await createOutboxMigration('outbox').up({
-				unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
-					Array.from(await database.execute<T>({ text, params })),
-			});
-			await policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
-				outbox.publish(selected, 'test.created', {}, { tenantId: tenant.id }),
-			);
-		});
+		await invoke(
+			{ kind: 'command', workspace: { id: workspace.id } },
+			async ({ database, policy }) => {
+				await createOutboxMigration('outbox').up({
+					unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
+						Array.from(await database.execute<T>({ text, params })),
+				});
+				await policy.run(database, { kind: 'workspace', workspaceId: workspace.id }, (selected) =>
+					outbox.publish(selected, 'test.created', {}, { workspaceId: workspace.id }),
+				);
+			},
+		);
 		return { application: app, outboxWorker: worker };
 	},
 });

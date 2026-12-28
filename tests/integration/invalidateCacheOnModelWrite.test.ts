@@ -13,7 +13,7 @@ import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '#core/queue/index';
 import { createApplication } from '#core/runtime/application';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { fixtureModules } from '../helpers/fixtureModules';
 import { inlineQueue } from '../helpers/inlineQueue';
@@ -136,7 +136,7 @@ describe('createModelCacheInvalidationEffects', () => {
 		}
 	});
 
-	test('invalidation left to the queue names the cache partition of the tenant that wrote', async () => {
+	test('invalidation left to the queue names the cache partition of the workspace that wrote', async () => {
 		class Organization extends defineModel({
 			table: 'organization',
 			fields: { id: field.number() },
@@ -192,7 +192,7 @@ describe('createModelCacheInvalidationEffects', () => {
 						text: 'CREATE TABLE organization (id INTEGER PRIMARY KEY)',
 						params: [],
 					});
-					await runWithTenant({ id: 5, slug: 'five' }, () =>
+					await runWithWorkspace({ id: 5, slug: 'five' }, () =>
 						database.transaction(async (tx) => {
 							await tx.model(Organization).create({ id: 1 });
 						}),
@@ -207,7 +207,7 @@ describe('createModelCacheInvalidationEffects', () => {
 		}
 
 		expect(dispatched).toEqual([
-			{ tags: expect.any(Array), scope: 'tenant:5' },
+			{ tags: expect.any(Array), scope: 'workspace:5' },
 			{ tags: expect.any(Array), scope: null },
 		]);
 	});

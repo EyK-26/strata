@@ -13,7 +13,7 @@ import type {
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
-import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
+import { createScopedPolicy } from '#core/workspace/scopedDatabasePolicy';
 
 /** Native integration owner; each callback gets its actual invocation's selected facade. */
 async function createNativePersistenceApplication(
@@ -96,12 +96,15 @@ async function createNativePersistenceApplication(
 	const run = <T>(work: (database: DatabaseSession) => T | Promise<T>) =>
 		application.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
 
-	const tenant = <T>(tenantId: number, work: (transaction: TransactionSession) => T | Promise<T>) =>
+	const workspace = <T>(
+		workspaceId: number,
+		work: (transaction: TransactionSession) => T | Promise<T>,
+	) =>
 		application.run(
 			{
 				kind: 'command',
-				actor: { kind: 'system', policy: 'integration.tenant' },
-				tenant: { id: tenantId },
+				actor: { kind: 'system', policy: 'integration.workspace' },
+				workspace: { id: workspaceId },
 			},
 			(scope) => {
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -112,7 +115,7 @@ async function createNativePersistenceApplication(
 					database,
 				);
 
-				return policy.run(database, { kind: 'tenant', tenantId }, work);
+				return policy.run(database, { kind: 'workspace', workspaceId }, work);
 			},
 		);
 
@@ -124,7 +127,7 @@ async function createNativePersistenceApplication(
 		}
 	};
 
-	return { application, run, tenant, close };
+	return { application, run, workspace, close };
 }
 
 function sessionSql(database: DatabaseSession | TransactionSession) {

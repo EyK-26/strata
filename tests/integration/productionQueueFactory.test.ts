@@ -10,7 +10,7 @@ import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
-import { runWithTenant } from '../../src/core/tenant/tenantContext';
+import { runWithWorkspace } from '../../src/core/workspace/workspaceContext';
 
 const redisUrl = `${process.env.REDIS_URL ?? 'redis://redis:6379'}/15`;
 
@@ -117,7 +117,7 @@ test('workspace job identity is bound to the payload at Redis admission and reta
 	const key = streamQueueKey(keys[1]);
 
 	try {
-		await runWithTenant({ id: 9, slug: 'nine' }, async () => {
+		await runWithWorkspace({ id: 9, slug: 'nine' }, async () => {
 			await queue.capabilities.dispatcher.dispatch(job, { id: 5 });
 			await queue.dispatch(job, { id: 6 });
 		});
@@ -129,11 +129,11 @@ test('workspace job identity is bound to the payload at Redis admission and reta
 			JSON.parse(fields[fields.indexOf('payload') + 1] ?? 'null'),
 		);
 
-		expect(handoff.verify(messages[0]).tenant?.id).toBe(9);
-		expect(handoff.verify(messages[1]).tenant?.id).toBe(9);
-		expect(handoff.verify(messages[2]).tenant).toBeUndefined();
+		expect(handoff.verify(messages[0]).workspace?.id).toBe(9);
+		expect(handoff.verify(messages[1]).workspace?.id).toBe(9);
+		expect(handoff.verify(messages[2]).workspace).toBeUndefined();
 		expect(() => handoff.verify({ ...messages[0], payload: { id: 99 } })).toThrow('handoff');
-		await runWithTenant({ id: 3, slug: 'three' }, async () =>
+		await runWithWorkspace({ id: 3, slug: 'three' }, async () =>
 			queue.replay(job, { id: 5 }, messages[0].jobId, { handoff: messages[0].handoff }),
 		);
 		const [[, last]] = await client.send('XREVRANGE', [key, '+', '-', 'COUNT', '1']);

@@ -8,7 +8,7 @@ import {
 	grantPostgresAppRolePrivileges,
 	POSTGRES_RLS_FRAMEWORK_TABLES,
 	type PostgresRuntimeGrants,
-} from '../../src/core/tenant/postgresAppRole';
+} from '../../src/core/workspace/postgresAppRole';
 import {
 	generatedRuntimeGrants,
 	withGeneratedStarterMigrations,
@@ -45,12 +45,12 @@ async function migrate(sql: SQL, migrations: readonly Migration[]) {
 	await runPendingMigrations(migrationDatabase(sql), [...migrations]);
 }
 
-type TableRow = { relname: string; forced: boolean; tenantOwned: boolean };
+type TableRow = { relname: string; forced: boolean; workspaceOwned: boolean };
 
 async function publicTables(sql: SQL): Promise<TableRow[]> {
 	return sql.unsafe<TableRow[]>(`SELECT c.relname,
 			(c.relrowsecurity AND c.relforcerowsecurity) AS forced,
-			(c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)) AS "tenantOwned"
+			(c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)) AS "workspaceOwned"
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname`);
 }
@@ -63,7 +63,7 @@ function unmanaged(tables: readonly TableRow[], declared: PostgresRuntimeGrants 
 	return tables
 		.filter(
 			(table) =>
-				!table.tenantOwned &&
+				!table.workspaceOwned &&
 				!Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname) &&
 				!Object.hasOwn(declared, table.relname),
 		)
@@ -116,12 +116,12 @@ async function ownedSequencePrivileges(sql: SQL, role: string, table: string) {
 }
 
 postgresAdminTest(
-	'RLS grants reset framework and tenant-owned tables and keep application grants across migrations',
+	'RLS grants reset framework and workspace-owned tables and keep application grants across migrations',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const database = f.databases[0];
 
-			const runtimeGrants = await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+			const runtimeGrants = await withGeneratedStarterMigrations(true, async (migrations, app) => {
 				await migrate(f.admin, migrations);
 
 				return generatedRuntimeGrants(app);
@@ -225,7 +225,7 @@ postgresAdminTest(
 );
 
 postgresAdminTest(
-	'a tenant-owned table loses its runtime grants once it stops forcing RLS',
+	'a workspace-owned table loses its runtime grants once it stops forcing RLS',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const database = f.databases[0];
@@ -247,28 +247,28 @@ postgresAdminTest(
 
 			// Each table forces RLS, and its own migration also granted the runtime role directly.
 			await f.admin.unsafe(`
-				CREATE TABLE tenant_notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
-				ALTER TABLE tenant_notes ENABLE ROW LEVEL SECURITY;
-				ALTER TABLE tenant_notes FORCE ROW LEVEL SECURITY;
-				CREATE TABLE tenant_events (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
-				ALTER TABLE tenant_events ENABLE ROW LEVEL SECURITY;
-				ALTER TABLE tenant_events FORCE ROW LEVEL SECURITY;
-				CREATE POLICY tenant_events_all ON tenant_events USING (true) WITH CHECK (true);
+				CREATE TABLE workspace_notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
+				ALTER TABLE workspace_notes ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE workspace_notes FORCE ROW LEVEL SECURITY;
+				CREATE TABLE workspace_events (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
+				ALTER TABLE workspace_events ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE workspace_events FORCE ROW LEVEL SECURITY;
+				CREATE POLICY workspace_events_all ON workspace_events USING (true) WITH CHECK (true);
 				CREATE TABLE countries (id SERIAL PRIMARY KEY, code TEXT NOT NULL);
-				GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_notes, tenant_events, countries
+				GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_notes, workspace_events, countries
 					TO ${f.runtimeRole};
-				GRANT USAGE, SELECT ON SEQUENCE tenant_notes_id_seq, tenant_events_id_seq
+				GRANT USAGE, SELECT ON SEQUENCE workspace_notes_id_seq, workspace_events_id_seq
 					TO ${f.runtimeRole};
 			`);
 			await reapply();
 
-			for (const table of ['tenant_notes', 'tenant_events', 'countries']) {
+			for (const table of ['workspace_notes', 'workspace_events', 'countries']) {
 				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
 					{ table, privileges: dml },
 				);
 			}
 
-			expect(await sequences('tenant_notes')).toEqual([
+			expect(await sequences('workspace_notes')).toEqual([
 				{ usage: true, select: true, update: false },
 			]);
 
@@ -276,13 +276,13 @@ postgresAdminTest(
 			// RLS turned off while its policy remains: the policy alone. A later migration that
 			// grants again does not survive the next reapply either.
 			await f.admin.unsafe(`
-				ALTER TABLE tenant_notes NO FORCE ROW LEVEL SECURITY;
-				ALTER TABLE tenant_events DISABLE ROW LEVEL SECURITY;
-				GRANT SELECT ON tenant_events TO ${f.runtimeRole};
+				ALTER TABLE workspace_notes NO FORCE ROW LEVEL SECURITY;
+				ALTER TABLE workspace_events DISABLE ROW LEVEL SECURITY;
+				GRANT SELECT ON workspace_events TO ${f.runtimeRole};
 			`);
 			await reapply();
 
-			for (const table of ['tenant_notes', 'tenant_events']) {
+			for (const table of ['workspace_notes', 'workspace_events']) {
 				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
 					{ table, privileges: [] },
 				);
@@ -298,18 +298,18 @@ postgresAdminTest(
 
 			// The operator restores FORCE; the next reapply restores access.
 			await f.admin.unsafe(`
-				ALTER TABLE tenant_notes FORCE ROW LEVEL SECURITY;
-				ALTER TABLE tenant_events ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE workspace_notes FORCE ROW LEVEL SECURITY;
+				ALTER TABLE workspace_events ENABLE ROW LEVEL SECURITY;
 			`);
 			await reapply();
 
-			for (const table of ['tenant_notes', 'tenant_events']) {
+			for (const table of ['workspace_notes', 'workspace_events']) {
 				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
 					{ table, privileges: dml },
 				);
 			}
 
-			expect(await f.runtime.unsafe('SELECT body FROM tenant_events')).toEqual([]);
+			expect(await f.runtime.unsafe('SELECT body FROM workspace_events')).toEqual([]);
 		});
 	},
 );
@@ -324,11 +324,11 @@ postgresAdminTest('every table of a generated none app has a known grant owner',
 			throw new Error('A fixture database is required.');
 		}
 
-		const declared = await withGeneratedStarterMigrations('rls', (_migrations, app) =>
+		const declared = await withGeneratedStarterMigrations(true, (_migrations, app) =>
 			generatedRuntimeGrants(app),
 		);
 
-		await withGeneratedStarterMigrations('none', (migrations) => migrate(none, migrations));
+		await withGeneratedStarterMigrations(false, (migrations) => migrate(none, migrations));
 		// Without RLS no table forces RLS: each table is a framework table, one the starter's
 		// RLS profile declares, or one that profile isolates with forced RLS.
 		expect(unmanaged(await publicTables(none), declared)).toEqual([

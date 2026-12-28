@@ -79,8 +79,8 @@ function submit(origin: string | null, submitted: string | null) {
 
 beforeAll(async () => {
 	fixture = await createGeneratedSecurityApp(
-		'none',
-		['--frontend=react', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log'],
+		false,
+		['--frontend=react', '--cache=array', '--queue=sync', '--mail=log'],
 		{ runtimeRole: 'dedicated' },
 	);
 
@@ -145,8 +145,7 @@ beforeAll(async () => {
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		TOKEN_HASH_PEPPER: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
-		TENANCY_DRIVER: 'none',
+		WORKSPACE_DEV_HEADERS: 'false',
 		FRONTEND_MODE: 'react',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',

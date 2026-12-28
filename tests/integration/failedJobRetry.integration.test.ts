@@ -78,7 +78,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 				const envelope = JSON.parse(entries[0]?.[1][1] ?? 'null');
 
 				expect(envelope).toEqual({
-					version: 2,
+					version: 3,
 					name,
 					payload: { marker: 'persisted' },
 					attempts: 0,

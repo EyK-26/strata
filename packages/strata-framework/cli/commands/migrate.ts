@@ -59,7 +59,7 @@ const TEST_REFUSED =
 
 /**
  * The test databases that `bun test` reads through testEnvironment(): TEST_DATABASE_URL for the
- * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with RLS,
+ * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with workspaces,
  * TEST_OPERATIONS_DATABASE_URL.
  */
 export async function testDatabaseEnvironment(input: Environment): Promise<Environment> {

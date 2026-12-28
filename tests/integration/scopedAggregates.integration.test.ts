@@ -9,20 +9,20 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 type Line = {
 	id: number;
-	tenant_id: number;
+	workspace_id: number;
 	product_id: number;
 	quantity: number | null;
 	deleted_at: string | null;
 };
 
-const columns = ['id', 'tenant_id', 'product_id', 'quantity', 'deleted_at'] as const;
+const columns = ['id', 'workspace_id', 'product_id', 'quantity', 'deleted_at'] as const;
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 test.skipIf(!adminUrl || !restrictedUrl)(
-	'Postgres aggregates retain restricted tenant scope, active transaction and rollback',
+	'Postgres aggregates retain restricted workspace scope, active transaction and rollback',
 	async () => {
 		if (!adminUrl || !restrictedUrl) {
 			throw Error('Dedicated RLS fixtures required.');
@@ -70,18 +70,20 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			expect(role.rolsuper).toBe(false);
 			expect(role.rolbypassrls).toBe(false);
 			await admin.unsafe(
-				`CREATE TABLE lines(id BIGINT PRIMARY KEY,tenant_id INTEGER NOT NULL,product_id INTEGER,quantity BIGINT,deleted_at TIMESTAMP);ALTER TABLE lines ENABLE ROW LEVEL SECURITY;ALTER TABLE lines FORCE ROW LEVEL SECURITY;CREATE POLICY scope ON lines USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);GRANT SELECT,INSERT,UPDATE,DELETE ON lines TO "${role.role}"`,
+				`CREATE TABLE lines(id BIGINT PRIMARY KEY,workspace_id INTEGER NOT NULL,product_id INTEGER,quantity BIGINT,deleted_at TIMESTAMP);ALTER TABLE lines ENABLE ROW LEVEL SECURITY;ALTER TABLE lines FORCE ROW LEVEL SECURITY;CREATE POLICY scope ON lines USING(workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer);GRANT SELECT,INSERT,UPDATE,DELETE ON lines TO "${role.role}"`,
 			);
 			await admin.unsafe(
 				'INSERT INTO lines VALUES(1,101,11,3,NULL),(2,101,11,4,NULL),(3,102,11,100,NULL),(4,101,11,100,NOW()),(5,101,12,NULL,NULL),(7,101,13,9007199254740992,NULL),(8,101,13,1,NULL)',
 			);
-			const sum = (tenant: number) =>
-				native?.tenant(tenant, (tx) => tx.table(records).where({ product_id: 11 }).sum('quantity'));
+			const sum = (workspace: number) =>
+				native?.workspace(workspace, (tx) =>
+					tx.table(records).where({ product_id: 11 }).sum('quantity'),
+				);
 
 			expect(await sum(101)).toBe(7);
 			expect(await sum(102)).toBe(100);
 			await expect(
-				native.tenant(101, async (tx) => {
+				native.workspace(101, async (tx) => {
 					await tx.execute({
 						text: 'INSERT INTO lines VALUES($1,$2,$3,$4,NULL)',
 						params: [6, 101, 11, 2],

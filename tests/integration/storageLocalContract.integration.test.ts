@@ -11,19 +11,19 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 	const storage = new StorageManager(new LocalStorageDriver(directory));
 
 	try {
-		expect(await storage.exists('tenant/report.txt')).toBe(false);
-		expect(await storage.put('/tenant//report.txt/', 'original')).toBe('tenant/report.txt');
-		expect(await storage.exists('/tenant//report.txt')).toBe(true);
-		expect(await readFile(join(directory, 'tenant/report.txt'), 'utf8')).toBe('original');
-		await storage.writeStream('tenant//stream.txt', new Blob(['streamed']));
-		const stream = await storage.readStream('/tenant/stream.txt');
+		expect(await storage.exists('workspace/report.txt')).toBe(false);
+		expect(await storage.put('/workspace//report.txt/', 'original')).toBe('workspace/report.txt');
+		expect(await storage.exists('/workspace//report.txt')).toBe(true);
+		expect(await readFile(join(directory, 'workspace/report.txt'), 'utf8')).toBe('original');
+		await storage.writeStream('workspace//stream.txt', new Blob(['streamed']));
+		const stream = await storage.readStream('/workspace/stream.txt');
 
 		if (!stream) {
 			throw new Error('Expected local file stream');
 		}
 
 		expect(await Bun.readableStreamToText(stream)).toBe('streamed');
-		expect(await storage.exists('tenant/stream.txt')).toBe(true);
+		expect(await storage.exists('workspace/stream.txt')).toBe(true);
 		await mkdir(join(directory, 'folder'));
 		expect(await storage.exists('folder')).toBe(false);
 		expect(storage.temporaryUrls()).toBeNull();
@@ -33,13 +33,15 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 		controller.abort(new Error('already cancelled'));
 		const options = { signal: controller.signal };
 
-		await expect(storage.put('tenant/report.txt', 'replacement', options)).rejects.toThrow(
+		await expect(storage.put('workspace/report.txt', 'replacement', options)).rejects.toThrow(
 			'already cancelled',
 		);
-		await expect(storage.delete('tenant/report.txt', options)).rejects.toThrow('already cancelled');
-		expect(await readFile(join(directory, 'tenant/report.txt'), 'utf8')).toBe('original');
-		await storage.delete('/tenant//report.txt');
-		expect(await storage.exists('tenant/report.txt')).toBe(false);
+		await expect(storage.delete('workspace/report.txt', options)).rejects.toThrow(
+			'already cancelled',
+		);
+		expect(await readFile(join(directory, 'workspace/report.txt'), 'utf8')).toBe('original');
+		await storage.delete('/workspace//report.txt');
+		expect(await storage.exists('workspace/report.txt')).toBe(false);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -84,7 +86,9 @@ test('local streaming cancellation closes the source and rejects the transfer', 
 		{ highWaterMark: 0 },
 	);
 
-	const writing = storage.writeStream('tenant/partial.bin', source, { signal: controller.signal });
+	const writing = storage.writeStream('workspace/partial.bin', source, {
+		signal: controller.signal,
+	});
 
 	const outcome = writing.then(
 		() => undefined,
@@ -102,10 +106,10 @@ test('local streaming cancellation closes the source and rejects the transfer', 
 		expect(await outcome).toBe(reason);
 		expect(cancelled).toBe(reason);
 
-		await storage.put('tenant/read.txt', 'download');
+		await storage.put('workspace/read.txt', 'download');
 		const download = new AbortController();
 
-		const stream = await storage.readStream('tenant/read.txt', { signal: download.signal });
+		const stream = await storage.readStream('workspace/read.txt', { signal: download.signal });
 
 		if (!stream) {
 			throw new Error('Expected local stream');

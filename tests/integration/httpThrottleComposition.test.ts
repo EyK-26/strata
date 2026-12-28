@@ -77,12 +77,12 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 			authenticate: (request) => guest.authenticate(request),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 		responsePolicy: resolveHttpResponsePolicy({ RATE_LIMIT_PER_MINUTE: '2' }),
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 	});
 }
 

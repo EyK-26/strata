@@ -45,15 +45,15 @@ async function relatedModel(
 	// The framework's own name for the account directory: membership queries read it.
 	const accountDirectory = table === 'users';
 
-	// Fails closed: a parent that looks tenant-owned keeps the reference inside the tenant, and
-	// only the account directory is ever referenced across tenants.
-	const hasTenant = Object.hasOwn(modelColumns(source.model), 'tenant_id');
+	// Fails closed: a parent that looks workspace-owned keeps the reference inside the workspace, and
+	// only the account directory is ever referenced across workspaces.
+	const hasWorkspace = Object.hasOwn(modelColumns(source.model), 'workspace_id');
 
-	const tenant = !accountDirectory && (declared.tenant || hasTenant);
+	const workspace = !accountDirectory && (declared.workspace || hasWorkspace);
 
-	if (!accountDirectory && !tenant && (declared.isolated || declared.unreadable)) {
+	if (!accountDirectory && !workspace && (declared.isolated || declared.unreadable)) {
 		throw new Error(
-			`${stem}:belongsTo cannot tell whether ${table} is tenant-isolated: ${declared.decidedBy} applies row-level security in a way that does not say so. If each row belongs to a workspace, declare tenant_id on ${className}, or write the reference in a migration yourself. If every workspace shares ${table}, run this statement in a migration:\n  COMMENT ON TABLE ${table} IS 'strata:shared';`,
+			`${stem}:belongsTo cannot tell whether ${table} is workspace-isolated: ${declared.decidedBy} applies row-level security in a way that does not say so. If each row belongs to a workspace, declare workspace_id on ${className}, or write the reference in a migration yourself. If every workspace shares ${table}, run this statement in a migration:\n  COMMENT ON TABLE ${table} IS 'strata:shared';`,
 		);
 	}
 
@@ -81,7 +81,7 @@ async function relatedModel(
 		keyType,
 		column,
 		accountDirectory,
-		tenant,
+		workspace,
 	};
 }
 
@@ -93,12 +93,12 @@ interface SelfModel {
 	readonly table: string;
 	readonly key: string;
 	readonly keyType: 'number' | 'string';
-	/** Its rows belong to a tenant. */
-	readonly tenant: boolean;
+	/** Its rows belong to a workspace. */
+	readonly workspace: boolean;
 }
 
 function selfModel(self: SelfModel, root: string): RelatedModel {
-	const { className, segments, table, key, keyType, tenant } = self;
+	const { className, segments, table, key, keyType, workspace } = self;
 
 	return {
 		className,
@@ -108,7 +108,7 @@ function selfModel(self: SelfModel, root: string): RelatedModel {
 		keyType,
 		column: keyType === 'number' ? 'integer' : 'text',
 		accountDirectory: false,
-		tenant,
+		workspace,
 	};
 }
 
@@ -165,7 +165,7 @@ async function resolveFields(
 interface ParentFixture {
 	readonly related: RelatedModel;
 	/** Its generated factory, which knows a valid record; without one, `values` builds it. */
-	readonly factory?: { readonly file: string; readonly tenant: boolean };
+	readonly factory?: { readonly file: string; readonly workspace: boolean };
 	readonly values: readonly (readonly [string, string])[];
 	/** Parents of the parent, by the column that references them, in the factory's order. */
 	readonly parents: readonly (readonly [string, ParentFixture])[];
@@ -296,7 +296,7 @@ async function parentFixtures(
 			const generated =
 				// The database assigns numeric keys.
 				(name === related.key && (related.column === 'integer' || related.column === 'bigint')) ||
-				['tenant_id', 'created_at', 'updated_at'].includes(name);
+				['workspace_id', 'created_at', 'updated_at'].includes(name);
 
 			if (generated || nullable) {
 				continue;

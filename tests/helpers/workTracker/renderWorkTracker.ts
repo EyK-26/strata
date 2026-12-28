@@ -8,7 +8,7 @@ export class WorkProject extends defineModel({
   table: "work_projects",
   fields: {
     id: field.string(),
-    tenant_id: field.number(),
+    workspace_id: field.number(),
     organization_id: field.string(),
     name: field.string(),
   },
@@ -25,7 +25,7 @@ export class WorkTask extends defineModel({
   table: "work_tasks",
   fields: {
     id: field.string(),
-    tenant_id: field.number(),
+    workspace_id: field.number(),
     organization_id: field.string(),
     project_id: field.string(),
     title: field.string(),
@@ -56,16 +56,16 @@ export class WorkNotFoundError extends Error {}
 
 export type WorkRole="owner"|"member"|"viewer";
 
-export interface WorkActor { readonly tenantId:number; readonly userId:number; }
+export interface WorkActor { readonly workspaceId:number; readonly userId:number; }
 
 export type WorkPublisher=ModuleServices["outbox"];
 
 function actor(input:WorkActor):WorkActor {
-  if (!Number.isSafeInteger(input.tenantId)||input.tenantId<1||!Number.isSafeInteger(input.userId)||input.userId<1) {
-    throw new TypeError("Established tenant and authenticated user are required.");
+  if (!Number.isSafeInteger(input.workspaceId)||input.workspaceId<1||!Number.isSafeInteger(input.userId)||input.userId<1) {
+    throw new TypeError("Established workspace and authenticated user are required.");
   }
 
-  return Object.freeze({tenantId:input.tenantId,userId:input.userId});
+  return Object.freeze({workspaceId:input.workspaceId,userId:input.userId});
 }
 
 function text(value:unknown):string {
@@ -89,7 +89,7 @@ class WorkPolicy extends Policy {
       return null;
     }
 
-    const [row]=await sql<{role:WorkRole}>(this.db,"SELECT m.role FROM work_members m JOIN work_organizations o ON o.id=m.organization_id AND o.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.organization_id=? AND m.user_id=?",[user.tenantId,organization,user.userId]);
+    const [row]=await sql<{role:WorkRole}>(this.db,"SELECT m.role FROM work_members m JOIN work_organizations o ON o.id=m.organization_id AND o.workspace_id=m.workspace_id WHERE m.workspace_id=? AND m.organization_id=? AND m.user_id=?",[user.workspaceId,organization,user.userId]);
 
     return row?.role??null;
   }
@@ -105,11 +105,11 @@ async function authorize(db:TransactionSession,action:"view"|"manage"|"mutateTas
 }
 
 function projectResource(project: WorkProject) {
-  return { id: project.id, tenant_id: project.get("tenant_id"), organization_id: project.get("organization_id"), name: project.get("name") };
+  return { id: project.id, workspace_id: project.get("workspace_id"), organization_id: project.get("organization_id"), name: project.get("name") };
 }
 
 function taskResource(task: WorkTask) {
-  return { id: task.id, tenant_id: task.get("tenant_id"), organization_id: task.get("organization_id"), project_id: task.get("project_id"), title: task.get("title"), status: task.get("status") };
+  return { id: task.id, workspace_id: task.get("workspace_id"), organization_id: task.get("organization_id"), project_id: task.get("project_id"), title: task.get("title"), status: task.get("status") };
 }
 
 /** Same domain service for HTTP, commands and workers; it accepts established identity only. */
@@ -121,19 +121,19 @@ export function createWorkTracker(database:Database,publisher:WorkPublisher,iden
   }
 
   function organizationScope(organizationId: string) {
-    return { tenant_id: principal.tenantId, organization_id: organizationId };
+    return { workspace_id: principal.workspaceId, organization_id: organizationId };
   }
 
   async function record(tx:TransactionSession,organizationId:string,action:string,entityId:string):Promise<void>{
     const id=crypto.randomUUID();
 
-    await sql(tx,"INSERT INTO work_audit (id,tenant_id,organization_id,actor_id,action,entity_id,created_at) VALUES (?,?,?,?,?,?,?)",[id,principal.tenantId,organizationId,principal.userId,action,entityId,Date.now()]);
-    await publisher.publish(tx,"work.changed",{organizationId,action,entityId,actorId:principal.userId},{tenantId:principal.tenantId,id});
+    await sql(tx,"INSERT INTO work_audit (id,workspace_id,organization_id,actor_id,action,entity_id,created_at) VALUES (?,?,?,?,?,?,?)",[id,principal.workspaceId,organizationId,principal.userId,action,entityId,Date.now()]);
+    await publisher.publish(tx,"work.changed",{organizationId,action,entityId,actorId:principal.userId},{workspaceId:principal.workspaceId,id});
   }
 
   return Object.freeze({
     async organizations(){
-      return transaction(tx=>sql<{id:string;name:string}>(tx,"SELECT o.id,o.name FROM work_organizations o JOIN work_members m ON m.organization_id=o.id AND m.tenant_id=o.tenant_id WHERE m.tenant_id=? AND m.user_id=? ORDER BY o.name",[principal.tenantId,principal.userId]));
+      return transaction(tx=>sql<{id:string;name:string}>(tx,"SELECT o.id,o.name FROM work_organizations o JOIN work_members m ON m.organization_id=o.id AND m.workspace_id=o.workspace_id WHERE m.workspace_id=? AND m.user_id=? ORDER BY o.name",[principal.workspaceId,principal.userId]));
     },
     async createOrganization(name:string){
       const title=text(name);
@@ -141,8 +141,8 @@ export function createWorkTracker(database:Database,publisher:WorkPublisher,iden
       return transaction(async tx=>{
         const id=crypto.randomUUID();
 
-        await sql(tx,"INSERT INTO work_organizations (id,tenant_id,name) VALUES (?,?,?)",[id,principal.tenantId,title]);
-        await sql(tx,"INSERT INTO work_members (tenant_id,organization_id,user_id,role) VALUES (?,?,?,?)",[principal.tenantId,id,principal.userId,"owner"]);
+        await sql(tx,"INSERT INTO work_organizations (id,workspace_id,name) VALUES (?,?,?)",[id,principal.workspaceId,title]);
+        await sql(tx,"INSERT INTO work_members (workspace_id,organization_id,user_id,role) VALUES (?,?,?,?)",[principal.workspaceId,id,principal.userId,"owner"]);
         await record(tx,id,"organization.created",id);
 
         return {id,name:title};
@@ -158,10 +158,10 @@ export function createWorkTracker(database:Database,publisher:WorkPublisher,iden
         const [user]=await sql<{id:number}>(tx,"SELECT id FROM users WHERE id=?",[userId]);
 
         if (!user) {
-          throw new WorkNotFoundError("Member must belong to the established tenant.");
+          throw new WorkNotFoundError("Member must belong to the established workspace.");
         }
 
-        await sql(tx,"INSERT INTO work_members (tenant_id,organization_id,user_id,role) VALUES (?,?,?,?)",[principal.tenantId,organizationId,userId,role]);
+        await sql(tx,"INSERT INTO work_members (workspace_id,organization_id,user_id,role) VALUES (?,?,?,?)",[principal.workspaceId,organizationId,userId,role]);
         await record(tx,organizationId,"member.added",String(userId));
       });
     },
@@ -229,19 +229,19 @@ export function createWorkTracker(database:Database,publisher:WorkPublisher,iden
 export const workTrackerListener=defineDurableListener({name:"work.notification",event:"work.changed",async handle(event,{database}){
   const payload=event.payload as {organizationId:string;action:string;entityId:string};
 
-  await sql(database,"INSERT INTO work_notifications (event_id,tenant_id,organization_id,action,entity_id) VALUES (?,?,?,?,?)"+" ON CONFLICT (event_id) DO NOTHING",[event.id,event.tenantId,payload.organizationId,payload.action,payload.entityId]);
+  await sql(database,"INSERT INTO work_notifications (event_id,workspace_id,organization_id,action,entity_id) VALUES (?,?,?,?,?)"+" ON CONFLICT (event_id) DO NOTHING",[event.id,event.workspaceId,payload.organizationId,payload.action,payload.entityId]);
 }});
 `;
 }
 
 export function renderWorkTrackerMigration(plan: Decisions): string {
 	const statements = [
-		'CREATE TABLE work_organizations (id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, name VARCHAR(200) NOT NULL, UNIQUE (tenant_id,id))',
-		"CREATE TABLE work_members (tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, user_id INTEGER NOT NULL, role VARCHAR(16) NOT NULL CHECK (role IN ('owner','member','viewer')), PRIMARY KEY (tenant_id,organization_id,user_id), FOREIGN KEY (tenant_id,organization_id) REFERENCES work_organizations(tenant_id,id))",
-		'CREATE TABLE work_projects (id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, name VARCHAR(200) NOT NULL, UNIQUE (tenant_id,organization_id,id), FOREIGN KEY (tenant_id,organization_id) REFERENCES work_organizations(tenant_id,id))',
-		"CREATE TABLE work_tasks (id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, project_id VARCHAR(64) NOT NULL, title VARCHAR(200) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('open','done')), FOREIGN KEY (tenant_id,organization_id,project_id) REFERENCES work_projects(tenant_id,organization_id,id))",
-		'CREATE TABLE work_audit (id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, actor_id INTEGER NOT NULL, action VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL, created_at BIGINT NOT NULL)',
-		'CREATE TABLE work_notifications (event_id VARCHAR(64) PRIMARY KEY, tenant_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL)',
+		'CREATE TABLE work_organizations (id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL, name VARCHAR(200) NOT NULL, UNIQUE (workspace_id,id))',
+		"CREATE TABLE work_members (workspace_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, user_id INTEGER NOT NULL, role VARCHAR(16) NOT NULL CHECK (role IN ('owner','member','viewer')), PRIMARY KEY (workspace_id,organization_id,user_id), FOREIGN KEY (workspace_id,organization_id) REFERENCES work_organizations(workspace_id,id))",
+		'CREATE TABLE work_projects (id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, name VARCHAR(200) NOT NULL, UNIQUE (workspace_id,organization_id,id), FOREIGN KEY (workspace_id,organization_id) REFERENCES work_organizations(workspace_id,id))',
+		"CREATE TABLE work_tasks (id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, project_id VARCHAR(64) NOT NULL, title VARCHAR(200) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('open','done')), FOREIGN KEY (workspace_id,organization_id,project_id) REFERENCES work_projects(workspace_id,organization_id,id))",
+		'CREATE TABLE work_audit (id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, actor_id INTEGER NOT NULL, action VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL, created_at BIGINT NOT NULL)',
+		'CREATE TABLE work_notifications (event_id VARCHAR(64) PRIMARY KEY, workspace_id INTEGER NOT NULL, organization_id VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL)',
 	];
 
 	const tables = [
@@ -253,12 +253,12 @@ export function renderWorkTrackerMigration(plan: Decisions): string {
 		'work_organizations',
 	];
 
-	if (plan.rls) {
+	if (plan.workspaces) {
 		for (const table of tables) {
 			statements.push(
 				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
 				`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
-				`CREATE POLICY work_tenant_scope ON ${table} USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())`,
+				`CREATE POLICY work_workspace_scope ON ${table} USING (workspace_id = app_current_workspace_id()) WITH CHECK (workspace_id = app_current_workspace_id())`,
 			);
 		}
 	}
@@ -287,7 +287,7 @@ import { createWorkTracker, WorkValidationError, WorkNotFoundError, type WorkPub
 import { readWorkFields } from "../requests/WorkRequest.ts";
 
 function identity(context:Context){
-  return {tenantId:context.tenant.id,userId:context.user.id};
+  return {workspaceId:context.workspace.id,userId:context.user.id};
 }
 
 async function mutate(input:Record<string,unknown>,context:Context,publisher:WorkPublisher){
@@ -366,7 +366,7 @@ import { WorkTrackerController } from "./WorkTrackerController.ts";
 
 export class WorkPageController extends WorkTrackerController {
   async showPage(context: Context) {
-    const service=createWorkTracker(context.database,this.publisher,{tenantId:context.tenant.id,userId:context.user.id});
+    const service=createWorkTracker(context.database,this.publisher,{workspaceId:context.workspace.id,userId:context.user.id});
 
     const organization=new URL(context.request.url).searchParams.get("organization")??"";
 
@@ -471,27 +471,27 @@ export function renderWorkTrackerGuide(): string {
 	return `# Work tracker reference
 
 Start the generated app and register or sign in through its selected authentication flow.
-Cookie/server applications expose /work: create an organization, create a project as its owner,
-then create and complete tasks. Choose an organization from the navigation to see its projects
+Cookie/server applications expose /work: create a workspace, create a project as its owner,
+then create and complete tasks. Choose a workspace from the navigation to see its projects
 and tasks. Forms include the same CSRF protection used by the starter's account forms.
 
 The same domain is available at GET/POST /api/v1/work. Send the regular Bearer credential for
 an API application, or the authenticated cookie and CSRF token for a cookie application.
-GET without an organization query lists the caller's organizations; GET with
+GET without a workspace query lists the caller's organizations; GET with
 ?organization=<id> lists tasks after checking membership.
 
 POST accepts JSON with one action:
 
 | action | fields | allowed role |
 | --- | --- | --- |
-| organization | name | any authenticated tenant user; becomes owner |
+| organization | name | any authenticated workspace user; becomes owner |
 | member | organization, userId, role (member or viewer) | owner |
 | project | organization, name | owner |
 | task | organization, project, title | owner or member |
 | complete | organization, task | owner or member |
 
-Viewers can list projects/tasks. Only existing users in the same tenant can be added.
-The established request supplies the tenant and actor; payload fields cannot replace either.
+Viewers can list projects/tasks. Only existing users in the same workspace can be added.
+The established request supplies the workspace and actor; payload fields cannot replace either.
 The reference includes creation, listing and task completion, rather than full edit/delete CRUD.
 
 Every accepted mutation commits a work_audit record and a standard SQL outbox event together.

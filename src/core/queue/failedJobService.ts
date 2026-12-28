@@ -24,7 +24,7 @@ function assertFailedJobId(id: unknown): asserts id is FailedJobId {
 }
 
 const reasons = {
-	tenant: 'Workspace resolution failed',
+	workspace: 'Workspace resolution failed',
 	unregistered: 'Job is not registered',
 	factory: 'Job construction failed',
 	handler: 'Job handler failed',

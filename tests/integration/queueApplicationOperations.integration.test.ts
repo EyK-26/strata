@@ -9,7 +9,7 @@ import { SQL } from 'bun';
 import { CACHE_TOKEN } from '#bootstrap/config';
 import { createScheduleRunCommand } from '#cli/schedule';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import {
@@ -22,19 +22,19 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-/** A command boot of an application with row-level security and no accounts. */
-function bootCommands(root: string, environment: Environment) {
+/** A command boot of an application without accounts. */
+function bootCommands(root: string, environment: Environment, workspaces?: true) {
 	return composeApplication(
 		{
 			name: 'test',
-			...(environment.TENANCY_DRIVER === 'rls' ? { tenancy: 'rls' } : {}),
+			workspaces,
 			register: { modules: [], models: [], policies: [], listeners: [], providers: [] },
 		},
 		{ root },
 	).boot({ environment, migrate: false, mode: 'command' });
 }
 
-test('the queue application and scheduler keep operations and tenant job authority', () =>
+test('the queue application and scheduler keep operations and workspace job authority', () =>
 	withIsolatedPostgres(async (database) => {
 		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
@@ -72,13 +72,13 @@ test('the queue application and scheduler keep operations and tenant job authori
 				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
 			}
 
-			await admin.unsafe(`CREATE TABLE tenant(id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
-				INSERT INTO tenant VALUES (1,'first'),(2,'second');
-				ALTER TABLE tenant ENABLE ROW LEVEL SECURITY;
-				ALTER TABLE tenant FORCE ROW LEVEL SECURITY;
-				CREATE POLICY tenant_only ON tenant USING (
-					id=NULLIF(current_setting('app.tenant_id',true),'')::integer);
-				GRANT SELECT ON tenant TO ${mainRole},${operationsRole};
+			await admin.unsafe(`CREATE TABLE workspaces(id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
+				INSERT INTO workspaces VALUES (1,'first'),(2,'second');
+				ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE workspaces FORCE ROW LEVEL SECURITY;
+				CREATE POLICY workspace_only ON workspaces USING (
+					id=NULLIF(current_setting('app.workspace_id',true),'')::integer);
+				GRANT SELECT ON workspaces TO ${mainRole},${operationsRole};
 				CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,
 					handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,
 					failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -89,7 +89,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 				CREATE TABLE audit_reads(role TEXT,bypass TEXT);
 				CREATE TABLE audit_rows(id BIGINT,user_id BIGINT,action TEXT,subject_type TEXT,
 					subject_id BIGINT,payload JSONB,ip_address TEXT,user_agent TEXT,checksum TEXT,
-					tenant_id INTEGER,trace_id TEXT,created_at TIMESTAMPTZ,exported_at TIMESTAMPTZ);
+					workspace_id INTEGER,trace_id TEXT,created_at TIMESTAMPTZ,exported_at TIMESTAMPTZ);
 				CREATE FUNCTION audit_probe() RETURNS SETOF audit_rows LANGUAGE plpgsql AS $$
 				BEGIN
 					INSERT INTO audit_reads VALUES
@@ -106,7 +106,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 				FRONTEND_MODE: 'api',
 				DATABASE_URL: urls.get(mainRole),
 				OPERATIONS_DATABASE_URL: urls.get(operationsRole),
-				TENANCY_DRIVER: 'rls',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				QUEUE_MAX_ATTEMPTS: '1',
@@ -118,7 +117,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 				STORAGE_PATH: join(root, 'storage'),
 			};
 
-			app = await bootCommands(root, environment);
+			app = await bootCommands(root, environment, true);
 			ok(app.operations);
 			const operations = app.operations;
 
@@ -196,16 +195,16 @@ test('the queue application and scheduler keep operations and tenant job authori
 				audience: 'queue-operations',
 			});
 
-			// The application's queue composition, given a signed handoff and its tenant lookup.
+			// The application's queue composition, given a signed handoff and its workspace lookup.
 			const services = createApplicationQueueServices(app.context.invoke, {
 				handoff,
 				operations,
 				jobContext: {
 					cache: app.context.container.resolve(CACHE_TOKEN),
 				},
-				resolveTenant: async (selected, id) => {
+				resolveWorkspace: async (selected, id) => {
 					const [row] = await selected.execute<{ id: number; slug: string; role: string }>({
-						text: 'SELECT id,slug,current_user AS role FROM tenant WHERE id=$1',
+						text: 'SELECT id,slug,current_user AS role FROM workspaces WHERE id=$1',
 						params: [id],
 					});
 
@@ -217,22 +216,22 @@ test('the queue application and scheduler keep operations and tenant job authori
 
 			for (const actor of [
 				{ kind: 'principal', claims: { id: 1 } } as const,
-				{ kind: 'system', policy: 'fixture.tenant' } as const,
+				{ kind: 'system', policy: 'fixture.workspace' } as const,
 			]) {
-				const name = 'operations.tenant';
+				const name = 'operations.workspace';
 
 				const payload = {};
 
 				await services.runAttempt(
-					{ name, payload, handoff: handoff.seal(name, payload, { actor, tenant: { id: 1 } }) },
-					{ jobId: 'operations-tenant', signal: new AbortController().signal },
-					async ({ database, withTenantDatabase, policy }) => {
+					{ name, payload, handoff: handoff.seal(name, payload, { actor, workspace: { id: 1 } }) },
+					{ jobId: 'operations-workspace', signal: new AbortController().signal },
+					async ({ database, withWorkspaceDatabase, policy }) => {
 						expect(database).toBeUndefined();
-						ok(withTenantDatabase);
+						ok(withWorkspaceDatabase);
 						ok(policy);
-						expect(currentTenant()?.id).toBe(1);
-						await withTenantDatabase(async (tenantSql) => {
-							const [role] = await tenantSql.execute<{ role: string }>({
+						expect(currentWorkspace()?.id).toBe(1);
+						await withWorkspaceDatabase(async (workspaceSql) => {
+							const [role] = await workspaceSql.execute<{ role: string }>({
 								text: 'SELECT current_user AS role',
 								params: [],
 							});
@@ -240,8 +239,8 @@ test('the queue application and scheduler keep operations and tenant job authori
 							expect(role?.role).toBe(mainRole);
 
 							expect(
-								await tenantSql.execute({
-									text: 'SELECT id FROM tenant ORDER BY id',
+								await workspaceSql.execute({
+									text: 'SELECT id FROM workspaces ORDER BY id',
 									params: [],
 								}),
 							).toEqual([{ id: 1 }]);
@@ -273,17 +272,15 @@ test('queue application operations configuration fails before constructing an ap
 		APP_ENV: 'test',
 		DATABASE_URL: 'postgres://runtime:unused@127.0.0.1:1/qapp_test',
 		FRONTEND_MODE: 'api',
-		TENANCY_DRIVER: 'rls',
 	};
 
-	await expect(bootCommands(tmpdir(), environment)).rejects.toThrow(
-		'RLS applications require an explicit OPERATIONS_DATABASE_URL.',
+	await expect(bootCommands(tmpdir(), environment, true)).rejects.toThrow(
+		'An application with workspaces requires an explicit OPERATIONS_DATABASE_URL.',
 	);
 	await expect(
 		bootCommands(tmpdir(), {
 			...environment,
-			TENANCY_DRIVER: 'none',
 			OPERATIONS_DATABASE_URL: 'unused',
 		}),
-	).rejects.toThrow('OPERATIONS_DATABASE_URL is only supported by RLS applications.');
+	).rejects.toThrow('OPERATIONS_DATABASE_URL is only supported in an application with workspaces.');
 });

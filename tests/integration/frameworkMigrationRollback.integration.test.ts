@@ -66,9 +66,9 @@ async function down(sql: SQL, migrations: readonly Migration[]): Promise<void> {
 	}
 }
 
-for (const [tenancy, options] of [
-	['no tenancy', {}],
-	['row-level security', { rls: true }],
+for (const [choice, options] of [
+	['without', {}],
+	['with', { rls: true }],
 ] as const) {
 	const rls = 'rls' in options;
 
@@ -76,7 +76,7 @@ for (const [tenancy, options] of [
 
 	const accounts = createAccountSchemaMigration('0002', options);
 
-	test(`empty framework tables roll back with ${tenancy}`, () =>
+	test(`empty framework tables roll back ${choice} workspaces`, () =>
 		withConnection(async (sql) => {
 			await up(sql, [framework, accounts]);
 			await down(sql, [framework, accounts]);
@@ -84,13 +84,13 @@ for (const [tenancy, options] of [
 			expect(await tables(sql)).toEqual([]);
 		}));
 
-	test(`rows stop the rollback that would delete them with ${tenancy}`, () =>
+	test(`rows stop the rollback that would delete them ${choice} workspaces`, () =>
 		withConnection(async (sql) => {
 			await up(sql, [framework, accounts]);
 			const before = await tables(sql);
 
 			if (rls) {
-				await sql.unsafe("INSERT INTO tenant (id, slug) VALUES (7, 'acme')");
+				await sql.unsafe("INSERT INTO workspaces (id, slug) VALUES (7, 'acme')");
 				await expect(accounts.down(sql)).rejects.toThrow(
 					'Cannot roll back the account schema while it holds users, workspaces or a provisioning claim.',
 				);
@@ -109,17 +109,17 @@ test('the account schema migrates again over the rows its rollback left in the f
 	withConnection(async (sql) => {
 		const accounts = createAccountSchemaMigration('0002', { rls: true });
 
-		const local = () => sql.unsafe("INSERT INTO tenant (slug) VALUES ('default')");
+		const local = () => sql.unsafe("INSERT INTO workspaces (slug) VALUES ('default')");
 
 		const record = (workspace: number) =>
 			sql.unsafe(
-				"INSERT INTO audit_log (tenant_id, action, subject_type) VALUES ($1, 'seen', 'note')",
+				"INSERT INTO audit_log (workspace_id, action, subject_type) VALUES ($1, 'seen', 'note')",
 				[workspace],
 			);
 
 		const rows = async () => [
-			...(await sql.unsafe(`SELECT 'audit' AS kept, tenant_id::int FROM audit_log
-				UNION ALL SELECT 'event', tenant_id::int FROM strata_outbox_event ORDER BY kept`)),
+			...(await sql.unsafe(`SELECT 'audit' AS kept, workspace_id::int FROM audit_log
+				UNION ALL SELECT 'event', workspace_id::int FROM strata_outbox_event ORDER BY kept`)),
 		];
 
 		await up(sql, [createFrameworkSchemaMigration('0001', { rls: true }), accounts]);
@@ -130,13 +130,13 @@ test('the account schema migrates again over the rows its rollback left in the f
 		await accounts.up(sql);
 
 		expect(await rows()).toEqual([
-			{ kept: 'audit', tenant_id: 1 },
-			{ kept: 'event', tenant_id: 1 },
+			{ kept: 'audit', workspace_id: 1 },
+			{ kept: 'event', workspace_id: 1 },
 		]);
 		await expect(record(2)).rejects.toMatchObject({ errno: '23503' });
 
 		await local();
-		await sql.unsafe('DELETE FROM tenant');
+		await sql.unsafe('DELETE FROM workspaces');
 		expect(await rows()).toEqual([]);
 	}));
 
@@ -151,7 +151,7 @@ test('users hidden by row security still stop the rollback', () =>
 
 		try {
 			await sql.unsafe(`ALTER TABLE users OWNER TO ${role}`);
-			await sql.unsafe(`ALTER TABLE tenant OWNER TO ${role}`);
+			await sql.unsafe(`ALTER TABLE workspaces OWNER TO ${role}`);
 			await sql.unsafe(`ALTER TABLE initial_admin_provisioning OWNER TO ${role}`);
 			await sql.unsafe(`SET ROLE ${role}`);
 			await expect(accounts.down(sql)).rejects.toThrow('row-level security');
@@ -166,16 +166,16 @@ test('users hidden by row security still stop the rollback', () =>
 test('only an application with workspaces gets the workspace tables', () =>
 	withConnection(async (sql) => {
 		const workspaceTables = [
-			'tenant',
 			'workspace_invitations',
 			'workspace_memberships',
 			'workspace_removals',
+			'workspaces',
 		];
 
 		const named = async () =>
 			(
 				await sql.unsafe(
-					"SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id' AND is_nullable = 'NO' ORDER BY table_name",
+					"SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'workspace_id' AND is_nullable = 'NO' ORDER BY table_name",
 				)
 			).map((row: { table_name: string }) => row.table_name);
 
@@ -184,23 +184,27 @@ test('only an application with workspaces gets the workspace tables', () =>
 		await plain.up(sql);
 		const shared = await tables(sql);
 
-		// A directory's profiles name workspace 1.
-		expect(await named()).toEqual(['auth_scim_profiles']);
+		// Without workspaces they name workspace 1.
+		const everywhere = [
+			'auth_external_identities',
+			'auth_passkey_challenges',
+			'auth_scim_profiles',
+		];
+
+		expect(await named()).toEqual(everywhere);
 		await plain.down(sql);
 		await createAccountSchemaMigration('0002', { rls: true }).up(sql);
 
 		expect((await tables(sql)).filter((table) => !shared.includes(table))).toEqual(workspaceTables);
-		expect(await named()).toEqual(['auth_scim_profiles', ...workspaceTables.slice(1)]);
+		expect(await named()).toEqual([...everywhere, ...workspaceTables.slice(0, -1)]);
 	}));
 
 const source = resolve(import.meta.dir, '../../src');
 
-for (const tenancy of ['none', 'rls'] as const) {
-	test(`a freshly migrated application with tenancy ${tenancy} migrates, rolls back and migrates again`, () =>
+for (const workspaces of [false, true]) {
+	test(`a freshly migrated application migrates, rolls back and migrates again, workspaces ${workspaces}`, () =>
 		withMigrationPostgres(async (database) => {
 			const directory = await mkdtemp(join(tmpdir(), 'strata-rollback-'));
-
-			const rls = tenancy === 'rls';
 
 			const migrations = [
 				[
@@ -215,7 +219,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				for (const [name, factory, module] of migrations) {
 					await writeFile(
 						join(directory, `${name}.ts`),
-						`import { ${factory} } from '${source}/${module}';\nexport default ${factory}('${name}', { rls: ${rls} });\n`,
+						`import { ${factory} } from '${source}/${module}';\nexport default ${factory}('${name}', { rls: ${workspaces} });\n`,
 					);
 				}
 
@@ -227,7 +231,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				const commands = composeMigrationCommands({
 					directory,
-					tenancy,
+					workspaces,
 					runtimeGrants: {},
 				}).commands;
 
@@ -375,7 +379,7 @@ for (const [schema, migration] of [
 
 			const bindings = createSqlOutboxBindings({
 				connection: 'main',
-				tenancy: 'none',
+				workspaces: false,
 				listeners: [{ name: 'probe', event: 'published', async handle() {} }],
 				invoke: (input, work) => createPersistenceInvocation(required(app))(input, work),
 			});

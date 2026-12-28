@@ -14,9 +14,9 @@ import type { DatabaseConnectionOptions } from '#core/database/session';
 import { effectiveAppEnv, isProductionEnv } from '#core/runtime/appEnv';
 import {
 	type PostgresRuntimeGrants,
-	postgresTenantSchemaProblemsSql,
 	postgresUrlUsername,
-} from '#core/tenant/enableTenantRls';
+	postgresWorkspaceSchemaProblemsSql,
+} from '#core/workspace/enableWorkspaceRls';
 
 import { LOCAL_WORKSPACE_SLUG } from './auth/accountSchema';
 import { assertAccountSchemaMatches } from './auth/accountSchemaCheck';
@@ -26,7 +26,7 @@ import {
 	withMigrationDatabase,
 	withMigrationStatusDatabase,
 } from './databaseCommands';
-import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
+import { sharedPostgresRelations, workspaceSchemaFailure } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
 import {
 	assertRuntimeConnection,
@@ -40,8 +40,8 @@ type Environment = Readonly<Record<string, string | undefined>>;
 interface MigrationCommandOptions {
 	/** Absolute path of the directory whose files are the application's migrations. */
 	readonly directory: string;
-	readonly tenancy: 'none' | 'rls';
-	/** RLS: the runtime role's privileges on the application's own tables. */
+	readonly workspaces: boolean;
+	/** With workspaces: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 }
 
@@ -82,11 +82,11 @@ interface MigrationCommands {
  * does, owns one migration connection and closes it. Boot can reuse its resolved configuration.
  */
 function composeMigrationCommands(options: MigrationCommandOptions) {
-	const { directory, tenancy, runtimeGrants } = options;
+	const { directory, workspaces, runtimeGrants } = options;
 
 	/** A blank variable is an unset one. */
 	function resolveEnvironment(input: Environment): Environment {
-		return Object.freeze({ ...suppliedEnvironment(input), TENANCY_DRIVER: tenancy });
+		return Object.freeze(suppliedEnvironment(input));
 	}
 
 	function resolvedConnection(
@@ -101,7 +101,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		const production = isProductionEnv(environment);
 
-		assertRuntimeConnection(environment, connection);
+		assertRuntimeConnection(environment, connection, workspaces);
 
 		if (production) {
 			assertNoPlaceholderSecrets({ MIGRATION_DATABASE_URL: environment.MIGRATION_DATABASE_URL });
@@ -109,7 +109,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		// A schema-only deployment need not carry the separate operations credential.
 		if (testUrl || (production && environment.OPERATIONS_DATABASE_URL?.trim())) {
-			resolveOperationsDatabase(environment, connection, tenancy);
+			resolveOperationsDatabase(environment, connection, workspaces);
 		}
 
 		return connection;
@@ -133,11 +133,12 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		const resolved = resolvedConnection(environment, connection);
 
 		if (provision && !isProductionEnv(environment)) {
-			await provisionEnvironmentDatabase(environment, tenancy, runtimeGrants);
+			await provisionEnvironmentDatabase(environment, workspaces, runtimeGrants);
 		}
 
 		return withMigrationDatabase(resolved, operation, {
 			environment,
+			workspaces,
 			runtimeGrants,
 			provision: mayManageRoles,
 		});
@@ -146,19 +147,19 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	async function load(): Promise<readonly Migration[]> {
 		const migrations = await loadMigrationsFromDirectory(directory);
 
-		assertAccountSchemaMatches(migrations, tenancy);
+		assertAccountSchemaMatches(migrations, workspaces);
 
 		return Object.freeze(migrations);
 	}
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
-	/** Outside production an RLS database without a workspace gets workspace 1. */
+	/** Outside production a database that needs a workspace and has none gets workspace 1. */
 	async function initializeWorkspace(
 		db: MigrationDatabase,
 		environment: Environment,
 	): Promise<void> {
-		if (tenancy !== 'rls' || isProductionEnv(environment)) {
+		if (!workspaces || isProductionEnv(environment)) {
 			return;
 		}
 
@@ -167,14 +168,14 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		}
 
 		await db.begin(async (transaction) => {
-			await transaction.unsafe('LOCK TABLE tenant IN SHARE ROW EXCLUSIVE MODE');
+			await transaction.unsafe('LOCK TABLE workspaces IN SHARE ROW EXCLUSIVE MODE');
 
-			if ((await transaction.unsafe('SELECT id FROM tenant LIMIT 1')).length) {
+			if ((await transaction.unsafe('SELECT id FROM workspaces LIMIT 1')).length) {
 				return;
 			}
 
 			const [workspace] = await transaction.unsafe<{ id: number }>(
-				`INSERT INTO tenant (slug) VALUES ('${LOCAL_WORKSPACE_SLUG}') RETURNING id`,
+				`INSERT INTO workspaces (slug) VALUES ('${LOCAL_WORKSPACE_SLUG}') RETURNING id`,
 			);
 
 			if (workspace?.id !== 1) {
@@ -186,11 +187,11 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	}
 
 	function validator(environment: Environment, url: string) {
-		if (tenancy !== 'rls') {
+		if (!workspaces) {
 			return undefined;
 		}
 
-		const query = postgresTenantSchemaProblemsSql(
+		const query = postgresWorkspaceSchemaProblemsSql(
 			{
 				runtimeGrants,
 				unisolatedTables: { exempt: sharedPostgresRelations(environment) },
@@ -202,7 +203,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			const problems = await db.unsafe<{ name: string; reason: string }>(query);
 
 			if (problems.length) {
-				throw tenantSchemaFailure(problems);
+				throw workspaceSchemaFailure(problems);
 			}
 		};
 	}

@@ -12,10 +12,10 @@ function runner(environment: Record<string, string>) {
 		invoke: (() => {
 			throw new Error('No execution may start.');
 		}) as never,
-		rls: false,
+		workspaces: false,
 		services: {} as never,
 		linking: {} as never,
-		resolveTenant: undefined,
+		resolveWorkspace: undefined,
 	});
 }
 
@@ -29,11 +29,11 @@ test('a seed is refused outside development and given no workspace it cannot run
 	}
 
 	await expect(runner({ APP_ENV: 'local' })(run, { workspaceId: 2 })).rejects.toThrow(
-		'only in an RLS application',
+		'only in an application with workspaces',
 	);
 });
 
-test('an RLS seed is refused when requests run as a role that bypasses the policies', async () => {
+test('a seed with workspaces is refused when requests run as a role that bypasses the policies', async () => {
 	const role = {
 		rolname: 'strata_app',
 		rolsuper: true,
@@ -45,15 +45,14 @@ test('an RLS seed is refused when requests run as a role that bypasses the polic
 	const seed = createSeedRunner({
 		environment: {
 			APP_ENV: 'local',
-			TENANCY_DRIVER: 'rls',
 			DATABASE_URL: 'postgresql://strata_app:secret@127.0.0.1:1/app',
 		},
 		invoke: ((_execution: unknown, work: (ports: unknown) => unknown) =>
 			Promise.resolve(work({ database: { execute: async () => [role] } }))) as never,
-		rls: true,
+		workspaces: true,
 		services: {} as never,
 		linking: {} as never,
-		resolveTenant: async () => ({ id: 1, slug: 'default' }),
+		resolveWorkspace: async () => ({ id: 1, slug: 'default' }),
 	});
 
 	await expect(
@@ -80,7 +79,6 @@ function rlsRunner(workspace: { id: number; slug: string } | null, journal: stri
 	return createSeedRunner({
 		environment: {
 			APP_ENV: 'local',
-			TENANCY_DRIVER: 'rls',
 			DATABASE_URL: 'postgresql://strata_app:secret@127.0.0.1:1/app',
 		},
 		invoke: ((_execution: unknown, work: (ports: unknown) => unknown) =>
@@ -95,11 +93,11 @@ function rlsRunner(workspace: { id: number; slug: string } | null, journal: stri
 					},
 				}),
 			)) as never,
-		rls: true,
+		workspaces: true,
 		accounts: {} as never,
 		services: {} as never,
 		linking: {} as never,
-		resolveTenant: async () => workspace,
+		resolveWorkspace: async () => workspace,
 	});
 }
 
@@ -116,7 +114,7 @@ test('the accounts of a seed are reported only once it has committed', async () 
 	const journal: string[] = [];
 
 	const accounts = spyOn(accountCreation, 'createSeedAccounts').mockImplementation(
-		(_database, _storage, _tenantId, report) => ({
+		(_database, _storage, _workspaceId, report) => ({
 			linkIdentity: async () => ({ linked: true }),
 			create: async () => {
 				report('Created owner@example.test.');

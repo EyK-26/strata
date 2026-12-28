@@ -99,7 +99,11 @@ class RouteContext {
 			);
 		}
 
-		this.#cookies ??= new CookieJar(this.request, this.#services.cookies(), String(this.tenant.id));
+		this.#cookies ??= new CookieJar(
+			this.request,
+			this.#services.cookies(),
+			String(this.workspace.id),
+		);
 
 		return this.#cookies;
 	}
@@ -134,8 +138,8 @@ class RouteContext {
 		return this.#ports.established.auth.user;
 	}
 
-	get tenant() {
-		return this.#ports.established.tenant;
+	get workspace() {
+		return this.#ports.established.workspace;
 	}
 
 	get database() {

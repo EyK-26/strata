@@ -18,7 +18,7 @@ const CAPABILITY_SETTINGS = [
 			['SAML_IDP_ISSUER'],
 		],
 	},
-	{ capability: 'scim', groups: [['SCIM_TENANT_TOKENS', 'SCIM_BEARER_TOKEN']] },
+	{ capability: 'scim', groups: [['SCIM_WORKSPACE_TOKENS', 'SCIM_BEARER_TOKEN']] },
 ] as const;
 
 type DefinedCapabilities = ApplicationAccounts['capabilities'];

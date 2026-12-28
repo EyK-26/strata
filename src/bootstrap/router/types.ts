@@ -6,12 +6,12 @@ import type { FormRequestClass } from '#core/http/formRequest';
 import type { Middleware } from '#core/http/middleware';
 import type { PaginationQuery } from '#core/http/pagination';
 import type { OpenApiSchema, RouteRequestPolicy } from '#core/openapi/registeredRoute';
-import type { TenantContext } from '#core/tenant/tenantContext';
 import type { ViewResponseOptions } from '#core/view/viewRenderer';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import type { ModuleServices } from '../contracts';
 import type { RouteThrottleName, WebGuestHome } from '../httpRoutePolicy';
-import type { BusinessRequestPorts, VerifiedTenantResolver } from '../persistenceContracts';
+import type { BusinessRequestPorts, VerifiedWorkspaceResolver } from '../persistenceContracts';
 import type { HttpRouteContract } from '../routeContract';
 
 import type { CONVENTIONS } from './define';
@@ -67,7 +67,7 @@ interface RouteOptions extends AccessOptions {
 	 * read that binds a model: whoever may reach the route may see any row.
 	 */
 	readonly policy?: false | RoutePolicy;
-	readonly verifiedTenant?: VerifiedTenantResolver;
+	readonly verifiedWorkspace?: VerifiedWorkspaceResolver;
 	/** The request class that validates the body of a write. */
 	readonly input?: FormRequestClass;
 	/** The class that validates the query of a read. */
@@ -295,7 +295,7 @@ interface RequestContext {
 	readonly request: Request;
 	/** The pagination query, parsed when read. */
 	readonly page: PaginationQuery;
-	readonly tenant: TenantContext;
+	readonly workspace: WorkspaceContext;
 	readonly database: BusinessRequestPorts['database'];
 	readonly url: UrlFor;
 	/** The signed-in user; reading it answers 401, or redirects to sign-in, for anyone else. */

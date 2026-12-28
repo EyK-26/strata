@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { postgresAppRoleCreateSql } from '../../src/core/tenant/postgresAppRole.ts';
+import { postgresAppRoleCreateSql } from '../../src/core/workspace/postgresAppRole.ts';
 import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL ?? '';

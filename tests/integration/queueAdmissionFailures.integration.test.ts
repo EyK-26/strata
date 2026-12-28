@@ -23,7 +23,6 @@ import {
 import {
 	createSystemQueueServices,
 	type QueueInvocation,
-	type QueueTenantResolver,
 } from '../../src/core/queue/queueServices';
 import { streamQueueKey } from '../../src/core/queue/redisQueueKeys';
 import {
@@ -33,6 +32,7 @@ import {
 } from '../../src/core/queue/redisStreamsProtocol';
 import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
+import type { WorkspaceResolver } from '../../src/core/workspace/requestWorkspace';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { reserveStreamJob } from '../helpers/redisStreams';
 
@@ -43,7 +43,7 @@ import { reserveStreamJob } from '../helpers/redisStreams';
  * pending. Quarantine never writes a failed job.
  *
  * Adding an admission failure means adding its scenario here; the last tests fail when a new
- * QueueJobTenantError message or quarantine reason has no scenario.
+ * QueueJobWorkspaceError message or quarantine reason has no scenario.
  */
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -64,7 +64,7 @@ interface Scenario {
 	/** The raw stored message: a stream entry's `payload` field. */
 	readonly message: (handoff: QueueHandoff) => string;
 	/** Builds a fresh resolver per run. Defaults to one answering every id; `null` configures none. */
-	readonly resolveTenant?: (() => QueueTenantResolver) | null;
+	readonly resolveWorkspace?: (() => WorkspaceResolver) | null;
 	/** Whether the services verify handoffs. Defaults to true. */
 	readonly verifier?: boolean;
 	/** Execution starts that fail before the job is constructed (application not ready). */
@@ -99,10 +99,10 @@ const signed =
 			handoff: handoff.seal(JOB, payload, identity),
 		});
 
-const tenantJob = signed({ actor: SYSTEM, tenant: { id: 2 } });
+const workspaceJob = signed({ actor: SYSTEM, workspace: { id: 2 } });
 
 const unsigned = (fields: object) => () =>
-	JSON.stringify({ version: 2, jobId: JOB_ID, attempts: 0, ...fields });
+	JSON.stringify({ version: 3, jobId: JOB_ID, attempts: 0, ...fields });
 
 /** A signed message with `fields` changed: a form a queue writer never produces. */
 const altered =
@@ -154,7 +154,7 @@ const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'a payload nested beyond the snapshot limit',
 		message: () =>
-			`{"version":2,"name":"report","jobId":"${JOB_ID}","attempts":0,"payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
+			`{"version":3,"name":"report","jobId":"${JOB_ID}","attempts":0,"payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -180,13 +180,13 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'recorded', failure: 'Job maxAttempts must be an integer', lookups: 0 },
 	},
 	{
-		name: 'a signed job without a tenant',
+		name: 'a signed job without a workspace',
 		message: signed({ actor: SYSTEM }),
 		expected: { outcome: 'handled', lookups: 0 },
 	},
 	{
-		name: 'a tenant job whose tenant resolves',
-		message: tenantJob,
+		name: 'a workspace job whose workspace resolves',
+		message: workspaceJob,
 		expected: { outcome: 'handled', lookups: 1 },
 	},
 	{
@@ -201,7 +201,7 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 	{
 		name: 'an envelope of another version',
-		message: altered({ version: 1 }),
+		message: altered({ version: 2 }),
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -222,8 +222,8 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'quarantined', reason: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE', lookups: 0 },
 	},
 	{
-		name: 'a signed tenant job this worker does not know',
-		message: signedFor('missing.job', { actor: SYSTEM, tenant: { id: 2 } }),
+		name: 'a signed workspace job this worker does not know',
+		message: signedFor('missing.job', { actor: SYSTEM, workspace: { id: 2 } }),
 		expected: { outcome: 'recorded', failure: 'Unknown job "missing.job".', lookups: 1 },
 	},
 	{
@@ -272,102 +272,102 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
-		name: 'a tenant job without a tenant resolver',
-		message: tenantJob,
-		resolveTenant: null,
+		name: 'a workspace job without a workspace resolver',
+		message: workspaceJob,
+		resolveWorkspace: null,
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue jobs with a tenant require a tenant resolver.',
+			failure: 'Queue jobs with a workspace require a workspace resolver.',
 			lookups: 0,
 		},
 	},
 	{
-		name: 'a tenant that no longer exists',
-		message: tenantJob,
-		resolveTenant: () => async () => null,
+		name: 'a workspace that no longer exists',
+		message: workspaceJob,
+		resolveWorkspace: () => async () => null,
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue job tenant could not be resolved.',
+			failure: 'Queue job workspace could not be resolved.',
 			lookups: 1,
 		},
 	},
 	{
-		name: 'a resolver answering for another tenant',
-		message: tenantJob,
-		resolveTenant: () => async () => ({ id: 3, slug: 'three' }),
+		name: 'a resolver answering for another workspace',
+		message: workspaceJob,
+		resolveWorkspace: () => async () => ({ id: 3, slug: 'three' }),
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue job tenant could not be resolved.',
+			failure: 'Queue job workspace could not be resolved.',
 			lookups: 1,
 		},
 	},
 	{
-		name: 'a resolver answer that is not a tenant',
-		message: tenantJob,
-		resolveTenant: () => async (id) => ({ id, slug: 'two', metadata: ['not', 'a', 'record'] }),
+		name: 'a resolver answer that is not a workspace',
+		message: workspaceJob,
+		resolveWorkspace: () => async (id) => ({ id, slug: 'two', metadata: ['not', 'a', 'record'] }),
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue job tenant could not be resolved.',
+			failure: 'Queue job workspace could not be resolved.',
 			lookups: 1,
 		},
 	},
 	{
-		name: 'a throwing tenant accessor',
-		message: tenantJob,
-		resolveTenant: () => async (id) => ({
+		name: 'a throwing workspace accessor',
+		message: workspaceJob,
+		resolveWorkspace: () => async (id) => ({
 			id,
 			get slug(): string {
-				throw new Error('tenant slug accessor failed');
+				throw new Error('workspace slug accessor failed');
 			},
 		}),
-		expected: { outcome: 'recorded', failure: 'Queue job tenant is unusable:', lookups: 1 },
+		expected: { outcome: 'recorded', failure: 'Queue job workspace is unusable:', lookups: 1 },
 	},
 	{
-		name: 'uncloneable tenant metadata',
-		message: tenantJob,
-		resolveTenant: () => async (id) => ({
+		name: 'uncloneable workspace metadata',
+		message: workspaceJob,
+		resolveWorkspace: () => async (id) => ({
 			id,
 			slug: 'two',
 			metadata: { format: () => 'not data' },
 		}),
-		expected: { outcome: 'recorded', failure: 'Queue job tenant is unusable:', lookups: 1 },
+		expected: { outcome: 'recorded', failure: 'Queue job workspace is unusable:', lookups: 1 },
 	},
 	{
-		name: 'a tenant lookup that keeps failing',
-		message: tenantJob,
-		resolveTenant: () => async () => {
-			throw new Error('tenant lookup unavailable');
+		name: 'a workspace lookup that keeps failing',
+		message: workspaceJob,
+		resolveWorkspace: () => async () => {
+			throw new Error('workspace lookup unavailable');
 		},
 		maxAttempts: 2,
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue job tenant lookup failed: tenant lookup unavailable',
+			failure: 'Queue job workspace lookup failed: workspace lookup unavailable',
 			lookups: 2,
 		},
 	},
 	{
-		name: 'a tenant lookup that throws a value with no string form',
-		message: tenantJob,
-		resolveTenant: () => async () => {
+		name: 'a workspace lookup that throws a value with no string form',
+		message: workspaceJob,
+		resolveWorkspace: () => async () => {
 			throw Object.create(null);
 		},
 		expected: {
 			outcome: 'recorded',
-			failure: 'Queue job tenant lookup failed: Unprintable thrown value (NonError).',
+			failure: 'Queue job workspace lookup failed: Unprintable thrown value (NonError).',
 			lookups: 3,
 		},
 	},
 	{
-		name: 'a tenant lookup that recovers on retry',
-		message: tenantJob,
-		resolveTenant: () => {
+		name: 'a workspace lookup that recovers on retry',
+		message: workspaceJob,
+		resolveWorkspace: () => {
 			let calls = 0;
 
 			return async (id: number) => {
 				calls++;
 
 				if (calls === 1) {
-					throw new Error('transient tenant lookup failure');
+					throw new Error('transient workspace lookup failure');
 				}
 
 				return { id, slug: 'two' };
@@ -445,9 +445,9 @@ async function withScenarioWorker<T>(
 		let startFailures = scenario.startFailures ?? 0;
 
 		const resolver =
-			scenario.resolveTenant === undefined
+			scenario.resolveWorkspace === undefined
 				? async (id: number) => ({ id, slug: 'two' })
-				: scenario.resolveTenant?.();
+				: scenario.resolveWorkspace?.();
 
 		const counted: QueueInvocation = (envelope, work, options) => {
 			if (envelope.kind === 'job' && startFailures > 0) {
@@ -463,7 +463,7 @@ async function withScenarioWorker<T>(
 			...(scenario.verifier === false ? {} : { handoff }),
 			...(resolver
 				? {
-						resolveTenant: (id: number) => {
+						resolveWorkspace: (id: number) => {
 							counts.lookups++;
 
 							return resolver(id);
@@ -663,11 +663,11 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 
 /** One message for each way a delivery can go, and where it ends with and without its storage. */
 const DELIVERIES = [
-	{ scenario: 'a signed job without a tenant', stored: 'handled', refused: 'handled' },
+	{ scenario: 'a signed job without a workspace', stored: 'handled', refused: 'handled' },
 	{ scenario: 'malformed JSON', stored: 'quarantined', refused: 'quarantined' },
 	{ scenario: 'a tampered handoff signature', stored: 'quarantined', refused: 'quarantined' },
 	{ scenario: 'a signed job this worker does not know', stored: 'recorded', refused: 'unstored' },
-	{ scenario: 'a tenant that no longer exists', stored: 'recorded', refused: 'unstored' },
+	{ scenario: 'a workspace that no longer exists', stored: 'recorded', refused: 'unstored' },
 	{ scenario: 'an execution that cannot start yet', stored: 'pending', refused: 'pending' },
 	{ scenario: 'a failing handler', stored: 'recorded', refused: 'unstored' },
 ] as const;
@@ -829,7 +829,7 @@ describe.skipIf(!redisUrl)('a cache invalidation message without a scope', () =>
 	const recorded = {
 		attempts: 3,
 		cached: 'kept',
-		failures: [expect.stringContaining('Invalid tenant cache scope.')],
+		failures: [expect.stringContaining('Invalid workspace cache scope.')],
 	};
 
 	test('is recorded after its bounded attempts on Streams and flushes nothing', async () => {
@@ -906,7 +906,7 @@ describe.skipIf(!redisUrl)('a cache invalidation message without a scope', () =>
 });
 
 describe('queue admission failure inventory', () => {
-	test('every QueueJobTenantError message has a scenario', async () => {
+	test('every QueueJobWorkspaceError message has a scenario', async () => {
 		const directory = join(import.meta.dir, '../../src/core/queue');
 
 		const messages: string[] = [];
@@ -914,7 +914,7 @@ describe('queue admission failure inventory', () => {
 		for (const file of await readdir(directory)) {
 			const source = await readFile(join(directory, file), 'utf8').catch(() => '');
 
-			for (const match of source.matchAll(/new QueueJobTenantError\(\s*[`'"]([^`'"$]+)/g)) {
+			for (const match of source.matchAll(/new QueueJobWorkspaceError\(\s*[`'"]([^`'"$]+)/g)) {
 				messages.push(match[1] ?? '');
 			}
 		}

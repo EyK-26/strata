@@ -33,9 +33,9 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 		typeof captured.invoke !== 'function' ||
 		typeof captured.connection !== 'string' ||
 		!captured.connection.trim() ||
-		!['none', 'rls'].includes(captured.tenancy)
+		typeof captured.workspaces !== 'boolean'
 	) {
-		throw new TypeError('Explicit outbox owner, connection and tenancy are required.');
+		throw new TypeError('Explicit outbox owner, connection and workspaces are required.');
 	}
 
 	const operations = captured.operations === undefined ? undefined : { ...captured.operations };
@@ -50,8 +50,8 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 		throw new TypeError('Outbox operations require an invoker and a distinct connection.');
 	}
 
-	if (captured.tenancy === 'rls' && !operations) {
-		throw new TypeError('RLS outbox requires a distinct operations connection.');
+	if (captured.workspaces && !operations) {
+		throw new TypeError('An outbox with workspaces requires a distinct operations connection.');
 	}
 
 	const snapshot = Object.freeze({
@@ -91,12 +91,10 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 
 			const coordinationPool = operationsPool ?? configuredPool;
 
-			if (
-				snapshot.tenancy === 'rls' &&
-				coordinationPool.max !== undefined &&
-				coordinationPool.max < 2
-			) {
-				throw new Error('RLS outbox workers require at least two configured connections.');
+			if (snapshot.workspaces && coordinationPool.max !== undefined && coordinationPool.max < 2) {
+				throw new Error(
+					'Outbox workers with workspaces require at least two configured connections.',
+				);
 			}
 
 			const owner = outboxOwner(ownership.app, configuredPool, snapshot.invoke);

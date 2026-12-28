@@ -6,18 +6,16 @@ import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { composeIntegrations } from '../../src/bootstrap/integrations/compose';
 import type { Migration } from '../../src/core/database/migrations/types';
-import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
+import type { PostgresRuntimeGrants } from '../../src/core/workspace/postgresAppRole';
 
-type Tenancy = 'rls' | 'none';
-
-/** Every optional schema the starter can render for one tenancy profile. */
-function fullStarterArgs(name: string, tenancy: Tenancy): string[] {
+/** Every optional schema the starter can render, with or without workspaces. */
+function fullStarterArgs(name: string, workspaces: boolean): string[] {
 	return [
 		name,
 		'--yes',
 		'--frontend=react',
 		'--api-tokens',
-		`--tenancy=${tenancy}`,
+		...(workspaces ? ['--workspaces'] : []),
 		'--saml',
 		'--scim',
 		'--billing',
@@ -51,14 +49,14 @@ async function generatedRuntimeGrants(app: string): Promise<PostgresRuntimeGrant
 	);
 
 	return {
-		...composeIntegrations({ billing: true, webhooks: true }, 'rls').runtimeGrants,
+		...composeIntegrations({ billing: true, webhooks: true }, true).runtimeGrants,
 		...runtimeGrants,
 	};
 }
 
 /** Migrations rendered by a full-feature generated app, in their on-disk order. */
 async function withGeneratedStarterMigrations<T>(
-	tenancy: Tenancy,
+	workspaces: boolean,
 	work: (migrations: readonly Migration[], app: string) => Promise<T>,
 ): Promise<T> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-generated-migrations-'));
@@ -69,7 +67,7 @@ async function withGeneratedStarterMigrations<T>(
 		generateProject({
 			projectName: 'migrations',
 			targetDir: app,
-			flags: parseFlags(fullStarterArgs('migrations', tenancy)),
+			flags: parseFlags(fullStarterArgs('migrations', workspaces)),
 			templateRoot: resolveTemplateRoot(),
 		});
 

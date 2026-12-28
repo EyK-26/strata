@@ -6,7 +6,7 @@ import { renderAgentInstructions } from '../../../packages/create-strata/src/ren
 import { renderReadme } from '../../../packages/create-strata/src/renderDocumentation';
 
 test('a React README points at the account guidance AGENTS.md links to', () => {
-	const plan = decide(parseFlags(['--frontend=react', '--tenancy=rls', '--api-tokens', '--yes']));
+	const plan = decide(parseFlags(['--frontend=react', '--workspaces', '--api-tokens', '--yes']));
 
 	const readme = renderReadme('app', plan);
 
@@ -28,7 +28,7 @@ test.each(['react', 'api'])('a %s README stays a short, example-first page', (fr
 	const plan = decide(
 		parseFlags([
 			`--frontend=${frontend}`,
-			'--tenancy=rls',
+			'--workspaces',
 			'--scim',
 			'--billing',
 			'--webhooks',
@@ -45,7 +45,7 @@ test.each(['react', 'api'])('a %s README stays a short, example-first page', (fr
 });
 
 test('a workspace app says how people get in', () => {
-	const rls = decide(parseFlags(['--frontend=react', '--tenancy=rls', '--yes']));
+	const rls = decide(parseFlags(['--frontend=react', '--workspaces', '--yes']));
 
 	const plain = decide(parseFlags(['--frontend=react', '--yes']));
 
@@ -63,10 +63,13 @@ test('a workspace app says how people get in', () => {
 });
 
 test('the Compose steps grant a workspace app its operations login before it starts', () => {
-	const steps = (tenancy: 'rls' | 'none') =>
-		renderReadme('app', decide(parseFlags([`--tenancy=${tenancy}`, '--queue=redis', '--yes'])));
+	const steps = (workspaces: boolean) =>
+		renderReadme(
+			'app',
+			decide(parseFlags([...(workspaces ? ['--workspaces'] : []), '--queue=redis', '--yes'])),
+		);
 
-	const rls = steps('rls');
+	const rls = steps(true);
 
 	const link = 'database-roles.md#grant-the-operations-login';
 
@@ -77,5 +80,5 @@ test('the Compose steps grant a workspace app its operations login before it sta
 	expect(compose).toContain('docker compose exec postgres psql -U postgres -d app`');
 	expect(compose.indexOf(link)).toBeGreaterThan(compose.indexOf('--profile prod run --rm migrate'));
 	expect(compose.indexOf(link)).toBeLessThan(compose.indexOf('--profile prod up -d app queue'));
-	expect(steps('none')).not.toContain('#grant-the-operations-login');
+	expect(steps(false)).not.toContain('#grant-the-operations-login');
 });

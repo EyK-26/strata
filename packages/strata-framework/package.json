@@ -1,7 +1,7 @@
 {
 	"name": "@getstrata/framework",
 	"version": "17.0.0",
-	"description": "Strata: a Laravel-inspired, multi-tenant framework for Bun and TypeScript, with its command line.",
+	"description": "Strata: a Laravel-inspired framework with workspaces (multi-tenancy) for Bun and TypeScript, and its command line.",
 	"license": "MIT",
 	"author": "EyK-26",
 	"repository": {

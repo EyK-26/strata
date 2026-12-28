@@ -173,7 +173,7 @@ async function startPagesApp(
 	const app = defineApplication({
 		name: 'pages',
 		frontend: 'react',
-		tenancy: 'rls',
+		workspaces: true,
 		routes: { api: defineRoutes({}), web },
 		auth: defineAuth({
 			model: User,

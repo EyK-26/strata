@@ -55,7 +55,7 @@ interface RelatedModel {
 	/** The key's column, which the referencing column must match. */
 	readonly column: KeyColumn;
 	/** Its rows belong to a workspace: a reference then stays inside the workspace. */
-	readonly tenant: boolean;
+	readonly workspace: boolean;
 	/** The `users` directory, whose identities belong to no one workspace. */
 	readonly accountDirectory: boolean;
 }
@@ -123,7 +123,7 @@ const NAME_FIELD: FieldSpec = Object.freeze({
 /** The column a `unique` or `index` encrypted field is found by. */
 const lookupColumn = (name: string) => `${name}_lookup`;
 
-const RESERVED_COLUMNS = new Set(['id', 'tenant_id', 'created_at', 'updated_at', 'deleted_at']);
+const RESERVED_COLUMNS = new Set(['id', 'workspace_id', 'created_at', 'updated_at', 'deleted_at']);
 
 /** A plain lowercase identifier: safe unquoted as a TypeScript key and as a PostgreSQL name. */
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
@@ -167,7 +167,7 @@ function checkName(name: string, column: string, primaryKey: string): void {
 
 	if (column === primaryKey || RESERVED_COLUMNS.has(column)) {
 		throw new Error(
-			`Field ${column} is reserved: the generators add the key, tenant and bookkeeping columns themselves.`,
+			`Field ${column} is reserved: the generators add the key, workspace and bookkeeping columns themselves.`,
 		);
 	}
 }

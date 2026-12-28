@@ -71,10 +71,10 @@ test('test setup never falls back to deployment databases or Redis', () => {
 	expect(testEnvironment(input, {})).toBeUndefined();
 	const fixture = { ...input, TEST_DATABASE_URL: ' postgres://app@localhost/test ' };
 
-	expect(testEnvironment(fixture, { tenancy: 'rls' })).toBeUndefined();
+	expect(testEnvironment(fixture, { workspaces: true })).toBeUndefined();
 	const environment = testEnvironment(
 		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' postgres://ops@localhost/test ' },
-		{ tenancy: 'rls' },
+		{ workspaces: true },
 	);
 
 	expect(environment).toMatchObject({
@@ -91,7 +91,11 @@ test('test setup never falls back to deployment databases or Redis', () => {
 	expect(environment?.MIGRATION_DATABASE_URL).toBeUndefined();
 	const settings = { ...fixture, TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test' };
 
-	expect(testEnvironment(settings, {})?.OPERATIONS_DATABASE_URL).toBeUndefined();
+	for (const none of [undefined, false]) {
+		expect(
+			testEnvironment(settings, { workspaces: none })?.OPERATIONS_DATABASE_URL,
+		).toBeUndefined();
+	}
 });
 
 test('test connections cannot point at a live database under a different role', () => {
@@ -114,7 +118,7 @@ test('test connections cannot point at a live database under a different role', 
 				TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
 				TEST_OPERATIONS_DATABASE_URL: input.DATABASE_URL,
 			},
-			{ tenancy: 'rls' },
+			{ workspaces: true },
 		),
 	).toThrow('same test database');
 	expect(() =>

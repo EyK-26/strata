@@ -10,7 +10,7 @@ import { ValidationError } from '../errors/http';
 import { visitorText } from '../language/language';
 import { browserCookieName, cookieHeader } from '../security/cookie';
 import { purposeKey } from '../security/purposeKey';
-import { currentTenant } from '../tenant/tenantContext';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 import { requestPrefersJson } from './contentNegotiation';
 import { readRequestCookie } from './cookies';
@@ -191,7 +191,7 @@ function oldInput(request: Request, input: FormInput | undefined): OldInput {
 function visitor() {
 	const user = currentAuthUser() ?? currentRequestMeta().presentation?.user;
 
-	return { user: user?.id ?? null, workspace: currentTenant()?.id ?? null };
+	return { user: user?.id ?? null, workspace: currentWorkspace()?.id ?? null };
 }
 
 /**

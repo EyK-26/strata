@@ -15,7 +15,7 @@ import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
 
 class Category extends defineModel({
 	table: 'categories',
-	fields: { id: field.number(), tenant_id: field.number(), name: field.string() },
+	fields: { id: field.number(), workspace_id: field.number(), name: field.string() },
 }) {
 	static $fillable = ['name'] as const;
 	static $timestamps = false;
@@ -25,7 +25,7 @@ export class Product extends defineModel({
 	table: 'products',
 	fields: {
 		id: field.number(),
-		tenant_id: field.number(),
+		workspace_id: field.number(),
 		category_id: field.number(),
 		stock: field.number(),
 		thumbnail: field.binary().nullable(),
@@ -135,7 +135,7 @@ class ShopController {
 		return Response.json({ id, name: input.name });
 	}
 
-	checkout({ user, database, tenant, input }: Context<{ input: typeof CheckoutRequest }>) {
+	checkout({ user, database, workspace, input }: Context<{ input: typeof CheckoutRequest }>) {
 		const { product, reference } = input;
 		return database.transaction(async (tx) => {
 			const sold = await tx.execute({
@@ -144,8 +144,8 @@ class ShopController {
 			});
 			if (!sold.length) throw new ConflictError('Unavailable');
 			const [order] = await tx.execute<{ id: number }>({
-				text: 'INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,reference) DO NOTHING RETURNING id',
-				params: [tenant.id, product, user.id, reference],
+				text: 'INSERT INTO orders(workspace_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(workspace_id,reference) DO NOTHING RETURNING id',
+				params: [workspace.id, product, user.id, reference],
 			});
 			if (!order) throw new ConflictError('Duplicate reference');
 			await publishOrderPlaced(this.outbox, tx, { id: order.id });
@@ -183,7 +183,7 @@ const SendReceipt = defineJob({
 // Mark only accepted deliveries. A crash between enqueue and commit can
 // redeliver a receipt, so consumers should treat the reference as stable.
 function scheduleReceipts(schedule: ApplicationSchedule, { queue }: ModuleServices) {
-	schedule.forEachTenant(
+	schedule.forEachWorkspace(
 		every.minutes(1),
 		'shop.receipts',
 		async ({ database, assertOwnership }) => {

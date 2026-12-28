@@ -134,7 +134,7 @@ export interface CookieSessionStoreOptions {
 	readonly policy: ScopedPolicy;
 	readonly secret: string;
 	readonly production: boolean;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	readonly cookieName?: string;
 	readonly maxAgeSeconds?: number;
 	readonly idleSeconds?: number;
@@ -145,7 +145,7 @@ export class CookieSessionStore {
 	private readonly policy: ScopedPolicy;
 	private readonly secret: string;
 	private readonly production: boolean;
-	private readonly rls: boolean;
+	private readonly workspaces: boolean;
 	private readonly cookieName: string;
 	private readonly maxAgeSeconds: number;
 	private readonly idleSeconds: number;
@@ -155,7 +155,7 @@ export class CookieSessionStore {
 		this.policy = options.policy;
 		this.secret = options.secret;
 		this.production = options.production;
-		this.rls = options.rls;
+		this.workspaces = options.workspaces;
 		this.cookieName = options.cookieName ?? 'strata_session';
 		this.maxAgeSeconds = options.maxAgeSeconds ?? 60 * 60 * 24 * 14;
 		this.idleSeconds = options.idleSeconds ?? DEFAULT_IDLE_SECONDS;
@@ -279,7 +279,7 @@ export class CookieSessionStore {
 		const previous = meta.request && this.sessionIdFromRequest(meta.request);
 
 		const insert = (selected: Selected) =>
-			identifier(selected, this.policy, this.rls, user.id, async (sql) => {
+			identifier(selected, this.policy, this.workspaces, user.id, async (sql) => {
 				await sql.execute({
 					text: `INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
        VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), $6)`,
@@ -296,7 +296,7 @@ export class CookieSessionStore {
 
 		if (previous) {
 			await this.selected.transaction(async (selected) => {
-				await identifier(selected, this.policy, this.rls, previous, async (sql) => {
+				await identifier(selected, this.policy, this.workspaces, previous, async (sql) => {
 					await sql.execute({ text: 'DELETE FROM sessions WHERE id = $1', params: [previous] });
 				});
 				await insert(selected);
@@ -309,7 +309,7 @@ export class CookieSessionStore {
 	}
 
 	async destroy(sessionId: string, events?: AuthEvents): Promise<void> {
-		await identifier(this.selected, this.policy, this.rls, sessionId, async (sql) => {
+		await identifier(this.selected, this.policy, this.workspaces, sessionId, async (sql) => {
 			const returning = events ? ' RETURNING id' : '';
 
 			const rows = await sql.execute({
@@ -324,13 +324,13 @@ export class CookieSessionStore {
 	}
 
 	async destroyAllSessions(userId: number): Promise<void> {
-		await identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+		await identifier(this.selected, this.policy, this.workspaces, userId, async (sql) => {
 			await sql.execute({ text: 'DELETE FROM sessions WHERE user_id = $1', params: [userId] });
 		});
 	}
 
 	async destroyOtherSessions(userId: number, keepSessionId: string): Promise<void> {
-		await identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+		await identifier(this.selected, this.policy, this.workspaces, userId, async (sql) => {
 			await sql.execute({
 				text: 'DELETE FROM sessions WHERE user_id = $1 AND id <> $2',
 				params: [userId, keepSessionId],
@@ -339,7 +339,7 @@ export class CookieSessionStore {
 	}
 
 	async listForUser(userId: number): Promise<readonly BrowserSessionRecord[]> {
-		return await identifier(this.selected, this.policy, this.rls, userId, (sql) =>
+		return await identifier(this.selected, this.policy, this.workspaces, userId, (sql) =>
 			sql.execute<BrowserSessionRecord>({
 				text: `SELECT id, user_id, user_agent, ip_address, last_active_at, expires_at
        FROM sessions
@@ -375,7 +375,7 @@ export class CookieSessionStore {
 			return false;
 		}
 
-		return identifier(this.selected, this.policy, this.rls, userId, async (sql) => {
+		return identifier(this.selected, this.policy, this.workspaces, userId, async (sql) => {
 			const removed = await sql.execute({
 				text: 'DELETE FROM sessions WHERE user_id = $1 AND id = $2 RETURNING id',
 				params: [userId, match.id],
@@ -390,7 +390,7 @@ export class CookieSessionStore {
 		const sessionRows = await identifier(
 			this.selected,
 			this.policy,
-			this.rls,
+			this.workspaces,
 			sessionId,
 			// PostgreSQL executes the data-modifying CTE even when the outer query only
 			// reads live. The second predicate prevents concurrent touches going backwards.
@@ -421,7 +421,7 @@ export class CookieSessionStore {
 			return null;
 		}
 
-		const rows = await identifier(this.selected, this.policy, this.rls, userId, (sql) =>
+		const rows = await identifier(this.selected, this.policy, this.workspaces, userId, (sql) =>
 			sql.execute<SessionRow>({ text: 'SELECT * FROM users WHERE id = $1', params: [userId] }),
 		);
 

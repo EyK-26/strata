@@ -24,7 +24,7 @@ export {
 	type ApplicationBootOptions,
 	type ApplicationDefinition,
 	type ApplicationInput,
-	type ApplicationTenants,
+	type ApplicationWorkspaces,
 } from './application/definition';
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
 export { APPLICATION_WEBHOOKS } from './application/services';

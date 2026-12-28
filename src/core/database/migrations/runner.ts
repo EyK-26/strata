@@ -4,7 +4,7 @@ import { basename, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isProductionEnv } from '../../runtime/appEnv.ts';
-import { assertPostgresApplicationDatabase } from '../../tenant/postgresAppRole.ts';
+import { assertPostgresApplicationDatabase } from '../../workspace/postgresAppRole.ts';
 import { upsertSuffix } from '../querySql.ts';
 
 import { withMigrationLock } from './advisoryLock.ts';

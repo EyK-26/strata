@@ -239,7 +239,7 @@ test('envelope metadata is copied frozen and absent optional fields never inheri
 	const envelope = {
 		kind: 'job' as const,
 		actor: { kind: 'principal' as const, claims },
-		tenant: { id: 1 },
+		workspace: { id: 1 },
 		metadata,
 		externalId: 'caller',
 	};
@@ -257,10 +257,10 @@ test('envelope metadata is copied frozen and absent optional fields never inheri
 			claims: { subject: 'user', roles: ['reader'] },
 		});
 		assert.equal(Object.isFrozen(context.actor), true);
-		assert.equal(Object.isFrozen(context.tenant), true);
+		assert.equal(Object.isFrozen(context.workspace), true);
 		assert.equal(context.externalId, 'caller');
-		await app.run({ kind: 'request', actor: undefined, tenant: undefined }, (scope) => {
-			for (const key of ['actor', 'tenant', 'externalId']) {
+		await app.run({ kind: 'request', actor: undefined, workspace: undefined }, (scope) => {
+			for (const key of ['actor', 'workspace', 'externalId']) {
 				assert.equal(Object.hasOwn(scope.context, key), false);
 			}
 
@@ -316,7 +316,7 @@ test('malformed envelopes and callbacks reject before effects without changing r
 		{ kind: 'command', extra: true },
 		{ kind: 'command', externalId: '' },
 		{ kind: 'command', metadata: null },
-		{ kind: 'command', tenant: [] },
+		{ kind: 'command', workspace: [] },
 		{ kind: 'command', deadlineAtMs: -1 },
 		{ kind: 'command', deadlineAtMs: '123' },
 		{ kind: 'command', deadlineAtMs: 1.5 },
@@ -1017,28 +1017,31 @@ for (const scenario of ['factory-success', 'factory-rejection', 'empty-graph'] a
 	});
 }
 
-test('envelope tenants carry only a positive integer id', async () => {
+test('envelope workspaces carry only a positive integer id', async () => {
 	const app = createApplication({ providers: [] });
 
 	await app.start();
 
 	try {
-		const context = await app.run({ kind: 'command', tenant: { id: 7 } }, (scope) => scope.context);
+		const context = await app.run(
+			{ kind: 'command', workspace: { id: 7 } },
+			(scope) => scope.context,
+		);
 
-		assert.deepEqual(context.tenant, { id: 7 });
-		assert.equal(Object.isFrozen(context.tenant), true);
+		assert.deepEqual(context.workspace, { id: 7 });
+		assert.equal(Object.isFrozen(context.workspace), true);
 
-		for (const [tenant, message] of [
+		for (const [workspace, message] of [
 			[{ id: 7, slug: 'seven' }, 'Unknown execution data field.'],
-			[{ id: 0 }, 'Execution tenant requires a positive integer id.'],
-			[{ id: 1.5 }, 'Execution tenant requires a positive integer id.'],
-			[{ id: '7' }, 'Execution tenant requires a positive integer id.'],
-			[{}, 'Execution tenant requires a positive integer id.'],
+			[{ id: 0 }, 'Execution workspace requires a positive integer id.'],
+			[{ id: 1.5 }, 'Execution workspace requires a positive integer id.'],
+			[{ id: '7' }, 'Execution workspace requires a positive integer id.'],
+			[{}, 'Execution workspace requires a positive integer id.'],
 		] as const) {
 			let ran = false;
 
 			await assert.rejects(
-				app.run({ kind: 'command', tenant: tenant as never }, () => {
+				app.run({ kind: 'command', workspace: workspace as never }, () => {
 					ran = true;
 				}),
 				{ message },
@@ -1082,7 +1085,7 @@ test('only explicit metadata snapshots are reusable and never carry execution au
 		const [first, second, third] = await Promise.all(
 			[prepared, prepared, shallow].map((metadata, index) =>
 				app.run(
-					{ kind: 'request', metadata, tenant: { id: index + 1 }, externalId: String(index) },
+					{ kind: 'request', metadata, workspace: { id: index + 1 }, externalId: String(index) },
 					(scope) => scope.context,
 				),
 			),
@@ -1098,8 +1101,8 @@ test('only explicit metadata snapshots are reusable and never carry execution au
 		assert.notEqual(first.signal, second.signal);
 		assert.equal(first.externalId, '0');
 		assert.equal(second.externalId, '1');
-		assert.equal(first.tenant?.id, 1);
-		assert.equal(second.tenant?.id, 2);
+		assert.equal(first.workspace?.id, 1);
+		assert.equal(second.workspace?.id, 2);
 	} finally {
 		await app.stop();
 	}

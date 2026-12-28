@@ -136,8 +136,8 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	// A schema written for another configuration is named, not reported as a bare error class.
 	await mkdir(migrations, { recursive: true });
 	await writeFile(
-		join(migrations, '0001_tenants.ts'),
-		'export default { name: "0001_tenants", accountSchema: { rls: true }, async up() {}, async down() {} };',
+		join(migrations, '0001_workspaces.ts'),
+		'export default { name: "0001_workspaces", accountSchema: { rls: true }, async up() {}, async down() {} };',
 	);
 	const refused = captureConsole();
 
@@ -149,7 +149,7 @@ test('doctor and /ready agree on every readiness condition', async () => {
 			commandInput('doctor', ['--json'], defined.environment),
 		);
 
-		expect(refused.logs.at(-1)).toContain('migration 0001_tenants writes the account schema');
+		expect(refused.logs.at(-1)).toContain('migration 0001_workspaces writes the account schema');
 		expect(refused.logs.at(-1)).not.toContain('(TypeError)');
 	} finally {
 		refused.restore();
@@ -178,7 +178,7 @@ test('missing provider settings stop HTTP boots only, and doctor fails for them'
 	const message = [
 		'Capabilities selected in the auth configuration are missing settings:',
 		'  - github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET',
-		'  - scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+		'  - scim: set SCIM_WORKSPACE_TOKENS or SCIM_BEARER_TOKEN',
 	].join('\n');
 
 	const environment = defined.environment;
@@ -241,7 +241,7 @@ export const migrations = app.migrations;
 		expect(report.checks.find(({ name }) => name === 'capabilities')).toMatchObject({
 			status: 'failed',
 			reason:
-				'Capabilities selected in the auth configuration are missing settings: github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET; scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+				'Capabilities selected in the auth configuration are missing settings: github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET; scim: set SCIM_WORKSPACE_TOKENS or SCIM_BEARER_TOKEN',
 		});
 	} finally {
 		console.restore();

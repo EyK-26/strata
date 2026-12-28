@@ -74,7 +74,7 @@ const boot=await bootApplication(app,{
  root,
  mode:'command',
  environment:{
-  APP_ENV:'testing',CACHE_DRIVER:'array',QUEUE_DRIVER:'sync',TENANCY_DRIVER:'none',
+  APP_ENV:'testing',CACHE_DRIVER:'array',QUEUE_DRIVER:'sync',
   FRONTEND_MODE:'api',DATABASE_URL:process.env.DATABASE_URL,APP_URL:'http://localhost:3000',
   SESSION_SECRET:'bundled-session-secret-long-enough',
   SIGNED_URL_SECRET:'bundled-signature-secret-long-enough'

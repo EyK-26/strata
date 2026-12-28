@@ -149,9 +149,10 @@ describe('table-backed model declarations', () => {
 							const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 							await schema(db);
-							await db
-								.model(Product)
-								.create({ sku: 'shared', title: index === 0 ? 'first tenant' : 'second tenant' });
+							await db.model(Product).create({
+								sku: 'shared',
+								title: index === 0 ? 'first workspace' : 'second workspace',
+							});
 
 							if (index === 0) {
 								await Bun.sleep(5);
@@ -162,7 +163,7 @@ describe('table-backed model declarations', () => {
 					),
 				);
 
-				expect(results).toEqual(['first tenant', 'second tenant']);
+				expect(results).toEqual(['first workspace', 'second workspace']);
 			} finally {
 				await Promise.all(apps.map(({ app }) => app.stop()));
 			}

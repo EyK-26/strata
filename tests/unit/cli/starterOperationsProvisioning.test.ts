@@ -24,8 +24,8 @@ afterEach(async () => {
 	await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-for (const tenancy of ['rls', 'none'] as const) {
-	test(`generated ${tenancy} operations settings are explicit`, async () => {
+for (const workspaces of [true, false]) {
+	test(`generated settings ${workspaces ? 'name the operations login with' : 'have no operations login without'} workspaces`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-local-operations-'));
 
 		roots.push(root);
@@ -34,12 +34,17 @@ for (const tenancy of ['rls', 'none'] as const) {
 		generateProject({
 			projectName: 'local-ops',
 			targetDir: app,
-			flags: parseFlags(['local-ops', '--yes', `--tenancy=${tenancy}`, '--frontend=api']),
+			flags: parseFlags([
+				'local-ops',
+				'--yes',
+				...(workspaces ? ['--workspaces'] : []),
+				'--frontend=api',
+			]),
 			templateRoot: resolveTemplateRoot(),
 		});
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			expect(env).toContain(`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl('local-ops')}`);
 			// `strata migrate` grants the roles what the application declares.
 			expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');

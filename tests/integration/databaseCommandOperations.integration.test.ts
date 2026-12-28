@@ -8,8 +8,8 @@ import {
 	ensureLocalPostgresOperationsRole,
 	resolveLocalOperationsRole,
 } from '../../src/bootstrap/postgresOperationsRole';
-import * as appRole from '../../src/core/tenant/enableTenantRls';
-import type { openPostgresAdminConnection } from '../../src/core/tenant/postgresAppRole';
+import * as appRole from '../../src/core/workspace/enableWorkspaceRls';
+import type { openPostgresAdminConnection } from '../../src/core/workspace/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {
 	postgresIdentity,
@@ -136,12 +136,11 @@ postgresAdminTest(
 			);
 			const environment = {
 				APP_ENV: 'local',
-				TENANCY_DRIVER: 'rls',
 				MIGRATION_DATABASE_URL: migration.href,
 				OPERATIONS_DATABASE_URL: operations.href,
 			};
 
-			const granted = { role: f.runtimeRole };
+			const granted = { workspaces: true, role: f.runtimeRole };
 
 			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, granted);
 			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, granted);

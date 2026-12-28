@@ -412,7 +412,7 @@ async function run(
 				current = { controller, aborted };
 
 				try {
-					// Each statement gets a model scope of its own; withWorkspace opens a tenant's inside it.
+					// Each statement gets a model scope of its own; withWorkspace opens a workspace's inside it.
 					const result = await withDatabase(async () => {
 						const { value } = await evaluate(source, bindings, join(app.root, 'tinker.ts'));
 

@@ -34,7 +34,7 @@ export type InitializedAppContext = {
 export interface ApplicationContextOptions {
 	readonly definition: RuntimeDefinition;
 	readonly logger: LogWriter;
-	readonly tenancy?: 'none' | 'rls';
+	readonly workspaces: boolean;
 	/** The session of the operations connection, in an application that has one. */
 	readonly operations?: ServiceToken<DatabaseSession>;
 	/** Attached once every service exists; its `services` is the application's one resolver. */
@@ -58,7 +58,7 @@ export function createApplicationContext(
 		runWithLogger(logger, () => createPersistenceInvocation(application)(...args));
 
 	// Infrastructure invocations stay unselected; the application and its context share this one.
-	const invokeCommand = options.tenancy === 'none' ? withApplicationModelScope(invoke) : invoke;
+	const invokeCommand = options.workspaces ? invoke : withApplicationModelScope(invoke);
 
 	const { operations } = options;
 

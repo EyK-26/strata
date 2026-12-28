@@ -136,7 +136,7 @@ test('a boot refuses settings, declarations, Redis, migrations, the operations l
 			composeApplication(
 				{
 					name: 'test',
-					tenancy: 'rls',
+					workspaces: true,
 					auth: auth(true),
 					routes: { api: defineRoutes({ here: get('/here', () => 'here') }) },
 					logging: { sink: { write: (line) => void lines.push(line) } },
@@ -221,25 +221,25 @@ test('a boot refuses settings, declarations, Redis, migrations, the operations l
 
 test.each([
 	['the runtime login of one without workspaces', undefined, 'GRANT SELECT (id, email) ON users'],
-	['the operations login', 'rls', 'started'],
-] as const)('a boot over plaintext addresses that %s may not read', (_, tenancy, outcome) =>
+	['the operations login', true, 'started'],
+] as const)('a boot over plaintext addresses that %s may not read', (_, workspaces, outcome) =>
 	withWorld('7.0.0', async ({ root, environment: all, owner, left }) => {
 		const { OPERATIONS_DATABASE_URL: operations = '', ...rest } = all;
 
-		const environment: Readonly<Record<string, string>> = tenancy ? all : rest;
+		const environment: Readonly<Record<string, string>> = workspaces ? all : rest;
 
 		const application = composeApplication(
-			{ name: 'test', tenancy, auth: auth(false), logging: { sink: { write: () => {} } } },
+			{ name: 'test', workspaces, auth: auth(false), logging: { sink: { write: () => {} } } },
 			{ root },
 		);
 
 		await writeFile(
 			join(root, 'src/db/migrations/0001_account_schema.ts'),
-			accountSchema(tenancy === 'rls'),
+			accountSchema(workspaces === true),
 		);
 		await application.migrations.migrate(environment);
 
-		const login = new URL(tenancy ? operations : (rest.DATABASE_URL ?? '')).username;
+		const login = new URL(workspaces ? operations : (rest.DATABASE_URL ?? '')).username;
 
 		await owner.unsafe(`REVOKE SELECT ON users FROM ${login}`);
 
@@ -281,7 +281,7 @@ test('whichever phase fails, all that the boot had opened is closed and its log 
 		const application = composeApplication(
 			{
 				name: 'test',
-				tenancy: 'rls',
+				workspaces: true,
 				auth: auth(false),
 				routes: { api: defineRoutes({ here: get('/here', () => 'here') }) },
 				logging: {

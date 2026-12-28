@@ -37,12 +37,12 @@ import { StarterQualificationRoot } from './starter-qualification-root';
 
 const inventory = createStarterPairwiseInventory();
 
-const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, auth }) => {
+const publicProfiles = starterJourneyProfiles.map(({ name, frontend, workspaces, auth }) => {
 	const flags = parseFlags([
 		name,
 		'--yes',
 		`--frontend=${frontend}`,
-		`--tenancy=${tenancy}`,
+		...(workspaces ? ['--workspaces'] : []),
 		...(auth === 'cookie-token' ? ['--api-tokens'] : []),
 	]);
 
@@ -331,7 +331,7 @@ try {
 					const databases: Awaited<ReturnType<typeof createStarterPairwiseDatabase>>[] = [];
 
 					try {
-						const fixture = await createStarterPairwiseDatabase(item.profile.flags.tenancy);
+						const fixture = await createStarterPairwiseDatabase(item.profile.flags.workspaces);
 
 						databases.push(fixture);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
@@ -395,7 +395,7 @@ try {
 						record.stages.boot = 'pass';
 
 						// The generated tests migrate their own database and run on a copy of it.
-						const test = await createStarterPairwiseDatabase(item.profile.flags.tenancy);
+						const test = await createStarterPairwiseDatabase(item.profile.flags.workspaces);
 
 						databases.push(test);
 						const testing = {
@@ -414,13 +414,15 @@ try {
 						});
 
 						// Verify that test migrations alone prepare the documented local workspace.
-						if (item.profile.flags.tenancy === 'rls') {
+						if (item.profile.flags.workspaces) {
 							const db = createBunSqlPool({ url: test.migrationUrl, max: 1 });
 
 							try {
-								const [tenant] = await db.unsafe("SELECT id FROM tenant WHERE slug = 'default'");
+								const [workspace] = await db.unsafe(
+									"SELECT id FROM workspaces WHERE slug = 'default'",
+								);
 
-								assert.equal(tenant?.id, 1);
+								assert.equal(workspace?.id, 1);
 							} finally {
 								await db.close();
 							}

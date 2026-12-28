@@ -11,13 +11,13 @@ import {
 } from './databaseDefaults.ts';
 import type { Decisions } from './decisions.ts';
 
-function postgresAppRoleEnvNotes({ rls }: Decisions): string[] {
+function postgresAppRoleEnvNotes({ workspaces }: Decisions): string[] {
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
-		rls
-			? '# RLS is selected in src/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
-			: '# This app has no tenancy; runtime traffic still requires the restricted PostgreSQL role.',
+		workspaces
+			? '# src/app.ts turns workspaces on; production inspects pg_roles (rolsuper / rolbypassrls).'
+			: '# This app has no workspaces; runtime traffic still requires the restricted PostgreSQL role.',
 	];
 }
 
@@ -61,16 +61,16 @@ function renderEnvExample(projectName: string, decisions: Decisions): string {
 		'# APP_DATABASE_URL= (optional separate runtime database URL)',
 		...postgresAppRoleEnvNotes(decisions),
 		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
-		...(decisions.rls
+		...(decisions.workspaces
 			? [
-					'# Dedicated RLS operations login; production credentials are managed externally.',
+					'# Dedicated operations login; production credentials are managed externally.',
 					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
 				]
 			: []),
 		'# `bun run test` uses its own database; `bun run db:migrate:test` creates and migrates it.',
 		`TEST_DATABASE_URL=${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
 		`TEST_MIGRATION_DATABASE_URL=${testDatabaseUrl(defaultMigrationDatabaseUrl(projectName))}`,
-		...(decisions.rls
+		...(decisions.workspaces
 			? [
 					`TEST_OPERATIONS_DATABASE_URL=${testDatabaseUrl(defaultOperationsDatabaseUrl(projectName))}`,
 				]
@@ -86,7 +86,7 @@ function renderEnvExample(projectName: string, decisions: Decisions): string {
 		`MAIL_DRIVER=${decisions.smtp ? 'smtp' : 'log'}`,
 		'STORAGE_DRIVER=local',
 		'AUTH_DEV_HEADERS=false',
-		'TENANT_DEV_HEADERS=false',
+		'WORKSPACE_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
 		'# Account capabilities are in src/config/auth.ts. Production reads none of this file.',
 	];

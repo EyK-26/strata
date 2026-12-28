@@ -68,9 +68,9 @@ async function fixture() {
 	original.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
 	original.set(CORE_ABILITY_CHECKER_TOKEN, { tokenCan: () => true, requireAbility: () => {} });
 	const http: HttpPersistenceOptions = {
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		features: { viewsEnabled: false, emailVerificationRequired: false },
 		passwordConfirmation: {
 			cookieName: 'boundary_confirm',
@@ -85,7 +85,7 @@ async function fixture() {
 				authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
 				memberships: async () => [],
 				workspaceAbilities: () => [],
-				tenant: async () => null,
+				workspace: async () => null,
 			};
 		},
 	};

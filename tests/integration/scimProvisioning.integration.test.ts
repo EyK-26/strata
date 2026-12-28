@@ -6,7 +6,10 @@ import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import type { LogContext } from '#core/logging/logger';
 import { AuthEvents } from '#core/security/securityEvents';
-import { grantPostgresAppRolePrivileges, quoteSqlIdentifier } from '#core/tenant/enableTenantRls';
+import {
+	grantPostgresAppRolePrivileges,
+	quoteSqlIdentifier,
+} from '#core/workspace/enableWorkspaceRls';
 
 import { defineAccountDirectory } from '../../src/bootstrap/auth/accountDirectory';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
@@ -40,16 +43,16 @@ async function installFixture(admin: SQL, runtime: URL, rls: boolean) {
 	await createAccountSchemaMigration('0001_account_schema', { rls }).up(admin);
 
 	if (!rls) {
-		await admin.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)');
+		await admin.unsafe('CREATE TABLE workspaces (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)');
 	}
 
-	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'north'), (2, 'south')");
+	await admin.unsafe("INSERT INTO workspaces (id, slug) VALUES (1, 'north'), (2, 'south')");
 	await grantPostgresAppRolePrivileges(admin, {
 		database: runtime.pathname.slice(1),
 		role: runtime.username,
 		rls,
 	});
-	await admin.unsafe(`GRANT SELECT ON tenant TO ${quoteSqlIdentifier(runtime.username)}`);
+	await admin.unsafe(`GRANT SELECT ON workspaces TO ${quoteSqlIdentifier(runtime.username)}`);
 }
 
 interface RequestOptions {
@@ -94,7 +97,7 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 		try {
 			await installFixture(admin, new URL(runtimeUrl), rls);
 
-			const definition = defineAccountDirectory({ model: User, encryptEmail, rls });
+			const definition = defineAccountDirectory({ model: User, encryptEmail, workspaces: rls });
 
 			const emails = definition.bindEmails(keys);
 
@@ -122,9 +125,9 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 				};
 
 				const run = createHttpPersistence(createPersistenceInvocation(owner.application), {
-					tenancy: rls ? 'rls' : 'none',
+					workspaces: rls,
 					production: true,
-					allowTenantDevHeaders: false,
+					allowWorkspaceDevHeaders: false,
 					metadata: () => {
 						throw new Error('SCIM uses its own authentication metadata.');
 					},
@@ -134,13 +137,13 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 								['north-fixture', 1],
 								['south-fixture', 2],
 							]).get(token) ?? null,
-						resolveTenant: async (database, id) => {
-							const [tenant] = await database.execute<{ id: number; slug: string }>({
-								text: 'SELECT id, slug FROM tenant WHERE id = $1',
+						resolveWorkspace: async (database, id) => {
+							const [workspace] = await database.execute<{ id: number; slug: string }>({
+								text: 'SELECT id, slug FROM workspaces WHERE id = $1',
 								params: [id],
 							});
 
-							return tenant ?? null;
+							return workspace ?? null;
 						},
 					}),
 				});
@@ -455,11 +458,11 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			]);
 			expect([
 				...(await admin.unsafe(
-					'SELECT tenant_id, user_id, role, status FROM workspace_memberships ORDER BY tenant_id',
+					'SELECT workspace_id, user_id, role, status FROM workspace_memberships ORDER BY workspace_id',
 				)),
 			]).toEqual([
-				{ tenant_id: 1, user_id: north.id, role: 'member', status: 'active' },
-				{ tenant_id: 2, user_id: other.id, role: 'member', status: 'active' },
+				{ workspace_id: 1, user_id: north.id, role: 'member', status: 'active' },
+				{ workspace_id: 2, user_id: other.id, role: 'member', status: 'active' },
 			]);
 			await admin.unsafe("INSERT INTO workspace_memberships VALUES (2,$1,'member','active')", [
 				north.id,
@@ -474,7 +477,7 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				[north.id, other.id],
 			);
 			await admin.unsafe(
-				"INSERT INTO api_tokens (id, tenant_id, user_id, name, token_hash) VALUES (1,1,$1,'n','own-token'),(2,2,$1,'n','other-workspace-token'),(3,2,$2,'n','south-token')",
+				"INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash) VALUES (1,1,$1,'n','own-token'),(2,2,$1,'n','other-workspace-token'),(3,2,$2,'n','south-token')",
 				[north.id, other.id],
 			);
 			await admin.unsafe('UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = $1', [

@@ -7,7 +7,7 @@ import {
 	addressTaken,
 	type createAccountAccess,
 	deferAuthEffect,
-	establishedTenantId,
+	establishedWorkspaceId,
 } from './accountAccess';
 import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
@@ -88,7 +88,10 @@ export function createAccountProfile(
 			input: { readonly name: string; readonly email: string; readonly password: string },
 			{ verificationLink }: { readonly verificationLink?: string } = {},
 		): Promise<{ readonly status: 'disabled' | 'accepted' }> {
-			if (!config.registrationEnabled || config.enterpriseSsoRequired(establishedTenantId(ports))) {
+			if (
+				!config.registrationEnabled ||
+				config.enterpriseSsoRequired(establishedWorkspaceId(ports))
+			) {
 				return { status: 'disabled' };
 			}
 

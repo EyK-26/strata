@@ -33,11 +33,11 @@ function dotenvValues(source: string): Record<string, string> {
  */
 async function createGeneratedCliApp({
 	frontend = 'api',
-	tenancy = 'rls',
+	workspaces = true,
 	packages = false,
 }: {
 	frontend?: 'api' | 'react';
-	tenancy?: 'rls' | 'none';
+	workspaces?: boolean;
 	/** Installs the application's own packages, which its pages and its type check need. */
 	packages?: boolean;
 } = {}) {
@@ -92,7 +92,12 @@ async function createGeneratedCliApp({
 		{
 			projectName: 'cli-app',
 			targetDir: directory,
-			flags: parseFlags(['cli-app', `--frontend=${frontend}`, `--tenancy=${tenancy}`, '--yes']),
+			flags: parseFlags([
+				'cli-app',
+				`--frontend=${frontend}`,
+				...(workspaces ? ['--workspaces'] : []),
+				'--yes',
+			]),
 			templateRoot: resolveTemplateRoot(),
 		},
 		'bun',
@@ -111,7 +116,7 @@ async function createGeneratedCliApp({
 		DATABASE_URL: loginUrl('runtime'),
 		APP_DATABASE_URL: loginUrl('runtime'),
 		MIGRATION_DATABASE_URL: database.url,
-		...(tenancy === 'rls' ? { OPERATIONS_DATABASE_URL: loginUrl('operations') } : {}),
+		...(workspaces ? { OPERATIONS_DATABASE_URL: loginUrl('operations') } : {}),
 		REDIS_URL: process.env.REDIS_URL ?? '',
 		QUEUE_DRIVER: 'redis',
 		APP_KEY_PREFIX: `cli-${suffix}`,
@@ -159,13 +164,13 @@ async function createGeneratedCliApp({
 		}
 
 		// Migrating a local database grants the operations login everything; keep only the lookup.
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			await admin(
 				`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roles.operations}`,
 				`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roles.operations}`,
 				`GRANT USAGE ON SCHEMA public TO ${roles.operations}`,
-				`GRANT SELECT (id, slug, status) ON public.tenant TO ${roles.operations}`,
-				"INSERT INTO tenant (slug) VALUES ('approved')",
+				`GRANT SELECT (id, slug, status) ON public.workspaces TO ${roles.operations}`,
+				"INSERT INTO workspaces (slug) VALUES ('approved')",
 			);
 		}
 	} catch (error) {

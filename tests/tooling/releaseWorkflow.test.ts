@@ -126,12 +126,12 @@ describe('ci.yml quality gate', () => {
 		expect(hostScimEnvironment({})).toEqual(['strata-scim-test-token']);
 	});
 
-	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
+	test('the host wrapper preserves explicit and workspace-only SCIM settings', () => {
 		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: 'caller-fixture' })).toEqual([
 			'caller-fixture',
 		]);
 		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: '' })).toEqual(['']);
-		expect(hostScimEnvironment({ SCIM_TENANT_TOKENS: '2:caller-tenant' })).toEqual(['unset']);
+		expect(hostScimEnvironment({ SCIM_WORKSPACE_TOKENS: '2:caller-workspace' })).toEqual(['unset']);
 		expect(hostScimEnvironment({ APP_ENV: 'production' })).toEqual(['unset']);
 	});
 

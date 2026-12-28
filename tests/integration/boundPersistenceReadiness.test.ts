@@ -11,14 +11,14 @@ import { createApplication } from '#core/runtime/application';
 import {
 	grantPostgresAppRolePrivileges,
 	POSTGRES_SERVER_VERSION_SQL,
-} from '#core/tenant/enableTenantRls';
+} from '#core/workspace/enableWorkspaceRls';
 
 import {
 	createDatabaseReadinessBindings,
-	createTenantSchemaCheck,
+	createWorkspaceSchemaCheck,
 	migrationInventoryCheck,
 } from '../../src/bootstrap/databaseReadiness';
-import { quoteSqlIdentifier } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier } from '../../src/core/workspace/postgresAppRole';
 import {
 	isolatedConnection,
 	UNOPENED_POSTGRES,
@@ -37,8 +37,6 @@ test('database readiness verifies every named migration', () =>
 		});
 
 		const check = migrationInventoryCheck([{ name: '001_accounts' }, { name: '002_members' }]);
-
-		expect(createTenantSchemaCheck({ TENANCY_DRIVER: 'none' })).toBeUndefined();
 
 		try {
 			await app.run(async (db) => {
@@ -64,7 +62,7 @@ test('database readiness refuses a reachable unisolated relation before admittin
 
 		const role = new URL(database.runtimeUrl).username;
 
-		const environment = { TENANCY_DRIVER: 'rls', APP_DATABASE_URL: database.runtimeUrl };
+		const environment = { APP_DATABASE_URL: database.runtimeUrl };
 
 		let admissions = 0;
 
@@ -75,7 +73,7 @@ test('database readiness refuses a reachable unisolated relation before admittin
 					...createDatabaseBindings({
 						main: { url: database.runtimeUrl },
 					}),
-					...createDatabaseReadinessBindings(environment, createTenantSchemaCheck(environment)),
+					...createDatabaseReadinessBindings(environment, createWorkspaceSchemaCheck(environment)),
 				],
 				transports: [
 					{
@@ -89,7 +87,7 @@ test('database readiness refuses a reachable unisolated relation before admittin
 
 		try {
 			await grantPostgresAppRolePrivileges(admin, { database: database.name, role, rls: true });
-			await admin.unsafe(`CREATE TABLE public.readiness_private (tenant_id int);
+			await admin.unsafe(`CREATE TABLE public.readiness_private (workspace_id int);
 				GRANT SELECT ON public.readiness_private TO ${quoteSqlIdentifier(role)}`);
 
 			const refused = startup();
@@ -101,7 +99,7 @@ test('database readiness refuses a reachable unisolated relation before admittin
 				);
 
 				expect(diagnostics).toContain(
-					'PostgreSQL tenant schema validation failed: readiness_private (table without forced row-level security or explicit shared ownership). See docs/workspaces.md.',
+					'PostgreSQL workspace schema validation failed: readiness_private (table without forced row-level security or explicit shared ownership). See docs/workspaces.md.',
 				);
 				expect(admissions).toBe(0);
 			} finally {

@@ -57,7 +57,7 @@ interface SingleSignOnServices {
 	readonly workflows: Pick<AccountFlows, 'completeSsoLogin'>;
 	readonly oidc?: (
 		request: Request,
-		tenantId: number,
+		workspaceId: number,
 	) => SelectedProvider<Pick<OidcProvider, 'createAuthorization' | 'exchangeCode'>> | undefined;
 	readonly saml?: (
 		request: Request,
@@ -186,7 +186,7 @@ export class SingleSignOnController {
 	readonly startGitHub: BusinessRouteHandler = (_request, ports) => {
 		const { authServices, github } = this;
 
-		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
+		if (!github || authServices.config.enterpriseSsoRequired(ports.established.workspace.id)) {
 			return refusalResponse(404, 'Not Found');
 		}
 
@@ -209,7 +209,7 @@ export class SingleSignOnController {
 	readonly completeGitHub: BusinessRouteHandler = async (request, ports) => {
 		const { authServices, github } = this;
 
-		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
+		if (!github || authServices.config.enterpriseSsoRequired(ports.established.workspace.id)) {
 			return refusalResponse(404, 'Not Found');
 		}
 
@@ -252,7 +252,7 @@ export class SingleSignOnController {
 	readonly startOidc: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		const connection = authServices.oidc?.(request, ports.established.tenant.id);
+		const connection = authServices.oidc?.(request, ports.established.workspace.id);
 
 		if (!connection) {
 			return refusalResponse(404, 'Not Found');
@@ -296,7 +296,7 @@ export class SingleSignOnController {
 	readonly completeOidc: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		const connection = authServices.oidc?.(request, ports.established.tenant.id);
+		const connection = authServices.oidc?.(request, ports.established.workspace.id);
 
 		if (!connection) {
 			return refusalResponse(404, 'Not Found');

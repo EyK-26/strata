@@ -18,7 +18,7 @@ export async function forEachActiveWorkspace(
 
 		const page = await operations(envelope, ({ database }) =>
 			database.execute<{ id: number; slug: string }>({
-				text: "SELECT id, slug FROM tenant WHERE status = 'active' AND id > $1 ORDER BY id LIMIT 100",
+				text: "SELECT id, slug FROM workspaces WHERE status = 'active' AND id > $1 ORDER BY id LIMIT 100",
 				params: [cursor],
 			}),
 		);

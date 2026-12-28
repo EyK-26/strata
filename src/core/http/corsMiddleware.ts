@@ -56,7 +56,7 @@ function resolveCorsConfig(options: CorsOptions = {}): CorsConfig {
 			'Authorization',
 			'Content-Type',
 			'X-Request-Id',
-			'X-Tenant-Id',
+			'X-Workspace-Id',
 			'X-Authenticated-User-Id',
 			'X-Authenticated-User-Role',
 			'If-Match',

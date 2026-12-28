@@ -4,7 +4,6 @@ import { bootApplication } from "@getstrata/framework/application";
 import definition from "./src/app.ts";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
-assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");
 const cookieMode=process.env.WORK_TRACKER_TRANSPORT==="cookie";
 // Keep the public listener bound while the app chooses its own ephemeral port.
 // APP_URL must already be stable when authentication and signed links are configured.
@@ -63,31 +62,31 @@ try {
   maintenance=await bootApplication(definition,{mode:"command",migrate:false});
   const password=await Bun.password.hash("Reference-password-2026!");
   await invoke(async db=>{
-    const [home]=await execute<{slug:string}>(db,"SELECT slug FROM tenant WHERE id=1");
+    const [home]=await execute<{slug:string}>(db,"SELECT slug FROM workspaces WHERE id=1");
     assert.equal(home?.slug,'default');
-    const [second]=await execute<{id:number}>(db,"INSERT INTO tenant(slug) VALUES ('beta') RETURNING id");
+    const [second]=await execute<{id:number}>(db,"INSERT INTO workspaces(slug) VALUES ('beta') RETURNING id");
     assert.equal(second?.id,2);
     // Sign-in finds an account by email_lookup, the address itself unless emails are encrypted.
-    for(const [id,tenant] of [[1,1],[2,1],[3,1],[4,2]]){
+    for(const [id,workspace] of [[1,1],[2,1],[3,1],[4,2]]){
       const email=`actor${id}@example.test`;
       await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,email_verified_at) VALUES(?,?,?,?,?,FALSE,NOW())",[id,"Actor "+id,email,email,password]);
-      await execute(db,"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(?,?,'member','active')",[tenant,id]);
+      await execute(db,"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES(?,?,'member','active')",[workspace,id]);
     }
   });
   async function credential(id:number){
-    const tenant=id===4?2:1;
+    const workspace=id===4?2:1;
     let cookie="",token="",csrf="";
     if(cookieMode){
-      const page=await fetch(origin+"/login",{headers:{"x-tenant-id":String(tenant)}});
+      const page=await fetch(origin+"/login",{headers:{"x-workspace-id":String(workspace)}});
       assert.equal(page.status,200,await page.clone().text());
       cookie=merge(page);
       const html=await page.text();
       csrf=html.match(/name="_token"\s+value="([^"]+)"/)?.[1]??"";
       assert.ok(csrf,"login form carries CSRF");
-      const response=await fetch(origin+"/login",{method:"POST",redirect:"manual",headers:{cookie,origin,"x-tenant-id":String(tenant),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({_token:csrf,email:`actor${id}@example.test`,password:"Reference-password-2026!"})});
+      const response=await fetch(origin+"/login",{method:"POST",redirect:"manual",headers:{cookie,origin,"x-workspace-id":String(workspace),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({_token:csrf,email:`actor${id}@example.test`,password:"Reference-password-2026!"})});
       assert.equal(response.status,302,await response.clone().text());
       cookie=merge(response,cookie);
-      const challenge=await fetch(origin+"/api/v1/auth/csrf",{headers:{cookie,"x-tenant-id":String(tenant)}});
+      const challenge=await fetch(origin+"/api/v1/auth/csrf",{headers:{cookie,"x-workspace-id":String(workspace)}});
       assert.equal(challenge.status,200);
       cookie=merge(challenge,cookie);
       const authenticated=(await challenge.json() as {token:string}).token;
@@ -95,12 +94,12 @@ try {
       assert.notEqual(authenticated,csrf);
       csrf=authenticated;
     }else{
-      const response=await fetch(origin+"/api/v1/auth/login",{method:"POST",headers:{"x-tenant-id":String(tenant),"content-type":"application/json"},body:JSON.stringify({email:`actor${id}@example.test`,password:"Reference-password-2026!",abilities:["work:access"]})});
+      const response=await fetch(origin+"/api/v1/auth/login",{method:"POST",headers:{"x-workspace-id":String(workspace),"content-type":"application/json"},body:JSON.stringify({email:`actor${id}@example.test`,password:"Reference-password-2026!",abilities:["work:access"]})});
       assert.equal(response.status,200,await response.clone().text());
       token=(await response.json() as {token:string}).token;
       assert.ok(token);
     }
-    const headers=()=>cookieMode?{"x-tenant-id":String(tenant),cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"}:{"x-tenant-id":String(tenant),authorization:"Bearer "+token,"content-type":"application/json"};
+    const headers=()=>cookieMode?{"x-workspace-id":String(workspace),cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"}:{"x-workspace-id":String(workspace),authorization:"Bearer "+token,"content-type":"application/json"};
     return {cookie,csrf,headers,
       async request(input:Record<string,unknown>,expected=200){
         const response=await fetch(origin+"/api/v1/work",{method:"POST",headers:headers(),body:JSON.stringify(input)});
@@ -122,26 +121,26 @@ try {
   await member.request({action:"member",organization:organization.id,userId:4,role:"member"},403);
   await owner.request({action:"member",organization:organization.id,userId:4,role:"owner"},400);
   await viewer.request({action:"project",organization:organization.id,name:"Denied"},403);
-  const project=await(await owner.request({action:"project",organization:organization.id,name:"Launch"})).json() as {id:string;tenant_id:number};
-  const otherProject=await(await other.request({action:"project",organization:otherOrganization.id,name:"Other launch"})).json() as {id:string;tenant_id:number};
-  assert.equal(project.tenant_id,1);
-  assert.equal(otherProject.tenant_id,2);
-  const otherTask=await(await other.request({action:"task",organization:otherOrganization.id,project:otherProject.id,title:"Other private task"})).json() as {id:string;tenant_id:number};
-  assert.equal(otherTask.tenant_id,2);
-  const task=await(await member.request({action:"task",organization:organization.id,project:project.id,title:"Ship <safe>",tenantId:2,userId:4})).json() as {id:string;tenant_id:number};
-  assert.equal(task.tenant_id,1,"payload cannot override established tenant/actor");
-  const storedTasks=await invoke(db=>execute<{id:string;tenant_id:number}>(db,"SELECT id,tenant_id FROM work_tasks WHERE id IN (?,?) ORDER BY tenant_id",[task.id,otherTask.id]));
-  assert.deepEqual([...storedTasks],[{id:task.id,tenant_id:1},{id:otherTask.id,tenant_id:2}],"task resources reflect the persisted tenants");
-  const [auditActor]=await invoke(db=>execute<{actor_id:number;tenant_id:number}>(db,"SELECT actor_id,tenant_id FROM work_audit WHERE entity_id=? AND action='task.created'",[task.id]));
+  const project=await(await owner.request({action:"project",organization:organization.id,name:"Launch"})).json() as {id:string;workspace_id:number};
+  const otherProject=await(await other.request({action:"project",organization:otherOrganization.id,name:"Other launch"})).json() as {id:string;workspace_id:number};
+  assert.equal(project.workspace_id,1);
+  assert.equal(otherProject.workspace_id,2);
+  const otherTask=await(await other.request({action:"task",organization:otherOrganization.id,project:otherProject.id,title:"Other private task"})).json() as {id:string;workspace_id:number};
+  assert.equal(otherTask.workspace_id,2);
+  const task=await(await member.request({action:"task",organization:organization.id,project:project.id,title:"Ship <safe>",workspaceId:2,userId:4})).json() as {id:string;workspace_id:number};
+  assert.equal(task.workspace_id,1,"payload cannot override established workspace/actor");
+  const storedTasks=await invoke(db=>execute<{id:string;workspace_id:number}>(db,"SELECT id,workspace_id FROM work_tasks WHERE id IN (?,?) ORDER BY workspace_id",[task.id,otherTask.id]));
+  assert.deepEqual([...storedTasks],[{id:task.id,workspace_id:1},{id:otherTask.id,workspace_id:2}],"task resources reflect the persisted workspaces");
+  const [auditActor]=await invoke(db=>execute<{actor_id:number;workspace_id:number}>(db,"SELECT actor_id,workspace_id FROM work_audit WHERE entity_id=? AND action='task.created'",[task.id]));
   assert.equal(auditActor?.actor_id,2,"payload cannot replace authenticated audit actor");
-  assert.equal(auditActor?.tenant_id,1);
+  assert.equal(auditActor?.workspace_id,1);
   assert.equal((await(await viewer.tasks(organization.id)).json() as unknown[]).length,1);
   await viewer.request({action:"complete",organization:organization.id,task:task.id},403);
   await other.tasks(organization.id,403);
   await owner.tasks(otherOrganization.id,403);
   await other.request({action:"task",organization:otherOrganization.id,project:project.id,title:"Cross project"},404);
-  const wrongTenant=await fetch(origin+"/api/v1/work?organization="+organization.id,{headers:{...owner.headers(),"x-tenant-id":"2"}});
-  assert.ok([403,404].includes(wrongTenant.status),"cannot replace established tenant with development header");
+  const wrongWorkspace=await fetch(origin+"/api/v1/work?organization="+organization.id,{headers:{...owner.headers(),"x-workspace-id":"2"}});
+  assert.ok([403,404].includes(wrongWorkspace.status),"cannot replace established workspace with development header");
   if(cookieMode){
     const page=await fetch(origin+"/work?organization="+organization.id,{headers:{cookie:member.cookie}});
     assert.equal(page.status,200,await page.clone().text());
@@ -182,32 +181,32 @@ try {
     assert.equal(stopped.successful,true,"worker application owns polling cleanup");
     await polling;
   }
-  const [event]=await invoke(db=>db.execute<{id:string;name:string;version:number;tenant_id:number;payload:string}>({text:"SELECT id,name,version,tenant_id,payload FROM strata_outbox_event WHERE tenant_id=1 LIMIT 1",params:[]}));
+  const [event]=await invoke(db=>db.execute<{id:string;name:string;version:number;workspace_id:number;payload:string}>({text:"SELECT id,name,version,workspace_id,payload FROM strata_outbox_event WHERE workspace_id=1 LIMIT 1",params:[]}));
   assert.ok(event);
-  const duplicate={id:event.id,name:event.name,version:event.version,tenantId:event.tenant_id,payload:JSON.parse(event.payload)};
-  await app.invoke({kind:"command",actor:{kind:"system",policy:"reference.duplicate-delivery"},tenant:{id:1}},async({database,policy})=>{
+  const duplicate={id:event.id,name:event.name,version:event.version,workspaceId:event.workspace_id,payload:JSON.parse(event.payload)};
+  await app.invoke({kind:"command",actor:{kind:"system",policy:"reference.duplicate-delivery"},workspace:{id:1}},async({database,policy})=>{
     const deliver=async(selected:Selected)=>{
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
     };
-    await policy.run(database,{kind:"tenant",tenantId:1},deliver);
+    await policy.run(database,{kind:"workspace",workspaceId:1},deliver);
   });
   assert.equal(await count("work_notifications"),before.events,"repeated durable delivery is idempotent");
   // The same domain service works in a deliberately owned command execution.
-  await app.invoke({kind:"command",actor:{kind:"principal",claims:{id:2}},tenant:{id:1}},async({database,policy})=>{
+  await app.invoke({kind:"command",actor:{kind:"principal",claims:{id:2}},workspace:{id:1}},async({database,policy})=>{
     const read=async(selected:Selected)=>{
-      const records=await createWorkTracker(selected,app.outbox,{tenantId:1,userId:2}).tasks(organization.id);
+      const records=await createWorkTracker(selected,app.outbox,{workspaceId:1,userId:2}).tasks(organization.id);
       assert.equal(records.length,1);
-      const visible=await selected.execute<{tenant_id:number}>({text:"SELECT DISTINCT tenant_id FROM work_tasks",params:[]});
-      assert.deepEqual(visible.map(row=>row.tenant_id),[1],"restricted raw SQL enforces RLS");
+      const visible=await selected.execute<{workspace_id:number}>({text:"SELECT DISTINCT workspace_id FROM work_tasks",params:[]});
+      assert.deepEqual(visible.map(row=>row.workspace_id),[1],"restricted raw SQL enforces RLS");
     };
-    await policy.run(database,{kind:"tenant",tenantId:1},read);
+    await policy.run(database,{kind:"workspace",workspaceId:1},read);
   });
   await invoke(db=>db.execute({text:"UPDATE users SET is_active=FALSE,auth_version=auth_version+1 WHERE id=2",params:[]}));
   const revoked=await fetch(origin+"/api/v1/work?organization="+organization.id,{headers:member.headers()});
   assert.equal(revoked.status,401,"revoked credential cannot reuse established membership");
   assert.ok(before.events>=7&&before.events===before.deliveries&&before.events===before.audit,"one durable audit/event/delivery per accepted mutation");
-  console.log(JSON.stringify({transport:cookieMode?"cookie":"token",domain:"work-tracker",tenancy:"rls",rls:true,twoTenants:true,roles:["owner","member","viewer"],rollback:true,revocation:true,workerDelivery:true,idempotentRetry:true,durableEvents:before.events}));
+  console.log(JSON.stringify({transport:cookieMode?"cookie":"token",domain:"work-tracker",workspaces: true,rls:true,twoWorkspaces:true,roles:["owner","member","viewer"],rollback:true,revocation:true,workerDelivery:true,idempotentRetry:true,durableEvents:before.events}));
 } catch(error) {
   failures.push(error);
 } finally {

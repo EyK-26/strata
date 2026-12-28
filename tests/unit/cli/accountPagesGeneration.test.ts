@@ -17,7 +17,7 @@ import {
 
 const EVERYTHING = [
 	'--frontend=react',
-	'--tenancy=rls',
+	'--workspaces',
 	'--registration',
 	'--api-tokens',
 	'--passkeys',

@@ -15,7 +15,7 @@ import {
 	type DurableListener,
 } from '#core/events/outbox/index';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { pruneRows, pruningRules } from '../../src/bootstrap/retention';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -70,14 +70,14 @@ async function operationsFixture(url: string, leaseMs?: number) {
 		await admin.unsafe(`CREATE ROLE ${appRole} LOGIN PASSWORD '${password}' NOBYPASSRLS`);
 		await admin.unsafe(`CREATE ROLE ${operationsRole} LOGIN PASSWORD '${password}' BYPASSRLS`);
 		await createOutboxMigration('operations', { rls: true }).up(admin);
-		await admin.unsafe(`CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT NOT NULL);
-			INSERT INTO tenants VALUES (1, 'first'), (2, 'second');
-			CREATE TABLE effects (event_id TEXT PRIMARY KEY, tenant_id INTEGER);
+		await admin.unsafe(`CREATE TABLE workspaces (id INTEGER PRIMARY KEY, slug TEXT NOT NULL);
+			INSERT INTO workspaces VALUES (1, 'first'), (2, 'second');
+			CREATE TABLE effects (event_id TEXT PRIMARY KEY, workspace_id INTEGER);
 			ALTER TABLE effects ENABLE ROW LEVEL SECURITY;
 			ALTER TABLE effects FORCE ROW LEVEL SECURITY;
-			CREATE POLICY tenant_effect ON effects USING (
-				tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer OR
-				(tenant_id IS NULL AND NULLIF(current_setting('app.tenant_id', true), '') IS NULL));
+			CREATE POLICY workspace_effect ON effects USING (
+				workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::integer OR
+				(workspace_id IS NULL AND NULLIF(current_setting('app.workspace_id', true), '') IS NULL));
 			CREATE FUNCTION reject_outbox_bypass() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
 				IF current_setting('app.bypass_rls', true) = 'true' THEN
@@ -89,7 +89,7 @@ async function operationsFixture(url: string, leaseMs?: number) {
 				FOR EACH ROW EXECUTE FUNCTION reject_outbox_bypass();
 			GRANT USAGE ON SCHEMA public TO ${appRole}, ${operationsRole};
 			GRANT SELECT, INSERT, UPDATE ON strata_outbox_event, strata_outbox_delivery,
-				effects, tenants TO ${appRole}, ${operationsRole};
+				effects, workspaces TO ${appRole}, ${operationsRole};
 			GRANT DELETE ON strata_outbox_event TO ${operationsRole};`);
 		const appUrl = new URL(url);
 
@@ -118,7 +118,7 @@ async function operationsFixture(url: string, leaseMs?: number) {
 			run: (async (event, { database }) => {
 				await database.execute({
 					text: 'INSERT INTO effects VALUES ($1, $2)',
-					params: [event.id, event.tenantId],
+					params: [event.id, event.workspaceId],
 				});
 			}) satisfies DurableListener['handle'],
 		};
@@ -154,13 +154,13 @@ async function operationsFixture(url: string, leaseMs?: number) {
 			connection: 'main',
 			invoke: originalInvoke,
 			operations: selectedOperations,
-			tenancy: 'rls',
+			workspaces: true,
 			leaseMs,
 			retryDelayMs: 5,
 			maxAttempts: 2,
-			resolveTenant: async (database, id) => {
+			resolveWorkspace: async (database, id) => {
 				const [row] = await database.execute<{ id: number; slug: string; role: string }>({
-					text: 'SELECT id, slug, current_user AS role FROM tenants WHERE id = $1',
+					text: 'SELECT id, slug, current_user AS role FROM workspaces WHERE id = $1',
 					params: [id],
 				});
 
@@ -175,19 +175,19 @@ async function operationsFixture(url: string, leaseMs?: number) {
 					async handle(event, context) {
 						const [identity] = await context.database.execute<{
 							role: string;
-							tenant: string | null;
+							workspace: string | null;
 							bypass: string | null;
 						}>({
 							text: `SELECT current_user AS role,
-								current_setting('app.tenant_id', true) AS tenant,
+								current_setting('app.workspace_id', true) AS workspace,
 								current_setting('app.bypass_rls', true) AS bypass`,
 							params: [],
 						});
 
-						assert.equal(identity?.role, event.tenantId === null ? operationsRole : appRole);
-						assert.equal(identity?.tenant || null, event.tenantId?.toString() ?? null);
+						assert.equal(identity?.role, event.workspaceId === null ? operationsRole : appRole);
+						assert.equal(identity?.workspace || null, event.workspaceId?.toString() ?? null);
 						assert.notEqual(identity?.bypass, 'true');
-						assert.equal(currentTenant()?.id ?? null, event.tenantId);
+						assert.equal(currentWorkspace()?.id ?? null, event.workspaceId);
 						await handling.run(event, context);
 					},
 				},
@@ -217,16 +217,16 @@ async function operationsFixture(url: string, leaseMs?: number) {
 
 		const outbox = await owner.run((scope) => scope.resolve(bindings.token));
 
-		const publish = (id: string, tenantId: number | null) =>
+		const publish = (id: string, workspaceId: number | null) =>
 			invoke(
-				{ kind: 'command', ...(tenantId === null ? {} : { tenant: { id: tenantId } }) },
+				{ kind: 'command', ...(workspaceId === null ? {} : { workspace: { id: workspaceId } }) },
 				({ database, policy }) => {
 					const persist = (transaction: Parameters<typeof outbox.publish>[0]) =>
-						outbox.publish(transaction, 'created', {}, { id, tenantId });
+						outbox.publish(transaction, 'created', {}, { id, workspaceId });
 
-					return tenantId === null
+					return workspaceId === null
 						? database.transaction(persist)
-						: policy.run(database, { kind: 'tenant', tenantId }, persist);
+						: policy.run(database, { kind: 'workspace', workspaceId }, persist);
 				},
 			);
 
@@ -345,31 +345,31 @@ test('outbox pruning deletes only fully completed events through the RLS operati
 		);
 	}));
 
-test('two-pool RLS outbox retains publication, observation and listener scopes', () =>
+test('a two-pool outbox with workspaces retains publication, observation and listener scopes', () =>
 	withOperations(async (fixture) => {
 		const { admin, invoke, operations, outbox, publish, delivery } = fixture;
 
-		await publish('tenant-first', 1);
-		await publish('tenant-second', 2);
+		await publish('workspace-first', 1);
+		await publish('workspace-second', 2);
 		await publish('global', null);
-		expect(await delivery('tenant-first')).toMatchObject({ status: 'pending', attempts: 0 });
+		expect(await delivery('workspace-first')).toMatchObject({ status: 'pending', attempts: 0 });
 		await invoke({ kind: 'command' }, async ({ database }) => {
-			expect(await outbox.getDelivery(database, 'tenant-first', 'effect')).toBeNull();
+			expect(await outbox.getDelivery(database, 'workspace-first', 'effect')).toBeNull();
 			expect(await outbox.getDelivery(database, 'global', 'effect')).not.toBeNull();
 		});
-		await invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
-			policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
-				expect(await outbox.getDelivery(selected, 'tenant-first', 'effect')).not.toBeNull();
-				expect(await outbox.getDelivery(selected, 'tenant-second', 'effect')).toBeNull();
+		await invoke({ kind: 'command', workspace: { id: 1 } }, ({ database, policy }) =>
+			policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (selected) => {
+				expect(await outbox.getDelivery(selected, 'workspace-first', 'effect')).not.toBeNull();
+				expect(await outbox.getDelivery(selected, 'workspace-second', 'effect')).toBeNull();
 			}),
 		);
 
 		const abort = new Error('Abort the original publication transaction');
 
 		await assert.rejects(
-			invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
-				policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
-					await outbox.publish(selected, 'created', {}, { id: 'aborted', tenantId: 1 });
+			invoke({ kind: 'command', workspace: { id: 1 } }, ({ database, policy }) =>
+				policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (selected) => {
+					await outbox.publish(selected, 'created', {}, { id: 'aborted', workspaceId: 1 });
 					await selected.execute({
 						text: 'INSERT INTO effects VALUES ($1, $2)',
 						params: ['aborted-effect', 1],
@@ -407,7 +407,7 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 		await operations({ kind: 'command' }, ({ database }) =>
 			database.transaction(async (selected) => {
 				await expect(
-					outbox.publish(selected, 'created', {}, { id: 'wrong-pool', tenantId: null }),
+					outbox.publish(selected, 'created', {}, { id: 'wrong-pool', workspaceId: null }),
 				).rejects.toThrow('scope');
 			}),
 		);
@@ -415,12 +415,12 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 			expect(await outbox.processNext()).toBe(taken);
 		}
 
-		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual([
-			{ event_id: 'global', tenant_id: null },
-			{ event_id: 'tenant-first', tenant_id: 1 },
-			{ event_id: 'tenant-second', tenant_id: 2 },
+		expect(await admin`SELECT event_id, workspace_id FROM effects ORDER BY event_id`).toEqual([
+			{ event_id: 'global', workspace_id: null },
+			{ event_id: 'workspace-first', workspace_id: 1 },
+			{ event_id: 'workspace-second', workspace_id: 2 },
 		]);
-		for (const id of ['global', 'tenant-first', 'tenant-second']) {
+		for (const id of ['global', 'workspace-first', 'workspace-second']) {
 			expect(await delivery(id)).toMatchObject({ status: 'completed', attempts: 1 });
 		}
 	}));
@@ -428,9 +428,9 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 test('deliveries that one worker runs at once each stay in their own workspace', () =>
 	withOperations(async ({ admin, outbox, publish, handling }) => {
 		const events = [
-			{ event_id: 'first', tenant_id: 1 },
-			{ event_id: 'none', tenant_id: null },
-			{ event_id: 'second', tenant_id: 2 },
+			{ event_id: 'first', workspace_id: 1 },
+			{ event_id: 'none', workspace_id: null },
+			{ event_id: 'second', workspace_id: 2 },
 		];
 
 		const seen: unknown[] = [];
@@ -445,20 +445,20 @@ test('deliveries that one worker runs at once each stay in their own workspace',
 			}
 
 			await allHeld.promise;
-			const [scope] = await database.execute<{ tenant_id: string | null }>({
-				text: "SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant_id",
+			const [scope] = await database.execute<{ workspace_id: string | null }>({
+				text: "SELECT NULLIF(current_setting('app.workspace_id', true), '') AS workspace_id",
 				params: [],
 			});
 
-			seen.push([event.id, event.tenantId, currentTenant()?.id ?? null, scope?.tenant_id]);
+			seen.push([event.id, event.workspaceId, currentWorkspace()?.id ?? null, scope?.workspace_id]);
 			await database.execute({
 				text: 'INSERT INTO effects VALUES ($1, $2)',
-				params: [event.id, event.tenantId],
+				params: [event.id, event.workspaceId],
 			});
 		};
 
-		for (const { event_id, tenant_id } of events) {
-			await publish(event_id, tenant_id);
+		for (const { event_id, workspace_id } of events) {
+			await publish(event_id, workspace_id);
 		}
 
 		const stop = new AbortController();
@@ -478,7 +478,9 @@ test('deliveries that one worker runs at once each stay in their own workspace',
 			['none', null, null, null],
 			['second', 2, 2, '2'],
 		]);
-		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual(events);
+		expect(await admin`SELECT event_id, workspace_id FROM effects ORDER BY event_id`).toEqual(
+			events,
+		);
 		expect(
 			await admin`SELECT status, attempts, count(*)::int FROM strata_outbox_delivery GROUP BY 1, 2`,
 		).toEqual([{ status: 'completed', attempts: 1, count: 3 }]);
@@ -491,7 +493,7 @@ test('operations workers retry, requeue and renew global listener leases without
 		handling.run = async (event, { database }) => {
 			await database.execute({
 				text: 'INSERT INTO effects VALUES ($1, $2)',
-				params: [event.id, event.tenantId],
+				params: [event.id, event.workspaceId],
 			});
 			throw new Error('Temporary listener failure');
 		};
@@ -514,7 +516,7 @@ test('operations workers retry, requeue and renew global listener leases without
 			signal.throwIfAborted();
 			await database.execute({
 				text: 'INSERT INTO effects VALUES ($1, $2)',
-				params: [event.id, event.tenantId],
+				params: [event.id, event.workspaceId],
 			});
 		};
 		const running = worker.start();
@@ -553,7 +555,7 @@ test('operations workers retry, requeue and renew global listener leases without
 		}
 	}, 3_000));
 
-test('operations reject foreign apps and pools, retaining tenant listener ownership', () =>
+test('operations reject foreign apps and pools, retaining workspace listener ownership', () =>
 	withOperations(async (fixture) => {
 		const { outbox, operations, publish, delivery, route, admin } = fixture;
 
@@ -572,9 +574,9 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 		await foreign({ kind: 'command' }, async ({ database }) => {
 			await expect(outbox.getDelivery(database, 'owned', 'effect')).rejects.toThrow('scope');
 			await database.transaction(async (selected) => {
-				await expect(outbox.publish(selected, 'created', {}, { tenantId: null })).rejects.toThrow(
-					'scope',
-				);
+				await expect(
+					outbox.publish(selected, 'created', {}, { workspaceId: null }),
+				).rejects.toThrow('scope');
 			});
 		});
 

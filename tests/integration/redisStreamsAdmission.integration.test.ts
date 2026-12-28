@@ -137,7 +137,7 @@ async function fixture(
 					typeof value === 'string'
 						? value
 						: JSON.stringify({
-								version: 2,
+								version: 3,
 								jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
 								attempts: 0,
 								...value,
@@ -224,10 +224,10 @@ redisTest('malformed execution data is quarantined before factories or execution
 		const deep = `${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}`;
 
 		await f.push(
-			`{"version":2,"name":"malformed","jobId":"malformed-1","attempts":0,"payload":${deep}}`,
+			`{"version":3,"name":"malformed","jobId":"malformed-1","attempts":0,"payload":${deep}}`,
 		);
 		await f.push(
-			'{"version":2,"name":"malformed","jobId":"malformed-2","attempts":0,"payload":{"n":1e400}}',
+			'{"version":3,"name":"malformed","jobId":"malformed-2","attempts":0,"payload":{"n":1e400}}',
 		);
 
 		const lines: string[] = [];

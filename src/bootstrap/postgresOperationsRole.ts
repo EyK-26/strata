@@ -1,6 +1,6 @@
 import { createBunSqlPool } from '#core/database/postgresNative';
 import { isProductionEnv } from '#core/runtime/appEnv';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/tenant/enableTenantRls';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/workspace/enableWorkspaceRls';
 
 import { connectionIdentity } from './operationsDatabase';
 
@@ -49,7 +49,9 @@ function resolveLocalOperationsRole(options: {
 	migrationUrl?: string;
 }): LocalOperationsRole {
 	if (!options.migrationUrl?.trim()) {
-		throw new TypeError('Local RLS provisioning requires an explicit MIGRATION_DATABASE_URL.');
+		throw new TypeError(
+			'Local operations provisioning requires an explicit MIGRATION_DATABASE_URL.',
+		);
 	}
 
 	let runtime: URL, operations: URL, migration: URL | undefined;
@@ -59,7 +61,9 @@ function resolveLocalOperationsRole(options: {
 		operations = new URL(options.operationsUrl ?? '');
 		migration = options.migrationUrl ? new URL(options.migrationUrl) : undefined;
 	} catch {
-		throw new TypeError('Local RLS provisioning requires an explicit OPERATIONS_DATABASE_URL.');
+		throw new TypeError(
+			'Local operations provisioning requires an explicit OPERATIONS_DATABASE_URL.',
+		);
 	}
 
 	const local = (url: URL) =>

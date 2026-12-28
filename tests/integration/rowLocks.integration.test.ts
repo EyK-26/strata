@@ -18,7 +18,7 @@ const name = `lock_probe_${crypto.randomUUID().replaceAll('-', '')}`;
 
 class StockModel extends defineModel({
 	table: name,
-	fields: { id: field.number(), tenant_id: field.number(), stock: field.number() },
+	fields: { id: field.number(), workspace_id: field.number(), stock: field.number() },
 }) {
 	static $fillable = ['stock'];
 	static $timestamps = false;
@@ -60,11 +60,11 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 		assert.ok(role, 'Expected the current pg_roles row');
 		expect(role.rolsuper || role.rolbypassrls).toBe(false);
 		await owner.unsafe(
-			`CREATE TABLE ${name} (id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,tenant_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY tenant_scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT,UPDATE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
+			`CREATE TABLE ${name} (id INTEGER NOT NULL,workspace_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,workspace_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY workspace_scope ON ${name} USING (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer) WITH CHECK (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer); GRANT SELECT,UPDATE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
 		);
 	});
 	beforeEach(async () => {
-		await owner.unsafe(`UPDATE ${name} SET stock=tenant_id*10`);
+		await owner.unsafe(`UPDATE ${name} SET stock=workspace_id*10`);
 	});
 	afterAll(async () => {
 		try {
@@ -77,9 +77,9 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 	const scope = <T>(
 		id: number,
 		work: (Stock: ReturnType<typeof boundStock>, transaction: TransactionSession) => Promise<T>,
-	) => native.tenant(id, (transaction) => work(boundStock(transaction), transaction));
+	) => native.workspace(id, (transaction) => work(boundStock(transaction), transaction));
 
-	test('competing buyers serialize and observe committed stock; other tenants remain independent', async () => {
+	test('competing buyers serialize and observe committed stock; other workspaces remain independent', async () => {
 		const entered = gate();
 
 		const finish = gate();

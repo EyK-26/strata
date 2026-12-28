@@ -172,7 +172,7 @@ describe('rules', () => {
 		[ORM_INTERNALS, 'src/core/http/module.ts', '../database/ormInternal', true],
 		[ORM_INTERNALS, 'src/core/http/module.ts', '../database/ormInternal.ts', true],
 		[ORM_INTERNALS, 'src/core/events/outbox/worker.ts', '../../database/ormInternal', false],
-		[ORM_INTERNALS, 'src/core/tenant/policy.ts', '../database/ormInternal', false],
+		[ORM_INTERNALS, 'src/core/workspace/policy.ts', '../database/ormInternal', false],
 	] as const)('%o: %s importing %s is refused: %p', (rule, file, specifier, forbidden) => {
 		expect(rule.forbids(specifier, file)).toBe(forbidden);
 	});

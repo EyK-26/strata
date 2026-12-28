@@ -18,10 +18,10 @@ export PORT="${PORT:-3000}"
 # An unset APP_ENV means production; host checks run as tests.
 export APP_ENV="${APP_ENV:-test}"
 # Use the CI SCIM fixture in host test environments. Leave credentials to the caller
-# for tenant-only SCIM and when either environment selects a deployment.
+# for workspace-only SCIM and when either environment selects a deployment.
 case "${APP_ENV}:${NODE_ENV:-}" in
   test:|test:test|test:development|testing:|testing:test|testing:development|ci:|ci:test|ci:development)
-    if [ -z "${SCIM_TENANT_TOKENS:-}" ] && [ -z "${SCIM_BEARER_TOKEN+x}" ]; then
+    if [ -z "${SCIM_WORKSPACE_TOKENS:-}" ] && [ -z "${SCIM_BEARER_TOKEN+x}" ]; then
       SCIM_BEARER_TOKEN=strata-scim-test-token
       export SCIM_BEARER_TOKEN
     fi

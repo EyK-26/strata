@@ -403,7 +403,7 @@ describe('queueFailedCommand', () => {
 
 		const registry = new JobRegistry();
 
-		const reason = 'send-order-confirmation needs a tenant worker context.';
+		const reason = 'send-order-confirmation needs a workspace worker context.';
 
 		const jobId = 'order-confirmation-id';
 

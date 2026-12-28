@@ -6,10 +6,10 @@ import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 function template(
 	label: string,
 	directory: string,
-	render: (name: string, key: string, unit: boolean, rls: boolean) => string,
+	render: (name: string, key: string, unit: boolean, workspaces: boolean) => string,
 	suffix = label,
 ) {
-	return (input: string, unit = false, rls = false) => {
+	return (input: string, unit = false, workspaces = false) => {
 		const parts = scaffoldNameParts(input, `make:${label.toLowerCase()}`).map(toPascalCase);
 
 		const leaf = parts.pop() ?? '';
@@ -26,7 +26,7 @@ function template(
 			key,
 			label,
 			segments: [...folder.split('/'), ...parts, filename],
-			content: render(name, key, unit, rls),
+			content: render(name, key, unit, workspaces),
 		};
 	};
 }
@@ -141,16 +141,16 @@ export default service(${name}Token, {
 	'make:command': template(
 		'Command',
 		'src/commands',
-		(_name, key, _unit, rls) =>
+		(_name, key, _unit, workspaces) =>
 			`import type { NamedCommand } from "@getstrata/framework/application";
 
 export default {
   name: "${key}",
   description: "Run the ${key.replaceAll('-', ' ')} application task",
-  ${rls ? 'arguments: [{ name: "workspace-id", description: "Workspace for this command" }],\n  ' : ''}options: { quiet: { type: "boolean", description: "Omit the success message" } },
-  examples: ["bun strata ${key}${rls ? ' 1' : ''} --quiet"],
-  async run({ ${rls ? 'withWorkspace, args' : 'withDatabase'}, options }) {
-    await ${rls ? 'withWorkspace(args["workspace-id"], ' : 'withDatabase('}async (database) => {
+  ${workspaces ? 'arguments: [{ name: "workspace-id", description: "Workspace for this command" }],\n  ' : ''}options: { quiet: { type: "boolean", description: "Omit the success message" } },
+  examples: ["bun strata ${key}${workspaces ? ' 1' : ''} --quiet"],
+  async run({ ${workspaces ? 'withWorkspace, args' : 'withDatabase'}, options }) {
+    await ${workspaces ? 'withWorkspace(args["workspace-id"], ' : 'withDatabase('}async (database) => {
       // Replace this query with the application's command logic.
       await database.execute({ text: "SELECT 1", params: [] });
     });
@@ -250,12 +250,12 @@ type TemplateCommand = keyof typeof templates;
 /** The command that writes one file from the template registered under `command`. */
 function templateCommand(command: TemplateCommand): RunCommand {
 	return async (app, { args, options }: CommandInput) => {
-		const rls = command === 'make:command' && (await scaffoldChoices())?.tenancy === 'rls';
+		const workspaces = command === 'make:command' && (await scaffoldChoices())?.workspaces === true;
 
 		const { segments, content, label, key } = templates[command](
 			args.Name ?? '',
 			options.unit === true,
-			rls,
+			workspaces,
 		);
 
 		if (command === 'make:command') {

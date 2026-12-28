@@ -21,11 +21,11 @@ const keys = {
 const unowned: unknown[][] = [];
 
 /** The workspace each account's credentials and challenges were scoped to. */
-const workspaces: unknown[] = [];
+const storedWorkspaces: unknown[] = [];
 
 mock.module('../../../src/bootstrap/auth/passkeys', () => ({
 	passkeyAccount: async (...args: unknown[]) => {
-		workspaces.push(args[4]);
+		storedWorkspaces.push(args[4]);
 
 		return state.account ? keys : null;
 	},
@@ -155,12 +155,16 @@ const services = {
 
 const ports = {
 	database: {},
-	established: { tenant: { id: 1 } },
+	established: { workspace: { id: 1 } },
 	auth: { resolveWithSource: async () => ({ user: world.user, credentialSource: world.source }) },
 };
 
-function routes(cookie = true, rls = false, token = true) {
-	const table = passkeyRoutes(kernel, services, { cookie, token, rls } as never) as never as {
+function routes(cookie = true, workspaces = false, token = true) {
+	const table = passkeyRoutes(kernel, services, {
+		cookie,
+		token,
+		workspaces,
+	} as never) as never as {
 		'/api/v1/auth/passkeys': { GET: Handler; POST: Handler };
 		'/api/v1/auth/passkeys/login': { POST: Handler };
 	};
@@ -339,7 +343,7 @@ describe('signing in', () => {
 
 	const signIn = (body: object, cookie = true) => status(routes(cookie).signIn(post(body), ports));
 
-	test('refuses enterprise tenants, bad addresses and modes it does not serve', async () => {
+	test('refuses enterprise workspaces, bad addresses and modes it does not serve', async () => {
 		expect(await signIn({ mode: 'session' })).toBe(422);
 		expect(await signIn({ email: 'not-an-address', mode: 'session' })).toBe(422);
 		expect(await signIn({ email, mode: 'other' })).toBe(422);
@@ -404,18 +408,13 @@ test('an application without API tokens issues none for a passkey', async () => 
 	expect(await status(signIn(post({ ...body, mode: 'session' }), ports))).toBe(200);
 });
 
-test('under RLS passkeys are scoped to the established workspace', async () => {
-	const scoped = { ...ports, established: { tenant: { id: 42 } } };
+test('passkeys are scoped to the established workspace', async () => {
+	const scoped = { ...ports, established: { workspace: { id: 42 } } };
 
-	for (const [rls, workspace] of [
-		[true, '42'],
-		[false, 'default'],
-	] as const) {
-		workspaces.length = 0;
-		await routes(true, rls).list(get(), scoped);
-		await routes(true, rls).signIn(post({ email: 'user@example.test', mode: 'session' }), scoped);
-		expect(workspaces).toEqual([workspace, workspace]);
-	}
+	storedWorkspaces.length = 0;
+	await routes(true, true).list(get(), scoped);
+	await routes(true, true).signIn(post({ email: 'user@example.test', mode: 'session' }), scoped);
+	expect(storedWorkspaces).toEqual([42, 42]);
 });
 
 test('the browser script is JavaScript that no cache keeps, not even for the Back button', () => {
@@ -431,9 +430,9 @@ test('the browser script is JavaScript that no cache keeps, not even for the Bac
 });
 
 test('where hosts name workspaces, a ceremony runs on the origin of its own host', async () => {
-	const signIn = async (host: string, origin: string, rls = true) =>
+	const signIn = async (host: string, origin: string, workspaces = true) =>
 		(
-			await routes(true, rls).signIn(
+			await routes(true, workspaces).signIn(
 				new Request(`http://${host}/passkeys`, {
 					method: 'POST',
 					headers: { host, origin, 'content-type': 'application/json' },
@@ -605,7 +604,7 @@ test('every refused passkey sign-in is a security event, and options for nobody 
 	world.candidate = null;
 	unowned.length = 0;
 	expect(await signIn({})).toBe(200);
-	expect(unowned).toEqual([[null, 'session', 'default']]);
+	expect(unowned).toEqual([[null, 'session', 1]]);
 	expect(await signIn({ assertion: {} })).toBe(422);
 	world.candidate = { ...record };
 	world.mfaOk = false;

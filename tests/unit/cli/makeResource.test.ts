@@ -236,25 +236,25 @@ for (const [reason, content] of [
 		}));
 }
 
-test('resource scaffold keeps trusted RLS fields out of requests, mass assignment and projections', () =>
+test('resource scaffold keeps trusted workspace fields out of requests, mass assignment and projections', () =>
 	workspace(async () => {
 		await mkdir('src/config', { recursive: true });
-		await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };');
+		await writeFile('src/app.ts', 'export default { auth: {}, workspaces: true };');
 		await makeResourceCommand('Product', '--crud');
 		const [migration] = await readdir('src/db/migrations');
 
 		expect(await readFile(`src/db/migrations/${migration}`, 'utf8')).toContain(
-			'schema.createTenantTable("products",',
+			'schema.createWorkspaceTable("products",',
 		);
 		const model = await readFile('src/models/Product.ts', 'utf8');
 
-		expect(model).toContain('tenant_id: field.number()');
+		expect(model).toContain('workspace_id: field.number()');
 		expect(model).toContain('static $fillable = ["name"]');
 		expect(await readFile('src/http/requests/StoreProductRequest.ts', 'utf8')).not.toContain(
-			'tenant_id',
+			'workspace_id',
 		);
 		expect(await readFile('src/http/resources/ProductResource.ts', 'utf8')).not.toContain(
-			'tenant_id',
+			'workspace_id',
 		);
 		expect(await readFile('src/routes/api.ts', 'utf8')).toContain('resource("/products"');
 	}));
@@ -298,7 +298,7 @@ test('--allow=users writes a policy that lets every signed-in user act, and no g
 		expect(policy).not.toContain('Admin');
 	}));
 
-test('generated policies and tests follow the tenancy of the application', () =>
+test('generated policies and tests follow the workspaces of the application', () =>
 	workspace(async () => {
 		await makeResourceCommand('Shop/Product', '--crud');
 		expect(await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8')).toContain(
@@ -323,7 +323,7 @@ test('generated policies and tests follow the tenancy of the application', () =>
 
 		await writeFile(
 			'src/app.ts',
-			'export default { auth: {}, frontend: "react", tenancy: "rls" };',
+			'export default { auth: {}, frontend: "react", workspaces: true };',
 		);
 		await makeResourceCommand('Note', '--crud');
 		expect(await readFile('src/policies/NotePolicy.ts', 'utf8')).toContain(

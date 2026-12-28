@@ -593,7 +593,7 @@ describe('mails', () => {
 										? [{ id: 'invitation' }]
 										: [],
 						},
-						established: { tenant: { id: 3, slug: 'acme' } },
+						established: { workspace: { id: 3, slug: 'acme' } },
 					} as never,
 					{ id: 1, authVersion: 0, isActive: true, mfaEnabled: true, emailVerifiedAt: new Date() },
 					{ action: 'invite', email: 'new@example.test', role: 'member' },
@@ -623,9 +623,9 @@ describe('the workspace service', () => {
 	useMarkedLanguage();
 
 	const service = createWorkspaceService({
-		rls: true,
+		workspaces: true,
 		appUrl: 'https://app.example.test',
-		tenancy: undefined,
+		selection: undefined,
 		emailVerification: false,
 		storedColumns: undefined,
 	});

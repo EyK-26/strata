@@ -39,7 +39,7 @@ def plan(quick, wire, shop_only):
     add("shop", "outbox-publish outbox-steady", 4, 12)
     add("shop", "redis-job redis-completion", 1)
     add("shop", "redis-retry redis-lease", 4, 4)
-    add("shop", """redis-dispatch redis-bounded redis-tenant-db soak-warmup
+    add("shop", """redis-dispatch redis-bounded redis-workspace-db soak-warmup
         soak-interval-1 soak-interval-2 soak-interval-3""")
     if shop_only:
         return cases
@@ -111,7 +111,7 @@ def validate(rows):
             blocks.append(label)
         require(type(row["n"]) is int and type(row["concurrency"]) is int
                 and key in expected and expected[key] == (row["n"], row["concurrency"]), key)
-        require(row["tenancy"] == ("none" if key[0] == "none" else "rls"), key)
+        require(row["workspaces"] is (key[0] != "none"), key)
         require(all(type(row[field]) is type(value) and row[field] == value
                     for field, value in zip(mode_fields, mode)), label)
         artifacts = row["packages"]
@@ -131,7 +131,7 @@ def validate(rows):
             fields += " exchangesPerOp connectionsOpened"
         if key[1].startswith("redis-"):
             fields += " redisServerCpuUsPerOp redisEvalPerOp redisXackPerOp redisXaddPerOp"
-        if key[1] in ("redis-tenant-db", "redis-retry", "redis-lease"):
+        if key[1] in ("redis-workspace-db", "redis-retry", "redis-lease"):
             retries = row.get("retries")
             require(type(retries) is int and retries == (row["n"] if key[1] == "redis-retry" else 0),
                     (key, "job retries"))
@@ -221,7 +221,7 @@ def summarize(rows):
     print("\n### Scope and worker observations")
     for group, name in paired:
         if group != "shop" or name not in ("cache-hit", "checkout", "cache-session-hit",
-                "outbox-drain", "outbox-steady", "redis-bounded", "redis-tenant-db",
+                "outbox-drain", "outbox-steady", "redis-bounded", "redis-workspace-db",
                 "redis-job", "redis-lease", "soak-interval-3"):
             continue
         selected = paired[group, name]

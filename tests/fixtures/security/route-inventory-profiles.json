@@ -6,7 +6,7 @@
 	{
 		"name": "react-rls-every-capability",
 		"args": [
-			"--tenancy=rls",
+			"--workspaces",
 			"--registration",
 			"--api-tokens",
 			"--passkeys",
@@ -20,41 +20,40 @@
 	},
 	{
 		"name": "api-rls-scim-tokens",
-		"args": ["--frontend=api", "--tenancy=rls", "--scim", "--billing", "--webhooks"]
+		"args": ["--frontend=api", "--workspaces", "--scim", "--billing", "--webhooks"]
 	},
 	{
-		"name": "api-no-tenancy",
+		"name": "api-no-workspaces",
 		"args": ["--frontend=api"]
 	},
 	{
 		"name": "react-cookie-bare",
-		"args": ["--frontend=react", "--tenancy=rls"]
+		"args": ["--frontend=react", "--workspaces"]
 	},
 	{
 		"name": "react-cookie-all",
-		"args": ["--frontend=react", "--tenancy=rls", "--github", "--oidc"]
+		"args": ["--frontend=react", "--workspaces", "--github", "--oidc"]
 	},
 	{
 		"name": "react-cookie-github",
-		"args": ["--frontend=react", "--tenancy=rls", "--github"]
+		"args": ["--frontend=react", "--workspaces", "--github"]
 	},
 	{
 		"name": "react-cookie-oidc",
-		"args": ["--frontend=react", "--tenancy=rls", "--oidc"]
+		"args": ["--frontend=react", "--workspaces", "--oidc"]
 	},
 	{
 		"name": "react-cookie-token-bare",
-		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls"]
+		"args": ["--frontend=react", "--api-tokens", "--workspaces"]
 	},
 	{
 		"name": "react-cookie-token-all",
-		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls", "--github", "--oidc"]
+		"args": ["--frontend=react", "--api-tokens", "--workspaces", "--github", "--oidc"]
 	},
 	{
-		"name": "react-no-tenancy-every-capability",
+		"name": "react-no-workspaces-every-capability",
 		"args": [
 			"--frontend=react",
-			"--tenancy=none",
 			"--registration",
 			"--api-tokens",
 			"--passkeys",
@@ -68,10 +67,10 @@
 	},
 	{
 		"name": "react-rls-passkeys-only",
-		"args": ["--frontend=react", "--tenancy=rls", "--passkeys"]
+		"args": ["--frontend=react", "--workspaces", "--passkeys"]
 	},
 	{
 		"name": "api-rls-scim",
-		"args": ["--frontend=api", "--tenancy=rls", "--scim"]
+		"args": ["--frontend=api", "--workspaces", "--scim"]
 	}
 ]

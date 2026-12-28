@@ -19,11 +19,16 @@ export function applicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
 	root: string,
-	{ tenantScoped, ...options }: Partial<Options> & { tenantScoped?: boolean } = {},
+	{
+		workspaces = false,
+		workspaceScoped = workspaces,
+		...options
+	}: Partial<Options> & { workspaceScoped?: boolean } = {},
 ) {
 	return createApplicationServices(env, invoke, {
 		services: noServices,
-		config: options.config ?? resolveApplicationServiceConfig(env, root, tenantScoped),
+		workspaces,
+		config: options.config ?? resolveApplicationServiceConfig(env, root, workspaceScoped),
 		logging: options.logging ?? createApplicationLogging(env, openLogSink()),
 		...options,
 	});

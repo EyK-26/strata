@@ -18,7 +18,7 @@ export interface Prepared extends Declared {
 
 /**
  * Accounts stored the other way than `encryptEmail` says would lock everyone out. A command
- * converts them, so it is not refused; under RLS only the operations login reads every account.
+ * converts them, so it is not refused; with workspaces only the operations login reads every account.
  */
 async function assertStoredAddresses(declared: Declared): Promise<void> {
 	const { dbOptions, definition, env, logger, mode, privileged } = declared;

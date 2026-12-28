@@ -67,7 +67,7 @@ function sharedStores(
 	options: RedisCacheOptions = fast,
 	capacity = 10,
 ): RedisCacheStore[] {
-	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v6:`;
+	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v7:`;
 
 	return Array.from({ length: count }, () => {
 		const store = new RedisCacheStore(

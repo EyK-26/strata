@@ -15,7 +15,7 @@ import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { DB } from '#core/database/model';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { Job, type JobContext } from '#core/queue/index';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
@@ -239,7 +239,7 @@ test('route inspection compiles the inventory without constructing a declared se
 		'receipt.created -> send-mail (outbox)',
 		'receipt.sent.listener',
 	]);
-	expect(details?.config).toMatchObject({ tenancy: 'none', frontend: 'api', production: false });
+	expect(details?.config).toMatchObject({ workspaces: false, frontend: 'api', production: false });
 	expect(JSON.stringify(details)).not.toContain('127.0.0.1');
 	expect(
 		inventory
@@ -253,7 +253,7 @@ test('route inspection compiles the inventory without constructing a declared se
 	expect(trace).toEqual([]);
 });
 
-test('RLS account commands and schema health use the isolated operations login', async () => {
+test('with workspaces, account commands and schema health use the isolated operations login', async () => {
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
@@ -263,7 +263,7 @@ test('RLS account commands and schema health use the isolated operations login',
 			try {
 				await createAccountFlowSchema(admin);
 				await admin.unsafe(
-					"SELECT setval(pg_get_serial_sequence('tenant', 'id'), (SELECT max(id) FROM tenant))",
+					"SELECT setval(pg_get_serial_sequence('workspaces', 'id'), (SELECT max(id) FROM workspaces))",
 				);
 				const keyring = encryptionKeyring();
 
@@ -304,7 +304,7 @@ test('RLS account commands and schema health use the isolated operations login',
 						KMS_ENCRYPTION_KEYRING: keyring,
 						OTEL_SDK_DISABLED: 'true',
 					},
-					{ tenancy: 'rls' },
+					{ workspaces: true },
 				);
 
 				ok(environment);
@@ -314,14 +314,14 @@ test('RLS account commands and schema health use the isolated operations login',
 					static override readonly jobName = 'module.note-workspace';
 
 					async handle() {
-						jobWorkspaces.push(currentTenant()?.id);
+						jobWorkspaces.push(currentWorkspace()?.id);
 					}
 				}
 
 				const provisioning = composeApplication(
 					{
 						name: 'test',
-						tenancy: 'rls',
+						workspaces: true,
 						auth: defineAuth({ model: User, guards: ['api', 'session'], passkeys: true }),
 						register: { modules: [{ name: 'notes', jobs: [NoteWorkspace] }] },
 					},
@@ -331,7 +331,7 @@ test('RLS account commands and schema health use the isolated operations login',
 				const commands = provisioning.accountCommands;
 
 				ok(commands?.createWorkspace && commands.resetMfa);
-				expect(commands.tenantRequired).toBe(true);
+				expect(commands.workspaceRequired).toBe(true);
 				expect(await commands.createWorkspace('accounts-team', environment)).toEqual({
 					id: 3,
 					slug: 'accounts-team',
@@ -339,7 +339,7 @@ test('RLS account commands and schema health use the isolated operations login',
 				await expect(commands.createWorkspace('accounts-team', environment)).rejects.toThrow(
 					'A workspace with that slug already exists.',
 				);
-				expect(await admin.unsafe('SELECT id, slug FROM tenant ORDER BY id')).toEqual([
+				expect(await admin.unsafe('SELECT id, slug FROM workspaces ORDER BY id')).toEqual([
 					{ id: 1, slug: 'one' },
 					{ id: 2, slug: 'two' },
 					{ id: 3, slug: 'accounts-team' },
@@ -407,7 +407,7 @@ test('RLS account commands and schema health use the isolated operations login',
 					);
 					expect(
 						await admin.unsafe(
-							"SELECT u.workspace_ids::text AS workspaces, u.is_admin, u.email_verified_at IS NOT NULL AS verified, m.tenant_id AS workspace, m.role, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'seeded@example.test'",
+							"SELECT u.workspace_ids::text AS workspaces, u.is_admin, u.email_verified_at IS NOT NULL AS verified, m.workspace_id AS workspace, m.role, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'seeded@example.test'",
 						),
 					).toEqual([
 						{
@@ -426,8 +426,8 @@ test('RLS account commands and schema health use the isolated operations login',
 						),
 					).rejects.toThrow('Workspace 99 does not exist');
 					for (const statement of [
-						"INSERT INTO tenant (slug) VALUES ('seeded-team')",
-						"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) SELECT 1, id, 'owner', 'active' FROM users LIMIT 1",
+						"INSERT INTO workspaces (slug) VALUES ('seeded-team')",
+						"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) SELECT 1, id, 'owner', 'active' FROM users LIMIT 1",
 					]) {
 						await expect(
 							command.seed(({ database }) => database.execute({ text: statement, params: [] }), {
@@ -456,7 +456,7 @@ test('RLS account commands and schema health use the isolated operations login',
 					};
 
 					const heldBy = (id: number) =>
-						runWithTenant({ id, slug: 'probe' }, async () => [
+						runWithWorkspace({ id, slug: 'probe' }, async () => [
 							await cache.get<string>('seed'),
 							await cache.get<string>('command'),
 						]);
@@ -483,7 +483,7 @@ test('RLS account commands and schema health use the isolated operations login',
 					);
 					expect(
 						await admin.unsafe(
-							"SELECT m.tenant_id AS workspace, m.role, u.email_lookup, u.password LIKE '$argon2id$%' AS hashed FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'script@example.test'",
+							"SELECT m.workspace_id AS workspace, m.role, u.email_lookup, u.password LIKE '$argon2id$%' AS hashed FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'script@example.test'",
 						),
 					).toEqual([
 						{ workspace: 2, role: 'member', email_lookup: 'script@example.test', hashed: true },
@@ -491,7 +491,7 @@ test('RLS account commands and schema health use the isolated operations login',
 
 					// A transaction can still fail as it commits; until then no account is announced.
 					await admin.unsafe(
-						'CREATE TABLE late_check (id INTEGER REFERENCES tenant (id) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON late_check TO PUBLIC',
+						'CREATE TABLE late_check (id INTEGER REFERENCES workspaces (id) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON late_check TO PUBLIC',
 					);
 					const printed = spyOn(console, 'log').mockImplementation(() => {});
 
@@ -530,7 +530,7 @@ test('RLS account commands and schema health use the isolated operations login',
 
 					expect(ready.status).toBe(200);
 					expect(await ready.text()).toBe('ok');
-					await admin.unsafe(`REVOKE SELECT ON tenant FROM ${operations.role}`);
+					await admin.unsafe(`REVOKE SELECT ON workspaces FROM ${operations.role}`);
 					const degraded = await waitForHealthDegradation(health);
 
 					expect(await degraded.text()).toBe('degraded');

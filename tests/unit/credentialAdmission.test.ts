@@ -5,7 +5,7 @@ import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createCredentialAdmission, type ThrottleStore } from '#core/http/throttleMiddleware';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { noAccountWrites } from '../helpers/authDirectory';
 import {
@@ -66,9 +66,9 @@ test('one application counts normalized accounts and trusted IPs in separate buc
 		method: string,
 		ipAddress: string,
 		account: string,
-		tenantId: number,
+		workspaceId: number,
 	) =>
-		runWithTenant({ id: tenantId, slug: `tenant-${tenantId}` }, () =>
+		runWithWorkspace({ id: workspaceId, slug: `workspace-${workspaceId}` }, () =>
 			runWithRequestMeta({ ipAddress, userAgent: null, routeTemplate: path }, () =>
 				admit(
 					new Request(`https://api.test${path}`, {

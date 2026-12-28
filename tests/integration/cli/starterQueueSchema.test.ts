@@ -47,7 +47,10 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 
 	const payload = { longer: 1, a: { z: 2, b: 3 } };
 
-	const identity = { actor: { kind: 'principal' as const, claims: { id: 7 } }, tenant: { id: 1 } };
+	const identity = {
+		actor: { kind: 'principal' as const, claims: { id: 7 } },
+		workspace: { id: 1 },
+	};
 
 	const token = handoff.seal('generated-job', payload, identity);
 

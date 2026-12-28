@@ -31,7 +31,7 @@ import { passkeyOrigin } from './passkeyOrigin';
 
 interface AccountWebControllerOptions {
 	/** With workspaces, a link is signed for the one it was made in. */
-	readonly rls?: boolean;
+	readonly workspaces?: boolean;
 	/** Send verification links when registering an account. */
 	readonly emailVerification?: boolean;
 	/** Offer passkeys on the sign-in page. */
@@ -76,10 +76,10 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			: {};
 	}
 
-	private loginProviders(request: Request, tenantId: number) {
+	private loginProviders(request: Request, workspaceId: number) {
 		const { config } = this.authServices;
 
-		const enterpriseSsoRequired = config.enterpriseSsoRequired(tenantId);
+		const enterpriseSsoRequired = config.enterpriseSsoRequired(workspaceId);
 
 		const providers: { label: string; href: string }[] = [];
 
@@ -99,11 +99,11 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			offer('GitHub', '/auth/github');
 		}
 
-		if (this.options.oidc && config.enterpriseLoginAllowed(request, tenantId, 'oidc')) {
+		if (this.options.oidc && config.enterpriseLoginAllowed(request, workspaceId, 'oidc')) {
 			offer('OIDC', '/auth/oidc');
 		}
 
-		if (this.options.saml && config.enterpriseLoginAllowed(request, tenantId, 'saml')) {
+		if (this.options.saml && config.enterpriseLoginAllowed(request, workspaceId, 'saml')) {
 			offer('SAML', '/auth/saml');
 		}
 
@@ -119,7 +119,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 		if (url.searchParams.get('signature')) {
 			assertValidSignature(request, authServices.config.signatureSecret, {
-				workspace: this.options.rls ? ports.established.tenant.id : undefined,
+				workspace: this.options.workspaces ? ports.established.workspace.id : undefined,
 			});
 
 			const outcome = await authServices.workflows.verifyEmail(ports, request);
@@ -156,7 +156,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			}
 
 			const invited =
-				this.options.rls === true &&
+				this.options.workspaces === true &&
 				(await authServices.workflows.workspaceInvitationState(
 					ports,
 					await ports.auth.requireUser(request),
@@ -203,10 +203,10 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 	private renderLogin(
 		request: Request,
-		tenantId: number,
+		workspaceId: number,
 		refusal: Pick<Shown, 'status' | 'errors' | 'old'> = {},
 	) {
-		const providers = this.loginProviders(request, tenantId);
+		const providers = this.loginProviders(request, workspaceId);
 
 		// Where SSO is required, the enterprise providers are all there is.
 		const missingProvider = providers.enterpriseSsoRequired && !providers.providers.length;
@@ -218,8 +218,11 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 				registrationEnabled: this.authServices.config.registrationEnabled,
 				passkeys:
 					this.options.passkeys === true &&
-					passkeyOrigin(this.authServices.config.appUrl, request, this.options.rls === true) !==
-						null,
+					passkeyOrigin(
+						this.authServices.config.appUrl,
+						request,
+						this.options.workspaces === true,
+					) !== null,
 			},
 			{
 				request,
@@ -238,7 +241,9 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 	}
 
 	readonly showLogin: BusinessRouteHandler = (request, ports) =>
-		this.renderLogin(request, ports.established.tenant.id, { errors: this.loginErrors(request) });
+		this.renderLogin(request, ports.established.workspace.id, {
+			errors: this.loginErrors(request),
+		});
 
 	readonly login: BusinessRouteHandler = async (request, ports) => {
 		const fields = await parseFormBody(request);
@@ -247,7 +252,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 
 		const email = fields.email?.slice(0, 254) ?? '';
 
-		const { id } = ports.established.tenant;
+		const { id } = ports.established.workspace;
 
 		if (!input.valid) {
 			return this.renderLogin(request, id, { errors: input.errors, old: { email }, status: 422 });
@@ -477,7 +482,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 	readonly showInvitation: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		const { id, slug: workspace } = ports.established.tenant;
+		const { id, slug: workspace } = ports.established.workspace;
 
 		const user = await ports.auth.user(request);
 
@@ -603,7 +608,7 @@ export class AccountWebController extends AccountPageController<AccountWebServic
 			'confirm-password',
 			record.password
 				? {}
-				: { passwordless: true, ...this.loginProviders(request, ports.established.tenant.id) },
+				: { passwordless: true, ...this.loginProviders(request, ports.established.workspace.id) },
 			{ request, title: 'Confirm password', errors, status },
 		);
 	}

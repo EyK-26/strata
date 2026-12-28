@@ -8,8 +8,8 @@ import { isAccountColumn } from '#core/database/accountModel';
 import { DB } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
-import type { TenantContext } from '#core/tenant/tenantContext';
-import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
+import { runWithWorkspaceDatabase } from '#core/workspace/workspaceDatabaseScope';
 
 import { insertAccount, insertMembership } from '../auth/accountCreation';
 import { insertWorkspace } from '../workspaceCommands';
@@ -23,10 +23,10 @@ export interface TestUserOptions {
 	readonly password?: string;
 	/**
 	 * The role in the workspace, or `null` for an account that is no member of it. Without
-	 * tenancy, `admin` is the application's administrator.
+	 * workspaces, `admin` is the application's administrator.
 	 */
 	readonly role?: 'member' | 'admin' | 'owner' | null;
-	readonly workspace?: number | TenantContext;
+	readonly workspace?: number | WorkspaceContext;
 	/** Whether the email address is verified; it is unless this is false. */
 	readonly verified?: boolean;
 	/** Enrol a TOTP secret; administrators have one. */
@@ -39,7 +39,7 @@ export interface TestUser {
 	readonly id: number;
 	readonly email: string;
 	readonly password: string;
-	/** The user's workspace, in an application with tenancy. */
+	/** The user's workspace, in an application with workspaces. */
 	readonly workspaceId?: number;
 	/** A current TOTP code, for a user with MFA. */
 	code(): string | undefined;
@@ -52,7 +52,7 @@ export interface ActingAsOptions {
 
 export interface RunOptions {
 	/** Workspace 1 by default. */
-	readonly workspace?: number | TenantContext;
+	readonly workspace?: number | WorkspaceContext;
 }
 
 const DEFAULT_PASSWORD = `Test-${crypto.randomUUID()}`;
@@ -62,13 +62,13 @@ let defaultHash: Promise<string> | undefined;
 const execution = { kind: 'command', actor: { kind: 'system', policy: 'test.fixtures' } } as const;
 
 export function createTestAccounts(tools: TestTools) {
-	const { invoke, operations, resolveTenant, accounts, environment, auth } = tools;
+	const { invoke, operations, resolveWorkspace, accounts, environment, auth } = tools;
 
-	const tenancy = operations !== undefined;
+	const workspaces = operations !== undefined;
 
-	const workspaceId = (value: number | TenantContext | undefined): number => {
-		if (value !== undefined && !tenancy) {
-			throw new TypeError('This application has no tenancy, so it has no workspaces.');
+	const workspaceId = (value: number | WorkspaceContext | undefined): number => {
+		if (value !== undefined && !workspaces) {
+			throw new TypeError('This application has no workspaces.');
 		}
 
 		return typeof value === 'object' ? value.id : (value ?? 1);
@@ -76,22 +76,22 @@ export function createTestAccounts(tools: TestTools) {
 
 	function operating() {
 		if (!operations) {
-			throw new TypeError('This application has no tenancy, so it has no workspaces.');
+			throw new TypeError('This application has no workspaces.');
 		}
 
 		return operations;
 	}
 
-	async function findWorkspace(id: number): Promise<TenantContext> {
-		const tenant = await operating()(execution, ({ database }) =>
-			database.transaction((db) => resolveTenant(db, id)),
+	async function findWorkspace(id: number): Promise<WorkspaceContext> {
+		const workspace = await operating()(execution, ({ database }) =>
+			database.transaction((db) => resolveWorkspace(db, id)),
 		);
 
-		if (!tenant) {
+		if (!workspace) {
 			throw new Error(`Workspace ${id} does not exist: create one with app.workspace().`);
 		}
 
-		return Object.freeze({ ...tenant });
+		return Object.freeze({ ...workspace });
 	}
 
 	/** Committed work of the runtime role, with models bound to it. */
@@ -99,7 +99,7 @@ export function createTestAccounts(tools: TestTools) {
 		work: (db: TransactionSession) => T | Promise<T>,
 		options: RunOptions = {},
 	): Promise<T> {
-		if (!tenancy) {
+		if (!workspaces) {
 			workspaceId(options.workspace);
 
 			return invoke(execution, ({ database }) =>
@@ -107,10 +107,10 @@ export function createTestAccounts(tools: TestTools) {
 			);
 		}
 
-		const tenant = await findWorkspace(workspaceId(options.workspace));
+		const workspace = await findWorkspace(workspaceId(options.workspace));
 
-		return invoke({ ...execution, tenant: { id: tenant.id } }, ({ database, policy }) =>
-			runWithTenantDatabase(database, policy, tenant, (db) => DB.run(db, () => work(db))),
+		return invoke({ ...execution, workspace: { id: workspace.id } }, ({ database, policy }) =>
+			runWithWorkspaceDatabase(database, policy, workspace, (db) => DB.run(db, () => work(db))),
 		);
 	}
 
@@ -133,12 +133,14 @@ export function createTestAccounts(tools: TestTools) {
 
 		const mfa = input.mfa ?? privileged;
 
-		if (role === 'owner' && !tenancy) {
-			throw new TypeError('Only an application with tenancy has workspace owners.');
+		if (role === 'owner' && !workspaces) {
+			throw new TypeError('Only an application with workspaces has workspace owners.');
 		}
 
-		if (role === null && !tenancy) {
-			throw new TypeError('This application has no tenancy, so its accounts have no membership.');
+		if (role === null && !workspaces) {
+			throw new TypeError(
+				'This application has no workspaces, so its accounts have no membership.',
+			);
 		}
 
 		if (privileged && (!verified || !mfa || !definition.schema.mfa)) {
@@ -159,9 +161,9 @@ export function createTestAccounts(tools: TestTools) {
 			);
 		}
 
-		const tenant = tenancy ? await findWorkspace(workspaceId(input.workspace)) : undefined;
+		const workspace = workspaces ? await findWorkspace(workspaceId(input.workspace)) : undefined;
 
-		if (!tenancy) {
+		if (!workspaces) {
 			workspaceId(input.workspace);
 		}
 
@@ -194,8 +196,8 @@ export function createTestAccounts(tools: TestTools) {
 						verified,
 						attributes: {
 							...input.attributes,
-							// With tenancy, a role is the membership's: never the platform administrator.
-							is_admin: privileged && !tenancy,
+							// With workspaces, a role is the membership's: never the platform administrator.
+							is_admin: privileged && !workspaces,
 							...(secret
 								? {
 										mfa_enabled: true,
@@ -206,8 +208,8 @@ export function createTestAccounts(tools: TestTools) {
 					},
 				);
 
-				if (tenant && role !== null) {
-					await insertMembership(db, { tenantId: tenant.id, userId, role });
+				if (workspace && role !== null) {
+					await insertMembership(db, { workspaceId: workspace.id, userId, role });
 				}
 
 				return userId;
@@ -218,7 +220,7 @@ export function createTestAccounts(tools: TestTools) {
 			id,
 			email,
 			password,
-			...(tenant ? { workspaceId: tenant.id } : {}),
+			...(workspace ? { workspaceId: workspace.id } : {}),
 			code: () => secret && generateTotp(secret),
 		});
 	}
@@ -235,13 +237,13 @@ export function createTestAccounts(tools: TestTools) {
 			throw new TypeError('This application has no auth, so nobody can sign in.');
 		}
 
-		const tenant = tenancy
+		const workspace = workspaces
 			? await findWorkspace(workspaceId(account.workspaceId))
 			: { id: 1, slug: 'default' };
 
-		const target = tenancy
+		const target = workspaces
 			? <T>(work: Parameters<typeof invoke<T>>[1]) =>
-					invoke({ ...execution, tenant: { id: tenant.id } }, work)
+					invoke({ ...execution, workspace: { id: workspace.id } }, work)
 			: <T>(work: Parameters<typeof invoke<T>>[1]) => invoke(execution, work);
 
 		return target(async ({ database, policy }) => {
@@ -250,7 +252,7 @@ export function createTestAccounts(tools: TestTools) {
 				database,
 				policy,
 				established: {
-					tenant,
+					workspace,
 					auth: { user: null, credentialSource: null },
 					memberships: [],
 				},
@@ -308,7 +310,7 @@ export function createTestAccounts(tools: TestTools) {
 		run,
 		credential,
 		findWorkspace,
-		async workspace(slug = `test-${crypto.randomUUID()}`): Promise<TenantContext> {
+		async workspace(slug = `test-${crypto.randomUUID()}`): Promise<WorkspaceContext> {
 			return operating()(execution, ({ database }) =>
 				database.transaction((db) => insertWorkspace(db, slug)),
 			);

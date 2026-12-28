@@ -189,7 +189,6 @@ test('opaque and static guards reject explicitly inactive principals and AuthMan
 });
 
 test('database-cookie stores reject disabled default/custom loaders and refuse explicitly disabled session creation', async () => {
-	process.env.TENANCY_DRIVER = 'none';
 	let active: unknown = false,
 		writes = 0;
 
@@ -231,7 +230,7 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 				policy,
 				secret,
 				production: false,
-				rls: false,
+				workspaces: false,
 			}),
 			request = cookieRequest(store.cookieHeader('fixture-session'));
 
@@ -260,7 +259,6 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 });
 
 test('native HTTP resolution rechecks live status across cookie, opaque and Basic requests', async () => {
-	process.env.TENANCY_DRIVER = 'none';
 	const record = {
 		id: 1,
 		role: 'member',
@@ -298,7 +296,7 @@ test('native HTTP resolution rechecks live status across cookie, opaque and Basi
 					policy: scoped,
 					secret,
 					production: false,
-					rls: false,
+					workspaces: false,
 				});
 
 			const store = makeStore(database, policy);
@@ -438,7 +436,7 @@ test('malformed session cookie encoding is denied through native HTTP', async ()
 								policy,
 								secret,
 								production: false,
-								rls: false,
+								workspaces: false,
 								cookieName: 'malformed-fixture',
 							});
 
@@ -495,7 +493,7 @@ test('database cookie epochs fence stale rows independently of transaction-start
 			policy,
 			secret,
 			production: false,
-			rls: false,
+			workspaces: false,
 		});
 
 		const request = cookieRequest(store.cookieHeader('fixture-session'));

@@ -24,8 +24,8 @@ import { readBearerToken } from '#core/http/statelessAuth';
 import { throttleUnavailableResponse } from '#core/http/throttleMiddleware';
 import type { MailSender } from '#core/mail/mailer';
 import { AuthEvents } from '#core/security/securityEvents';
-import { resolveTenant } from '#core/tenant/resolveTenant';
-import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
+import { resolveWorkspace } from '#core/workspace/resolveWorkspace';
+import { createIdentifierLookups } from '#core/workspace/scopedDatabasePolicy';
 
 import { bootRefusal } from '../bootRefusal';
 import {
@@ -61,7 +61,7 @@ import {
 	SWITCHABLE,
 	type SwitchableCapability,
 } from './authSelection';
-import type { AccountMailDispatcher, TenantRunner } from './mailDispatcher';
+import type { AccountMailDispatcher, WorkspaceRunner } from './mailDispatcher';
 import { createMetadataAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import {
 	type AuthRuntimeFeatures,
@@ -77,7 +77,7 @@ export type AccountServicesOptions = Omit<
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
-	readonly resolveTenant?: MetadataPorts['tenant'];
+	readonly resolveWorkspace?: MetadataPorts['workspace'];
 	readonly oauthStateSecret?: string;
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 	/** The application's mail sender: account mail goes through the application's driver. */
@@ -85,7 +85,7 @@ export type AccountServicesOptions = Omit<
 	/** Sends account mail that no request waits for. */
 	readonly dispatchAccountMail: AccountMailDispatcher;
 	/** Runs account work in a workspace once the request's transaction has ended. */
-	readonly runInTenant: TenantRunner;
+	readonly runInWorkspace: WorkspaceRunner;
 	/** Where the account mails of a workspace lead; without it APP_URL serves workspace 1. */
 	readonly workspaceOrigin?: WorkspaceOrigin;
 	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
@@ -176,7 +176,7 @@ export type AccountRuntime = ReturnType<typeof createAuthRuntimeConfig>;
 export type AccountConfig = AuthRuntimeFeatures & {
 	readonly guards: readonly AccountGuard[];
 	readonly workspaceGrants?: WorkspaceGrants;
-	readonly tenantTable: boolean;
+	readonly workspaces: boolean;
 	readonly serverViews: boolean;
 	readonly passwordConfirmFallbackPath?: string;
 };
@@ -275,17 +275,17 @@ export function createAccountServices(
 		accounts,
 	);
 
-	const { withAuthIdentifier, rls } = accounts;
+	const { withAuthIdentifier, workspaces } = accounts;
 
-	if (!rls && authConfig.workspaceGrants) {
+	if (!workspaces && authConfig.workspaceGrants) {
 		throw new TypeError(
-			'`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has. Remove it from the auth configuration.',
+			'`workspaceGrants` adds abilities to workspace roles, which an application without workspaces does not have. Remove it from the auth configuration.',
 		);
 	}
 
 	// Under row-level security every signed-in identity answers to its workspace membership.
 	// `workspaceGrants` only adds abilities to the roles.
-	const declared = rls ? (authConfig.workspaceGrants ?? NO_EXTRA_GRANTS) : undefined;
+	const declared = workspaces ? (authConfig.workspaceGrants ?? NO_EXTRA_GRANTS) : undefined;
 
 	// A module's platform admin grant reaches no workspace request; it is refused there.
 	refuseModuleAdminGrants(declared, options.moduleAdminGrants);
@@ -293,7 +293,7 @@ export function createAccountServices(
 	// The modules' workspace grants join the application's; a shared ability is refused.
 	const workspaceGrants = withModuleWorkspaceGrants(declared, options.moduleWorkspaceGrants);
 
-	const { mail, dispatchAccountMail, runInTenant } = options;
+	const { mail, dispatchAccountMail, runInWorkspace } = options;
 
 	if (typeof mail?.send !== 'function') {
 		throw new TypeError('Account services require the application mail sender.');
@@ -303,8 +303,8 @@ export function createAccountServices(
 		throw new TypeError('Account services require account mail dispatch.');
 	}
 
-	if (typeof runInTenant !== 'function') {
-		throw new TypeError('Account services require a tenant runner.');
+	if (typeof runInWorkspace !== 'function') {
+		throw new TypeError('Account services require a workspace runner.');
 	}
 
 	const env = Object.freeze({ ...options.environment });
@@ -338,7 +338,7 @@ export function createAccountServices(
 			policy: ports.policy,
 			secret: sessionSecret,
 			production: snapshot.production,
-			rls,
+			workspaces,
 			cookieName: config.sessionCookie.cookieName,
 			maxAgeSeconds: config.sessionCookie.maxAgeSeconds,
 			mapUser: (user) => ({
@@ -365,7 +365,7 @@ export function createAccountServices(
 
 	const metadata: MetadataFactory = (ports: ExecutionPersistence) => {
 		// Under row-level security the lookups that identify a request share one transaction.
-		const shared = rls ? createIdentifierLookups(ports.database, ports.policy) : undefined;
+		const shared = workspaces ? createIdentifierLookups(ports.database, ports.policy) : undefined;
 
 		const reading = shared ? { database: ports.database, policy: shared.policy } : ports;
 
@@ -402,20 +402,20 @@ export function createAccountServices(
 
 		const lookups: MetadataPorts = {
 			authenticate: (request) => auth.authenticate(request),
-			admitWorkspaceCredential: (request, tenantId, source) => {
+			admitWorkspaceCredential: (request, workspaceId, source) => {
 				const scope =
 					source === 'session' ? sessions?.store.sessionScopeFromRequest(request) : undefined;
 
 				return scope
 					? scope.expiresAt > Date.now() &&
-							Boolean(config.enterpriseSession(request, tenantId, scope.value))
-					: !config.enterpriseSsoRequired(tenantId);
+							Boolean(config.enterpriseSession(request, workspaceId, scope.value))
+					: !config.enterpriseSsoRequired(workspaceId);
 			},
 			...(workspace
 				? workspaceMetadata(reading, workspace.abilities)
 				: { workspaceAbilities: () => [], memberships: async () => Object.freeze([]) }),
-			tenant: authConfig.tenantTable
-				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
+			workspace: authConfig.workspaces
+				? (snapshot.resolveWorkspace ?? ((id) => resolveWorkspace(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
 			...(shared
 				? {
@@ -452,7 +452,7 @@ export function createAccountServices(
 	};
 
 	const saml: NonNullable<AccountServices['saml']> = (request, ports) => {
-		const selected = config.enterpriseConnection(request, ports.established.tenant.id, 'saml');
+		const selected = config.enterpriseConnection(request, ports.established.workspace.id, 'saml');
 
 		if (!selected) {
 			return undefined;
@@ -473,7 +473,7 @@ export function createAccountServices(
 		events,
 		mail,
 		dispatchAccountMail,
-		runInTenant,
+		runInWorkspace,
 		workspaceOrigin: options.workspaceOrigin ?? createWorkspaceOrigin(config.appUrl),
 		credentialAdmission,
 		mfaSecrets,
@@ -482,7 +482,7 @@ export function createAccountServices(
 		roleAbilities: snapshot.roleAbilities,
 		intendedUrl,
 		csrf,
-		tokenTenant: authConfig.token && authConfig.tenantTable,
+		tokenWorkspace: authConfig.token && authConfig.workspaces,
 		...(workspace ? { workspace } : {}),
 		...(authConfig.cookie ? { session } : {}),
 		...(authConfig.oidc

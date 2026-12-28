@@ -25,7 +25,7 @@ export interface AccountRouteFeatures {
 	readonly token: boolean;
 	/** The application has browser account pages: a session guard and server views. */
 	readonly htmlAuth: boolean;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	readonly mfa: boolean;
 	readonly emailVerification: boolean;
 	readonly passkeys: boolean;
@@ -96,7 +96,7 @@ export function buildAccountRoutes(
 		if (features.passkeys) {
 			sources.push({
 				name: 'passkey script',
-				routes: passkeyScriptRoutes(kernel, services.config.appUrl, features.rls),
+				routes: passkeyScriptRoutes(kernel, services.config.appUrl, features.workspaces),
 			});
 		}
 	}

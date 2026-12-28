@@ -20,11 +20,15 @@ const switches = [
 	'passkeys',
 ] as const;
 
-const choices = ['frontend', 'tenancy', 'cache', 'queue', 'mail'] as const;
+const choices = ['frontend', 'workspaces', 'cache', 'queue', 'mail'] as const;
 
 export const starterPairwiseDimensions: readonly Dimension[] = Object.freeze(
 	[
-		...choices.map((key) => ({ key, values: FLAGS[key].values })),
+		...choices.map((key) => {
+			const flag = FLAGS[key];
+
+			return { key, values: 'values' in flag ? flag.values : [false, true] };
+		}),
 		...switches.map((key) => ({ key, values: [false, true] })),
 	].map((dimension) =>
 		Object.freeze({ ...dimension, values: Object.freeze([...dimension.values]) }),
@@ -98,7 +102,7 @@ export const starterHighRiskSeeds = Object.freeze([
 	{
 		name: 'rls-cookie-all-extras',
 		overrides: {
-			tenancy: 'rls',
+			workspaces: true,
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',
@@ -109,12 +113,12 @@ export const starterHighRiskSeeds = Object.freeze([
 	},
 	{
 		name: 'rls-api-token-local',
-		overrides: { tenancy: 'rls', frontend: 'api' },
+		overrides: { workspaces: true, frontend: 'api' },
 	},
 	{
 		name: 'rls-react-combined-redis-smtp',
 		overrides: {
-			tenancy: 'rls',
+			workspaces: true,
 			'api-tokens': true,
 			cache: 'redis',
 			queue: 'redis',
@@ -125,12 +129,12 @@ export const starterHighRiskSeeds = Object.freeze([
 	},
 	{
 		name: 'cookie-rls-sso',
-		overrides: { tenancy: 'rls', github: true, oidc: true },
+		overrides: { workspaces: true, github: true, oidc: true },
 	},
 	{
 		name: 'rls-cookie-token-all-extras',
 		overrides: {
-			tenancy: 'rls',
+			workspaces: true,
 			'api-tokens': true,
 			scim: true,
 			metrics: true,
@@ -164,12 +168,12 @@ export const starterInstallProfiles: readonly Readonly<{
 }>[] = [
 	{
 		name: 'installed-enterprise-sign-in',
-		flags: { tenancy: 'rls' },
+		flags: { workspaces: true },
 		installers: ['api-tokens', 'oidc', 'saml', 'scim'],
 	},
 	{
 		name: 'installed-passkeys',
-		flags: { tenancy: 'rls', 'api-tokens': true },
+		flags: { workspaces: true, 'api-tokens': true },
 		installers: ['passkeys'],
 	},
 ];

@@ -71,7 +71,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 						policy,
 						secret: 'fixture-secret',
 						production: false,
-						rls: false,
+						workspaces: false,
 					});
 
 					await store.destroy('committed', events);
@@ -85,7 +85,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 							policy,
 							secret: 'fixture-secret',
 							production: false,
-							rls: false,
+							workspaces: false,
 						});
 
 						await store.destroy('rolled-back', events);
@@ -97,7 +97,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 					policy,
 					secret: 'fixture-secret',
 					production: false,
-					rls: false,
+					workspaces: false,
 				});
 
 				await store.destroy('missing', events);
@@ -154,7 +154,7 @@ test('database sessions rotate, isolate devices and never renew past either dead
 					auth_version INTEGER NOT NULL DEFAULT 0
 				)`);
 
-				const config = { production: true, rls: false };
+				const config = { production: true, workspaces: false };
 
 				const make = (idleSeconds: number) =>
 					new CookieSessionStore({

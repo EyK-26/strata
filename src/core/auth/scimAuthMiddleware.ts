@@ -1,10 +1,13 @@
 import type { DatabaseSession } from '../database/session';
 import type { AuthEvents } from '../security/securityEvents';
-import type { TenantContext } from '../tenant/tenantContext';
+import type { WorkspaceContext } from '../workspace/workspaceContext';
 
 interface ScimAuthenticationOptions {
 	readonly resolveToken: (token: string) => number | null;
-	readonly resolveTenant: (database: DatabaseSession, id: number) => Promise<TenantContext | null>;
+	readonly resolveWorkspace: (
+		database: DatabaseSession,
+		id: number,
+	) => Promise<WorkspaceContext | null>;
 	/** Receives `auth.provisioning` denied events for refused SCIM credentials. */
 	readonly authEvents?: Pick<AuthEvents, 'record'>;
 }
@@ -19,7 +22,7 @@ export function readScimBearer(request: Request): string | undefined {
 }
 
 export function createScimAuthenticator(options: ScimAuthenticationOptions) {
-	const { resolveToken, resolveTenant, authEvents } = options;
+	const { resolveToken, resolveWorkspace, authEvents } = options;
 
 	const deny = (detail: string): Response => {
 		authEvents?.record('provisioning', 'denied', 'scim');
@@ -27,30 +30,33 @@ export function createScimAuthenticator(options: ScimAuthenticationOptions) {
 		return jsonScimError(detail, 401, { 'WWW-Authenticate': 'Bearer' });
 	};
 
-	return async (request: Request, database: DatabaseSession): Promise<TenantContext | Response> => {
+	return async (
+		request: Request,
+		database: DatabaseSession,
+	): Promise<WorkspaceContext | Response> => {
 		const authorization = readScimBearer(request);
 
 		if (!authorization) {
 			return deny('SCIM bearer token required.');
 		}
 
-		const tenantId = resolveToken(authorization);
+		const workspaceId = resolveToken(authorization);
 
-		if (tenantId === null) {
+		if (workspaceId === null) {
 			return deny('Invalid SCIM bearer token.');
 		}
 
-		const tenant = await resolveTenant(database, tenantId);
+		const workspace = await resolveWorkspace(database, workspaceId);
 
-		if (!tenant) {
-			return deny('SCIM tenant not found.');
+		if (!workspace) {
+			return deny('SCIM workspace not found.');
 		}
 
-		if (tenant.id !== tenantId) {
-			throw new Error('SCIM tenant resolver returned a different identity.');
+		if (workspace.id !== workspaceId) {
+			throw new Error('SCIM workspace resolver returned a different identity.');
 		}
 
-		return tenant;
+		return workspace;
 	};
 }
 

@@ -21,7 +21,6 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { enterTransport } from '../helpers/enterTransport';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { serve } from '../helpers/openServer';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 import { routeHandler } from '../helpers/routeHandler';
 import { rulesOf } from '../helpers/routeRules';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -96,9 +95,6 @@ describe('buildModuleRoutes', () => {
 		).toEqual(['/api/v1/items', '/api/v1/items']);
 	});
 	test('maps guest CSRF failures on wrap(api) routes to JSON 403', async () => {
-		const previousTenancy = process.env.TENANCY_DRIVER;
-
-		process.env.TENANCY_DRIVER = 'none';
 		try {
 			const dependencies = createTestDependencies();
 
@@ -148,7 +144,6 @@ describe('buildModuleRoutes', () => {
 			expect(allowed.status).toBe(200);
 			expect(await allowed.json()).toEqual({ ok: true });
 		} finally {
-			restoreEnvVar('TENANCY_DRIVER', previousTenancy);
 		}
 	});
 

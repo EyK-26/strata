@@ -6,7 +6,7 @@ import {
 	postgresDatabaseNameFromUrl,
 	type PostgresRuntimeGrants,
 	postgresUrlUsername,
-} from '#core/tenant/enableTenantRls';
+} from '#core/workspace/enableWorkspaceRls';
 
 import {
 	ensureLocalPostgresOperationsRole,
@@ -43,8 +43,8 @@ export async function provisionDatabaseRoles(
 }
 
 /**
- * `RLS_UNISOLATED_TABLES`: comma-separated tables that carry a `tenant_id` column but are
- * deliberately readable by every tenant, exempt from the migration's isolation check.
+ * `RLS_UNISOLATED_TABLES`: comma-separated tables that carry a `workspace_id` column but are
+ * deliberately readable by every workspace, exempt from the migration's isolation check.
  */
 export function sharedPostgresRelations(environment: Environment): string[] {
 	return (environment.RLS_UNISOLATED_TABLES ?? '')
@@ -54,11 +54,11 @@ export function sharedPostgresRelations(environment: Environment): string[] {
 }
 
 /**
- * The refusal of a schema that fails tenant validation. Its names come from the catalog, where
+ * The refusal of a schema that fails workspace validation. Its names come from the catalog, where
  * a quoted identifier may hold anything, so control and bidirectional characters are escaped
  * before the message reaches a terminal or a log.
  */
-export function tenantSchemaFailure(
+export function workspaceSchemaFailure(
 	problems: readonly { readonly name: string; readonly reason: string }[],
 ): Error {
 	const listed = problems
@@ -70,7 +70,7 @@ export function tenantSchemaFailure(
 		);
 
 	return new Error(
-		`PostgreSQL tenant schema validation failed: ${listed}. See docs/workspaces.md.`,
+		`PostgreSQL workspace schema validation failed: ${listed}. See docs/workspaces.md.`,
 	);
 }
 
@@ -80,10 +80,12 @@ export async function grantMigrationDatabaseRoles(
 	runtimeUrl: string,
 	environment: Environment,
 	{
+		workspaces,
 		role = postgresUrlUsername(runtimeUrl) ?? undefined,
 		runtimeGrants,
 		provision = true,
 	}: {
+		readonly workspaces: boolean;
 		/** The runtime role that receives the grants; the one the application connects with. */
 		readonly role?: string;
 		readonly runtimeGrants?: PostgresRuntimeGrants;
@@ -94,15 +96,15 @@ export async function grantMigrationDatabaseRoles(
 	await grantPostgresAppRolePrivileges(connection, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role,
-		rls: environment.TENANCY_DRIVER === 'rls',
+		rls: workspaces,
 		runtimeGrants,
 		unisolatedTables: { exempt: sharedPostgresRelations(environment) },
 	});
 
 	if (
 		provision &&
+		workspaces &&
 		!isProductionEnv(environment) &&
-		environment.TENANCY_DRIVER === 'rls' &&
 		environment.OPERATIONS_DATABASE_URL?.trim()
 	) {
 		const operations = resolveLocalOperationsRole({

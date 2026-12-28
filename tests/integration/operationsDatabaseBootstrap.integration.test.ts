@@ -8,14 +8,14 @@ import { SQL } from 'bun';
 
 import type { Application } from '#core/contracts/application';
 import type { SelectedSession } from '#core/contracts/persistence';
-import { CORE_PUBLIC_TENANCY_TOKEN } from '#core/contracts/serviceTokens';
-import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import { CORE_WORKSPACE_SELECTION_TOKEN } from '#core/contracts/serviceTokens';
+import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { User } from '../helpers/definedUser';
 import { enterTransport } from '../helpers/enterTransport';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
@@ -38,7 +38,7 @@ test('active workspace selection requires operations status access at startup an
 	withPostgresProvisioningFixture(async (fixture) => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-operations-readiness-'));
 
-		const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tenant_ops_');
+		const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_workspace_ops_');
 
 		const quotedOperations = quoteSqlIdentifier(operationsRole);
 
@@ -50,10 +50,10 @@ test('active workspace selection requires operations status access at startup an
 				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
 			fixture.ownRole(operationsRole);
 			await fixture.admin
-				.unsafe(`CREATE TABLE public.tenant (id int PRIMARY KEY, slug text, status text);
-				INSERT INTO public.tenant VALUES (1, 'fixture', 'active'), (2, 'closed', 'suspended');
+				.unsafe(`CREATE TABLE public.workspaces (id int PRIMARY KEY, slug text, status text);
+				INSERT INTO public.workspaces VALUES (1, 'fixture', 'active'), (2, 'closed', 'suspended');
 				GRANT USAGE ON SCHEMA public TO ${quotedOperations};
-				GRANT SELECT (id, slug) ON public.tenant TO ${quotedOperations}`);
+				GRANT SELECT (id, slug) ON public.workspaces TO ${quotedOperations}`);
 			await grantPostgresAppRolePrivileges(fixture.admin, {
 				database: fixture.databases[0],
 				role: fixture.runtimeRole,
@@ -71,12 +71,11 @@ test('active workspace selection requires operations status access at startup an
 				composeApplication(
 					{
 						name: 'test',
-						tenancy: 'rls',
 						auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
-						tenants: { publicHost: async (host) => hosts.get(host) ?? null },
+						workspaces: { publicHost: async (host) => hosts.get(host) ?? null },
 						routes: {
 							api: defineRoutes({
-								workspace: get('/workspace', ({ tenant }) => Response.json(tenant)),
+								workspace: get('/workspace', ({ workspace }) => Response.json(workspace)),
 							}),
 						},
 					},
@@ -106,11 +105,13 @@ test('active workspace selection requires operations status access at startup an
 				fetch(new URL('/api/v1/workspace', origin), { headers: { host } });
 
 			await expect(open()).rejects.toThrow(
-				'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
+				'the login cannot read public.workspaces (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
 			);
 			expect(owners).toHaveLength(0);
 
-			await fixture.admin.unsafe(`GRANT SELECT (status) ON public.tenant TO ${quotedOperations}`);
+			await fixture.admin.unsafe(
+				`GRANT SELECT (status) ON public.workspaces TO ${quotedOperations}`,
+			);
 			const active = await open();
 
 			await (await waitForHealthStatus(new URL('/health', active.server.url), 200)).text();
@@ -123,7 +124,7 @@ test('active workspace selection requires operations status access at startup an
 			expect(suspended.status).toBe(403);
 			await suspended.text();
 			await fixture.admin.unsafe(
-				`REVOKE SELECT (status) ON public.tenant FROM ${quotedOperations}`,
+				`REVOKE SELECT (status) ON public.workspaces FROM ${quotedOperations}`,
 			);
 			expect(
 				await (await waitForHealthStatus(new URL('/health', active.server.url), 503)).text(),
@@ -142,7 +143,7 @@ test('active workspace selection requires operations status access at startup an
 		}
 	}));
 
-test('bootstrap isolates operations tenancy, audit and metrics from the tenant application login', async () => {
+test('the operations login reads the hosts, audit log and failed jobs of every workspace, the runtime login only its own rows', async () => {
 	const migrationUrl = process.env.MIGRATION_DATABASE_URL;
 
 	ok(migrationUrl, 'A PostgreSQL administrator is required for isolated login fixtures');
@@ -232,24 +233,24 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		}
 
 		await admin.unsafe(
-			'CREATE TABLE tenant_hosts(tenant_id INTEGER PRIMARY KEY,hostname TEXT NOT NULL)',
+			'CREATE TABLE workspace_hosts(workspace_id INTEGER PRIMARY KEY,hostname TEXT NOT NULL)',
 		);
 		await admin.unsafe(
-			"INSERT INTO tenant_hosts VALUES (1,'one.example.test'),(2,'two.example.test')",
+			"INSERT INTO workspace_hosts VALUES (1,'one.example.test'),(2,'two.example.test')",
 		);
 		await admin.unsafe(`CREATE TABLE audit_log(
 			id BIGSERIAL PRIMARY KEY,user_id BIGINT,action TEXT,subject_type TEXT,subject_id BIGINT,
-			payload JSONB,tenant_id INTEGER,created_at TIMESTAMPTZ DEFAULT NOW(),
+			payload JSONB,workspace_id INTEGER,created_at TIMESTAMPTZ DEFAULT NOW(),
 			exported_at TIMESTAMPTZ,exported_by TEXT,trace_id TEXT,ip_address TEXT,
 			user_agent TEXT,checksum TEXT)`);
 		await admin.unsafe(
-			"INSERT INTO audit_log(action,subject_type,payload,tenant_id) VALUES ('fixture.one','task','{}',1),('fixture.two','task','{}',2)",
+			"INSERT INTO audit_log(action,subject_type,payload,workspace_id) VALUES ('fixture.one','task','{}',1),('fixture.two','task','{}',2)",
 		);
-		for (const table of ['tenant_hosts', 'audit_log']) {
+		for (const table of ['workspace_hosts', 'audit_log']) {
 			await admin.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
 			await admin.unsafe(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
 			await admin.unsafe(
-				`CREATE POLICY tenant_only ON ${table} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::bigint)`,
+				`CREATE POLICY workspace_only ON ${table} USING (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::bigint)`,
 			);
 			await admin.unsafe(`GRANT SELECT ON ${table} TO ${mainRole},${operationsRole}`);
 		}
@@ -268,9 +269,8 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		const application = composeApplication(
 			{
 				name: 'test',
-				tenancy: 'rls',
 				metrics: { failedJobs: {} },
-				tenants: {
+				workspaces: {
 					publicHost: async (hostname, { invoke }) =>
 						invoke(
 							{ kind: 'command', actor: { kind: 'system', policy: 'fixture.hostname' } },
@@ -280,12 +280,12 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 									await selected.transaction(async (nested) => {
 										expect((await identity(nested)).role).toBe(operationsRole);
 									});
-									const [row] = await selected.execute<{ tenant_id: number }>({
-										text: 'SELECT tenant_id FROM tenant_hosts WHERE hostname=$1',
+									const [row] = await selected.execute<{ workspace_id: number }>({
+										text: 'SELECT workspace_id FROM workspace_hosts WHERE hostname=$1',
 										params: [hostname],
 									});
 
-									return row?.tenant_id ?? null;
+									return row?.workspace_id ?? null;
 								}),
 						),
 				},
@@ -302,8 +302,8 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 					expect(init?.method).toBe('POST');
 					expect(JSON.parse(String(init?.body))).toMatchObject({
 						events: [
-							{ action: 'fixture.one', tenant_id: 1 },
-							{ action: 'fixture.two', tenant_id: 2 },
+							{ action: 'fixture.one', workspace_id: 1 },
+							{ action: 'fixture.two', workspace_id: 2 },
 						],
 					});
 					const [active] = await admin.unsafe(
@@ -358,30 +358,30 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				{
 					kind: 'command',
 					actor: { kind: 'system', policy: 'fixture.main' },
-					tenant: { id: 1 },
+					workspace: { id: 1 },
 				},
 				async ({ database, policy }) => {
 					expect(await identity(database)).toEqual({ role: mainRole, read_only: 'off' });
 					await expect(
 						database.execute({ text: 'SELECT id FROM failed_job', params: [] }),
 					).rejects.toThrow();
-					await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
-						const rows = await selected.execute<{ tenant_id: number }>({
-							text: 'SELECT tenant_id FROM tenant_hosts ORDER BY tenant_id',
+					await policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (selected) => {
+						const rows = await selected.execute<{ workspace_id: number }>({
+							text: 'SELECT workspace_id FROM workspace_hosts ORDER BY workspace_id',
 							params: [],
 						});
 
-						expect(rows).toEqual([{ tenant_id: 1 }]);
+						expect(rows).toEqual([{ workspace_id: 1 }]);
 					});
 				},
 			);
 
 		await checkMain();
-		const publicTenancy = boot.context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
+		const workspaceSelection = boot.context.container.resolve(CORE_WORKSPACE_SELECTION_TOKEN);
 
 		for (const host of ['one.example.test', 'two.example.test', 'missing.example.test']) {
 			for (let attempt = 0; attempt < 2; attempt++) {
-				expect(await publicTenancy.resolveTenantId(host)).toBe(
+				expect(await workspaceSelection.resolveWorkspaceId(host)).toBe(
 					host.startsWith('one') ? 1 : host.startsWith('two') ? 2 : null,
 				);
 			}
@@ -412,10 +412,10 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			{ exported_by: operationsRole },
 		]);
 		await checkMain();
-		expect(await publicTenancy.resolveTenantId('two.example.test')).toBe(2);
+		expect(await workspaceSelection.resolveWorkspaceId('two.example.test')).toBe(2);
 		expect(observations.at(-1)).toEqual({ role: operationsRole, read_only: 'off' });
 		expect((await boot.application.stop()).successful).toBe(true);
-		await expect(publicTenancy.resolveTenantId('one.example.test')).rejects.toThrow(
+		await expect(workspaceSelection.resolveWorkspaceId('one.example.test')).rejects.toThrow(
 			'APPLICATION_NOT_READY',
 		);
 		let remainingConnections = 1;

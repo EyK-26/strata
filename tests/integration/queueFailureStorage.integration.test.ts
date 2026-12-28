@@ -124,7 +124,7 @@ test('the starter schema requires a job id, one row per delivery key and keeps a
 
 			const identity = {
 				actor: { kind: 'principal' as const, claims: { id: 7, data: 'x'.repeat(16000) } },
-				tenant: { id: 1 },
+				workspace: { id: 1 },
 			};
 
 			const sealed = handoff.seal('owned-job', payload, identity);

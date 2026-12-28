@@ -53,7 +53,7 @@ test('the retry budget of "outbox" is the one a published delivery records', asy
 
 			const budget = await boot.invoke(command, ({ database }) =>
 				database.transaction(async (tx) => {
-					await boot.outbox.publish(tx, 'settings.created', {}, { tenantId: null });
+					await boot.outbox.publish(tx, 'settings.created', {}, { workspaceId: null });
 
 					return tx.execute<{ max_attempts: number }>({
 						text: 'SELECT max_attempts FROM strata_outbox_delivery',

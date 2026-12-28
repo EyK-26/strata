@@ -482,7 +482,7 @@ test('declared after-commit listeners share one frozen publication context with 
 				assert.equal(Object.isFrozen(context), true);
 				assert.equal(Object.isFrozen(context.policy), true);
 				assert.equal(Object.isFrozen(context.execution), true);
-				assert.equal(Object.isFrozen(context.execution.tenant), true);
+				assert.equal(Object.isFrozen(context.execution.workspace), true);
 				assert.equal('ownership' in context, false);
 				assert.equal('requestRollback' in context.database, false);
 				assert.deepEqual(
@@ -504,7 +504,7 @@ test('declared after-commit listeners share one frozen publication context with 
 
 	const envelope = {
 		kind: 'command' as const,
-		tenant: { id: 1 },
+		workspace: { id: 1 },
 		actor: { kind: 'principal' as const, claims: { id: 1, label: 'original' } },
 	};
 
@@ -520,7 +520,7 @@ test('declared after-commit listeners share one frozen publication context with 
 		await fixture.application.run(envelope, async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			envelope.tenant.id = 9;
+			envelope.workspace.id = 9;
 			envelope.actor.claims.id = 9;
 			await database.transaction(async (tx) => {
 				await tx.model(Notes).create({ id: 1, title: 'committed' });
@@ -528,7 +528,7 @@ test('declared after-commit listeners share one frozen publication context with 
 			});
 			assert.equal(present(contexts[0]).database, database);
 			assert.equal(present(contexts[0]).execution, scope.context);
-			assert.deepEqual(present(contexts[0]).execution.tenant, { id: 1 });
+			assert.deepEqual(present(contexts[0]).execution.workspace, { id: 1 });
 			assert.deepEqual(present(contexts[0]).execution.actor, {
 				kind: 'principal',
 				claims: { id: 1, label: 'original' },

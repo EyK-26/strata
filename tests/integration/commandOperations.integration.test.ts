@@ -8,7 +8,7 @@ import type { Application } from '#core/contracts/application';
 
 import type { BootstrapOptions, BootstrappedApp } from '../../src/bootstrap/application/boot';
 import { composeApplication } from '../../src/bootstrap/application/compose';
-import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { redisTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
@@ -16,7 +16,7 @@ async function withCommandFixture(
 	work: (fixture: {
 		boot: (
 			mode?: BootstrapOptions['mode'],
-			controls?: { operations?: boolean; rls?: boolean },
+			controls?: { operations?: boolean; workspaces?: boolean },
 		) => Promise<BootstrappedApp>;
 		mainRole: string;
 		operationsRole: string;
@@ -35,12 +35,12 @@ async function withCommandFixture(
 				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
 			fixture.ownRole(operationsRole);
 			await fixture.admin
-				.unsafe(`CREATE TABLE command_rows(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL);
+				.unsafe(`CREATE TABLE command_rows(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL);
 				INSERT INTO command_rows VALUES (1,1),(2,2);
 				ALTER TABLE command_rows ENABLE ROW LEVEL SECURITY;
 				ALTER TABLE command_rows FORCE ROW LEVEL SECURITY;
-				CREATE POLICY tenant_only ON command_rows USING
-					(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);
+				CREATE POLICY workspace_only ON command_rows USING
+					(workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer);
 				GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole},${operationsRole};
 				GRANT SELECT,INSERT ON command_rows TO ${fixture.runtimeRole},${operationsRole}`);
 
@@ -58,7 +58,7 @@ async function withCommandFixture(
 				operationsRole,
 				boot: (mode, controls = {}) =>
 					composeApplication(
-						{ name: 'test', ...(controls.rls === false ? {} : { tenancy: 'rls' }) },
+						{ name: 'test', ...(controls.workspaces === false ? {} : { workspaces: true }) },
 						{ root },
 					).boot({
 						mode,
@@ -108,7 +108,7 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 		ok(operations);
 		expect(operations).not.toBe(command.invoke);
 		const checkMain = () =>
-			command.invoke({ ...envelope, tenant: { id: 1 } }, async ({ database, policy }) => {
+			command.invoke({ ...envelope, workspace: { id: 1 } }, async ({ database, policy }) => {
 				const [identity] = await database.execute<{ role: string; unrestricted: boolean }>({
 					text: 'SELECT current_user AS role, rolbypassrls AS unrestricted FROM pg_roles WHERE rolname=current_user',
 					params: [],
@@ -119,7 +119,7 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 				expect(await database.execute({ text: 'SELECT id FROM command_rows', params: [] })).toEqual(
 					[],
 				);
-				await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
+				await policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (selected) => {
 					expect(
 						await selected.execute({ text: 'SELECT id FROM command_rows', params: [] }),
 					).toEqual([{ id: 1 }]);
@@ -155,12 +155,12 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 		expect((await command.application.stop()).successful).toBe(true);
 		await expect(operations(envelope, async () => true)).rejects.toThrow('APPLICATION_NOT_READY');
 
-		for (const controls of [{ operations: false }, { rls: false }]) {
+		for (const controls of [{ operations: false }, { workspaces: false }]) {
 			await expect(boot('command', controls)).rejects.toThrow('OPERATIONS_DATABASE_URL');
 		}
 
 		{
-			const ordinary = await boot('command', { operations: false, rls: false });
+			const ordinary = await boot('command', { operations: false, workspaces: false });
 
 			expect(ordinary.operations).toBeUndefined();
 			expect(Object.hasOwn(ordinary, 'operations')).toBe(false);

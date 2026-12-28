@@ -7,7 +7,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { STORAGE_TOKEN } from '../contracts/serviceTokens';
 import { assertPathUnderRoot } from '../security/safePath';
-import { currentTenantId } from '../tenant/tenantContext';
+import { currentWorkspaceId } from '../workspace/workspaceContext';
 
 import { normalizeStorageKey } from './storageKey';
 
@@ -523,7 +523,7 @@ class StorageManager implements Storage {
 			return relative;
 		}
 
-		const id = currentTenantId();
+		const id = currentWorkspaceId();
 
 		if (!Number.isSafeInteger(id) || id < 1) {
 			throw new TypeError('Invalid workspace storage context.');

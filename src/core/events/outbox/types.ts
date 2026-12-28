@@ -4,7 +4,7 @@ import type { ServiceDeclaration } from '../../contracts/services';
 import type { ServiceResolver, ServiceToken } from '../../contracts/token';
 import type { SessionOwnerIdentity } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
-import type { TenantContext } from '../../tenant/tenantContext';
+import type { WorkspaceContext } from '../../workspace/workspaceContext';
 
 import type { DeliveryFailureCode } from './diagnostics';
 import type { SqlOutbox } from './sqlOutbox';
@@ -13,7 +13,7 @@ interface DurableEvent {
 	readonly id: string;
 	readonly name: string;
 	readonly version: number;
-	readonly tenantId: number | null;
+	readonly workspaceId: number | null;
 	readonly payload: unknown;
 }
 
@@ -21,11 +21,11 @@ interface DurableEvent {
 interface DurableListenerContext {
 	/** Aborts when the delivery's lease is lost or the worker stops. */
 	readonly signal: AbortSignal;
-	/** The delivery's session: tenant-scoped for a tenant event under RLS. */
+	/** The delivery's session: workspace-scoped for a workspace event under RLS. */
 	readonly database: SelectedSession;
 	/**
 	 * The application container, read-only. Resolve services inside `handle`, which runs in
-	 * the event's tenant context, so tenant-aware services act for that tenant. It holds no
+	 * the event's workspace context, so workspace-aware services act for that workspace. It holds no
 	 * database session: database work stays on `database`.
 	 */
 	readonly services: ServiceResolver;
@@ -76,7 +76,7 @@ interface SqlOutboxBindingOptions {
 	readonly connection: string;
 	/** Separately configured operator pool in the same application's canonical graph. */
 	readonly operations?: Readonly<{ connection: string; invoke: PersistenceInvocation }>;
-	readonly tenancy: 'none' | 'rls';
+	readonly workspaces: boolean;
 	readonly listeners: readonly DurableListener[];
 	/** The application services listeners receive; without them, resolving one throws. */
 	readonly services?: ServiceResolver;
@@ -84,10 +84,10 @@ interface SqlOutboxBindingOptions {
 	readonly maxAttempts?: number;
 	readonly retryDelayMs?: number;
 	readonly maxPayloadBytes?: number;
-	readonly resolveTenant?: (
+	readonly resolveWorkspace?: (
 		selected: TransactionSession,
 		id: number,
-	) => Promise<TenantContext | null>;
+	) => Promise<WorkspaceContext | null>;
 }
 
 interface SqlOutboxOptions extends Omit<
@@ -107,7 +107,7 @@ interface EventRow {
 	id: string;
 	name: string;
 	version: number;
-	tenant_id: number | null;
+	workspace_id: number | null;
 	payload: string;
 	traceparent: string | null;
 	created_at: number;

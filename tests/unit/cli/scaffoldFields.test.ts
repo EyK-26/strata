@@ -36,7 +36,7 @@ async function workspace(
 			await mkdir('src/config', { recursive: true });
 			await writeFile(
 				'src/app.ts',
-				'export default { auth: {}, frontend: "react", tenancy: "rls" };',
+				'export default { auth: {}, frontend: "react", workspaces: true };',
 			);
 		}
 
@@ -90,8 +90,8 @@ describe('the field grammar', () => {
 		['created_at:timestamp', 'reserved'],
 		['updated_at:timestamp', 'reserved'],
 		['deleted_at:timestamp', 'reserved'],
-		['tenant_id:integer', 'reserved'],
-		['tenant:belongsTo', 'reserved'],
+		['workspace_id:integer', 'reserved'],
+		['workspace:belongsTo', 'reserved'],
 		['Name:string', 'lowercase identifier'],
 		['na me:string', 'lowercase identifier'],
 		['a";drop:string', 'lowercase identifier'],
@@ -108,8 +108,8 @@ describe('the field grammar', () => {
 	});
 });
 
-test('references and unique constraints follow the parent key and tenancy', () => {
-	const relation = (key: string, column: 'integer' | 'text', tenant: boolean) => ({
+test('references and unique constraints follow the parent key and workspaces', () => {
+	const relation = (key: string, column: 'integer' | 'text', workspace: boolean) => ({
 		method: 'shop',
 		related: {
 			className: 'Shop',
@@ -119,7 +119,7 @@ test('references and unique constraints follow the parent key and tenancy', () =
 			keyType: column === 'integer' ? ('number' as const) : ('string' as const),
 			column,
 			accountDirectory: false,
-			tenant,
+			workspace,
 		},
 	});
 
@@ -132,10 +132,10 @@ test('references and unique constraints follow the parent key and tenancy', () =
 	} as const;
 
 	expect(migrationColumns([{ ...spec, relation: relation('id', 'integer', true) }], true)).toEqual([
-		'table.foreignId("shop_id").constrainedToTenant("shops");',
-		'table.unique(["tenant_id", "shop_id"]);',
+		'table.foreignId("shop_id").constrainedToWorkspace("shops");',
+		'table.unique(["workspace_id", "shop_id"]);',
 	]);
-	// A parent without a tenant column is shared: nothing to scope the reference to.
+	// A parent without a workspace column is shared: nothing to scope the reference to.
 	expect(
 		migrationColumns([{ ...spec, relation: relation('id', 'integer', false) }], false),
 	).toEqual(['table.foreignId("shop_id").constrained("shops");', 'table.unique("shop_id");']);
@@ -143,8 +143,8 @@ test('references and unique constraints follow the parent key and tenancy', () =
 		migrationColumns([{ ...spec, type: 'text', relation: relation('code', 'text', true) }], true),
 	).toEqual([
 		'table.text("shop_id");',
-		'table.foreignKey(["tenant_id", "shop_id"], "shops", ["tenant_id", "code"]);',
-		'table.unique(["tenant_id", "shop_id"]);',
+		'table.foreignKey(["workspace_id", "shop_id"], "shops", ["workspace_id", "code"]);',
+		'table.unique(["workspace_id", "shop_id"]);',
 	]);
 	expect(
 		migrationColumns([{ ...spec, relation: relation('number', 'integer', false) }], false),
@@ -172,7 +172,7 @@ test('one --fields list drives the model, migration, requests, presenter, factor
 		// A binary column cannot arrive in a JSON request.
 		expect(model).not.toContain('"photo"');
 		expect(await migration('_create_products.ts')).toContain(
-			'table.foreignId("shop_id").constrainedToTenant("shops");',
+			'table.foreignId("shop_id").constrainedToWorkspace("shops");',
 		);
 		const update = await read('src/http/requests/UpdateProductRequest.ts');
 
@@ -373,7 +373,9 @@ test('only a factory a generator wrote is called, and only while it keeps that s
 		await makeModelCommand('Shop', '-a', '--fields=name:string');
 		const factory = await read('src/db/factories/ShopFactory.ts');
 
-		expect(factory).toContain('// strata:factory {"tenant":false,"parents":[]}\nexport function');
+		expect(factory).toContain(
+			'// strata:factory {"workspace":false,"parents":[]}\nexport function',
+		);
 		const calls = async (name: string, source: string) => {
 			await writeFile('src/db/factories/ShopFactory.ts', source);
 			await makeModelCommand(name, '-a', '--fields=shop:belongsTo');
@@ -395,7 +397,7 @@ test('only a factory a generator wrote is called, and only while it keeps that s
 		).toBe(false);
 	}, false));
 
-test('tenant isolation comes from the policy, and accounts are referenced across tenants', () =>
+test('workspace isolation comes from the policy, and accounts are referenced across workspaces', () =>
 	workspace(async () => {
 		await mkdir('src/models', { recursive: true });
 		await mkdir('src/db/migrations', { recursive: true });
@@ -406,13 +408,13 @@ test('tenant isolation comes from the policy, and accounts are referenced across
 
 export class ${name} extends defineModel({
   table: "${table}",
-  fields: { id: field.number(), tenant_id: field.number() },
+  fields: { id: field.number(), workspace_id: field.number() },
 }) {}
 `,
 			);
 			await writeFile(
 				`src/db/migrations/1_${table}.ts`,
-				`schema.create("${table}", (t) => { t.id(); t.integer("tenant_id"); });\n${policy}`,
+				`schema.create("${table}", (t) => { t.id(); t.integer("workspace_id"); });\n${policy}`,
 			);
 		};
 
@@ -432,9 +434,9 @@ export class ${name} extends defineModel({
 
 		for (const line of [
 			'table.foreignId("user_id").constrained("users");',
-			// It has the tenant column, so the reference stays inside the tenant.
-			'.constrainedToTenant("shareds");',
-			'.constrainedToTenant("isolateds");',
+			// It has the workspace column, so the reference stays inside the workspace.
+			'.constrainedToWorkspace("shareds");',
+			'.constrainedToWorkspace("isolateds");',
 		]) {
 			expect(created).toContain(line);
 		}
@@ -596,7 +598,7 @@ test('only a column that rows could not fill is warned about', () =>
 		expect(await migration('_add_b_to_items.ts')).not.toContain('PostgreSQL refuses');
 	}, false));
 
-test('an alter migration scopes unique and index to the tenant, and notes a required column', () =>
+test('an alter migration scopes unique and index to the workspace, and notes a required column', () =>
 	workspace(async () => {
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
@@ -612,12 +614,12 @@ export class Country extends defineModel({ table: "countries", fields: { id: fie
 		);
 		const scoped = await migration('_add_codes_to_items.ts');
 
-		expect(scoped).toContain('table.unique(["tenant_id", "code"]);');
-		expect(scoped).toContain('table.index(["tenant_id", "rank"]);');
+		expect(scoped).toContain('table.unique(["workspace_id", "code"]);');
+		expect(scoped).toContain('table.index(["workspace_id", "rank"]);');
 		expect(scoped).toContain(
 			'// PostgreSQL refuses a required column while the table holds rows: give it a\n    // .default(...) or make it nullable.\n    schema.table("items"',
 		);
-		// Its model has no tenant: the rows are shared.
+		// Its model has no workspace: the rows are shared.
 		await makeMigrationCommand('add_codes_to_countries', '--fields=code:string?:unique');
 		const shared = await migration('_add_codes_to_countries.ts');
 
@@ -625,14 +627,14 @@ export class Country extends defineModel({ table: "countries", fields: { id: fie
 		expect(shared).not.toContain('PostgreSQL refuses');
 	}));
 
-test('an alter migration of a tenant table pairs tenant columns though the model lists none', () =>
+test('an alter migration of a workspace table pairs workspace columns though the model lists none', () =>
 	workspace(async () => {
 		await mkdir('src/models', { recursive: true });
 		await mkdir('src/db/migrations', { recursive: true });
 		await writeFile(
 			'src/db/migrations/20260101000000_create_folders.ts',
 			['folders', 'projects']
-				.map((table) => `schema.createTenantTable("${table}", (table) => table.id());\n`)
+				.map((table) => `schema.createWorkspaceTable("${table}", (table) => table.id());\n`)
 				.join(''),
 		);
 		for (const [name, table] of [
@@ -651,10 +653,10 @@ export class ${name} extends defineModel({ table: "${table}", fields: { id: fiel
 		await makeMigrationCommand('add_project_to_folders', '--fields=project:belongsTo:Project?');
 
 		expect(await migration('_add_project_to_folders.ts')).toContain(
-			'.constrainedToTenant("projects")',
+			'.constrainedToWorkspace("projects")',
 		);
 
-		// A table whose policy says nothing about tenant_id has none to pair.
+		// A table whose policy says nothing about workspace_id has none to pair.
 		await writeFile(
 			'src/db/migrations/20260102000000_create_orgs.ts',
 			`schema.raw("ALTER TABLE orgs ENABLE ROW LEVEL SECURITY");`,
@@ -667,7 +669,7 @@ export class Org extends defineModel({ table: "orgs", fields: { id: field.number
 `,
 		);
 		await makeMigrationCommand('add_code_to_orgs', '--fields=code:string?:unique');
-		expect(await migration('_add_code_to_orgs.ts')).not.toContain('tenant_id');
+		expect(await migration('_add_code_to_orgs.ts')).not.toContain('workspace_id');
 	}));
 
 test('a parent is read from any way a migration declares it', () =>
@@ -692,13 +694,13 @@ export class ${name} extends defineModel({
 		};
 
 		await parent('User', 'users', '', 'schema.create("users", (t) => { t.id(); });');
-		// No migration: the model's tenant column is all there is to go by.
-		await parent('Legacy', 'legacies', ', tenant_id: field.number()');
+		// No migration: the model's workspace column is all there is to go by.
+		await parent('Legacy', 'legacies', ', workspace_id: field.number()');
 		await parent(
 			'Helper',
 			'helpers',
 			'',
-			'schema.createTenantTable("helpers", (t) => { t.foreignId("id"); });',
+			'schema.createWorkspaceTable("helpers", (t) => { t.foreignId("id"); });',
 		);
 		// Its own parent is the account the test signs in with.
 		await parent('Profile', 'profiles', ', user_id: field.number()');
@@ -709,7 +711,10 @@ export class ${name} extends defineModel({
 		);
 		const created = await migration('_create_items.ts');
 
-		for (const line of ['.constrainedToTenant("legacies");', '.constrainedToTenant("helpers");']) {
+		for (const line of [
+			'.constrainedToWorkspace("legacies");',
+			'.constrainedToWorkspace("helpers");',
+		]) {
 			expect(created).toContain(line);
 		}
 
@@ -781,7 +786,7 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		);
 	}));
 
-test('without tenancy an account reference is an ordinary key', () =>
+test('without workspaces an account reference is an ordinary key', () =>
 	workspace(async (read) => {
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
@@ -799,7 +804,7 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		);
 	}, false));
 
-test('every way of enabling row-level security keeps the reference in the tenant', () =>
+test('every way of enabling row-level security keeps the reference in the workspace', () =>
 	workspace(async () => {
 		await mkdir('src/models', { recursive: true });
 		await mkdir('src/db/migrations', { recursive: true });
@@ -820,7 +825,7 @@ export class ${name} extends defineModel({
 			);
 		};
 
-		const tenant = ', tenant_id: field.number()';
+		const workspace = ', workspace_id: field.number()';
 
 		const make = async (field: string) => {
 			await makeModelCommand('Item', '-m', `--fields=${field}:belongsTo`);
@@ -849,18 +854,18 @@ export class ${name} extends defineModel({
 		for (const [name, sql] of Object.entries(forms)) {
 			const model = `${name[0]?.toUpperCase()}${name.slice(1)}`;
 
-			await parent(model, `${name}s`, sql, tenant);
-			expect(await make(name)).toContain(`.constrainedToTenant("${name}s");`);
+			await parent(model, `${name}s`, sql, workspace);
+			expect(await make(name)).toContain(`.constrainedToWorkspace("${name}s");`);
 		}
 
-		// Without the tenant column there is nothing to pair: refused, never a plain key.
+		// Without the workspace column there is nothing to pair: refused, never a plain key.
 		for (const [name, sql] of [
 			['Hidden', forms.loop.replace('"loops"', '"hiddens"')],
 			['Bare', 'db.unsafe("ALTER TABLE bares ENABLE ROW LEVEL SECURITY");'],
 		] as const) {
 			await parent(name, `${name.toLowerCase()}s`, sql);
 			await expect(make(name.toLowerCase())).rejects.toThrow(
-				`cannot tell whether ${name.toLowerCase()}s is tenant-isolated`,
+				`cannot tell whether ${name.toLowerCase()}s is workspace-isolated`,
 			);
 		}
 
@@ -868,13 +873,13 @@ export class ${name} extends defineModel({
 		await parent(
 			'Note',
 			'notes',
-			`const a = "src/*"; schema.createTenantTable("notes", (t) => { t.id(); }); const b = "docs/**/";`,
+			`const a = "src/*"; schema.createWorkspaceTable("notes", (t) => { t.id(); }); const b = "docs/**/";`,
 		);
-		expect(await make('note')).toContain('.constrainedToTenant("notes");');
+		expect(await make('note')).toContain('.constrainedToWorkspace("notes");');
 		// In a file that does not parse, a comment cannot be told from a call: refused.
-		await parent('Draft', 'drafts', '// schema.createTenantTable("drafts", () => {});\n}');
+		await parent('Draft', 'drafts', '// schema.createWorkspaceTable("drafts", () => {});\n}');
 		await expect(make('draft')).rejects.toThrow('src/db/migrations/1_drafts.ts applies');
-		// Said shared, a table isolated without a tenant column takes a plain key.
+		// Said shared, a table isolated without a workspace column takes a plain key.
 		await parent(
 			'Region',
 			'regions',
@@ -890,11 +895,11 @@ export class ${name} extends defineModel({
 		await parent(
 			'Plot',
 			'plots',
-			`schema.createTenantTable("plots", (t) => { t.id(); });\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
+			`schema.createWorkspaceTable("plots", (t) => { t.id(); });\ndb.unsafe("COMMENT ON TABLE plots IS 'strata:shared'");`,
 		);
-		expect(await make('plot')).toContain('.constrainedToTenant("plots");');
+		expect(await make('plot')).toContain('.constrainedToWorkspace("plots");');
 		// A shared table created beside a loop: refused by its file, until a migration says so.
-		const loop = 'for (const t of ["other"]) schema.createTenantTable(t, () => {});';
+		const loop = 'for (const t of ["other"]) schema.createWorkspaceTable(t, () => {});';
 
 		await parent('Country', 'countries', loop);
 		await expect(make('country')).rejects.toThrow('src/db/migrations/1_countries.ts applies');
@@ -907,7 +912,7 @@ export class ${name} extends defineModel({
 		);
 		expect(await make('country')).toContain('.constrained("countries");');
 		// Row-level security named for another table says nothing about this one.
-		await parent('Open', 'opens', 'schema.createTenantTable("others", () => {});');
+		await parent('Open', 'opens', 'schema.createWorkspaceTable("others", () => {});');
 		expect(await make('open')).toContain('.constrained("opens");');
 	}));
 
@@ -922,9 +927,9 @@ test('a factory marker edited by hand is warned about, not parsed into a crash',
 
 		try {
 			for (const [index, marker] of [
-				'{"tenant":',
+				'{"workspace":',
 				'null',
-				'{"tenant":true,"parents":[1]}',
+				'{"workspace":true,"parents":[1]}',
 			].entries()) {
 				await writeFile(
 					factory,
@@ -1021,8 +1026,8 @@ test('make:migration infers the table and operation from its name', () =>
 		await makeMigrationCommand('create_notes_table', '--fields=title:string:index');
 		const created = await migration('_create_notes_table.ts');
 
-		expect(created).toContain('table.index(["tenant_id", "title"]);');
-		expect(created).toContain('schema.createTenantTable("notes", (table) => {');
+		expect(created).toContain('table.index(["workspace_id", "title"]);');
+		expect(created).toContain('schema.createWorkspaceTable("notes", (table) => {');
 
 		await makeMigrationCommand('add_body_to_notes', '--fields=body:text?,pinned:boolean');
 		const added = await migration('_add_body_to_notes.ts');
@@ -1044,12 +1049,12 @@ test('make:migration infers the table and operation from its name', () =>
 		expect(await migration('_add_more_to_notes.ts')).toContain('Implement the migration up step');
 	}));
 
-test('an added column of a shared table is not tenant scoped', () =>
+test('an added column of a shared table is not workspace scoped', () =>
 	workspace(async () => {
 		await makeModelCommand('Plan', '--fields=label:string');
 		const model = await readFile('src/models/Plan.ts', 'utf8');
 
-		await writeFile('src/models/Plan.ts', model.replace('    tenant_id: field.number(),\n', ''));
+		await writeFile('src/models/Plan.ts', model.replace('    workspace_id: field.number(),\n', ''));
 		await makeMigrationCommand('add_code_to_plans', '--fields=code:string:unique');
 		expect(await migration('_add_code_to_plans.ts')).toContain('table.unique("code");');
 	}));
@@ -1061,7 +1066,7 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 
 describe('the owner of a record, the user relation to User', () => {
 	for (const rls of [false, true]) {
-		test(`is the signed-in user, also where the column may be empty${rls ? ' under RLS' : ''}`, () =>
+		test(`is the signed-in user, also where the column may be empty${rls ? ' with workspaces' : ''}`, () =>
 			workspace(async (read) => {
 				await mkdir('src/models', { recursive: true });
 				await writeFile('src/models/User.ts', USER_MODEL);
@@ -1349,7 +1354,7 @@ test('an encrypted field is a text column, with its keyed hash for unique and in
 		'table.text("passport");',
 		'table.string("passport_lookup", 64);',
 		'table.text("note").nullable();',
-		'table.unique(["tenant_id", "passport_lookup"]);',
+		'table.unique(["workspace_id", "passport_lookup"]);',
 	]);
 	for (const [value, message] of [
 		['passport:encrypted=x', 'takes no default'],

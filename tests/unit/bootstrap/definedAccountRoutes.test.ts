@@ -55,12 +55,12 @@ function pages(
 	);
 }
 
-async function paths(selection: Record<string, unknown>, tenancy?: 'rls') {
-	const app = pages(selection, tenancy ? { tenancy } : {});
+async function paths(selection: Record<string, unknown>, workspaces?: boolean) {
+	const app = pages(selection, workspaces === undefined ? {} : { workspaces });
 
 	const { inventory } = await app.inspectRoutes({
 		...environment,
-		...(tenancy === 'rls'
+		...(workspaces
 			? { OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/routes' }
 			: {}),
 	});
@@ -80,7 +80,7 @@ test('every selected capability contributes its account routes', async () => {
 			saml: true,
 			workspaceGrants: { owner: ['workspace:manage'], admin: [], member: [] },
 		},
-		'rls',
+		true,
 	);
 
 	for (const path of [
@@ -109,9 +109,17 @@ test('a capability that is not selected adds no route', async () => {
 	for (const path of ['/account/mfa', '/auth/github', '/scim/v2/Users', '/api/v1/auth/tokens']) {
 		expect(minimal).not.toContain(path);
 	}
+});
 
-	// Workspaces exist only under row-level security.
-	expect([...minimal].filter((path) => path.includes('workspace'))).toEqual([]);
+test('without workspaces no route is about them', async () => {
+	const selection = { guards: ['session', 'api'], registration: true };
+
+	const about = async (workspaces?: boolean) =>
+		[...(await paths(selection, workspaces))].filter((path) => path.includes('workspace'));
+
+	expect(await about(true)).not.toEqual([]);
+	expect(await about()).toEqual([]);
+	expect(await about(false)).toEqual([]);
 });
 
 test('turning MFA or email verification off removes each of its routes and no other', async () => {
@@ -281,19 +289,19 @@ test('a boot refusal never quotes the secrets of its environment', async () => {
 
 function inspectAbility(
 	options: {
-		tenancy?: 'rls';
+		workspaces?: true;
 		tokenAbility: string;
 		selection?: Record<string, unknown>;
 		definition?: Partial<ApplicationInput>;
 		providers?: AppModule['providers'];
 	} = { tokenAbility: 'products:archive' },
 ) {
-	const { tenancy } = options;
+	const { workspaces } = options;
 
 	return pages(
 		{ guards: ['api'], ...options.selection },
 		{
-			...(tenancy ? { tenancy } : {}),
+			...(workspaces ? { workspaces } : {}),
 			register: {
 				listeners: [],
 				modules: [
@@ -312,23 +320,23 @@ function inspectAbility(
 		},
 	).inspectRoutes({
 		...environment,
-		...(tenancy === 'rls'
+		...(workspaces
 			? { OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/routes' }
 			: {}),
 	});
 }
 
-test('under row-level security only what a workspace request can hold counts as granted', async () => {
+test('with workspaces only what a workspace request can hold counts as granted', async () => {
 	const selection = { workspaceGrants: { owner: [], admin: [], member: ['billing:read'] } };
 
 	// The platform admin holds it; no workspace request carries the platform admin's abilities.
 	await expect(
-		inspectAbility({ tenancy: 'rls', tokenAbility: 'audit:read', selection }),
+		inspectAbility({ workspaces: true, tokenAbility: 'audit:read', selection }),
 	).rejects.toThrow('requires the ability "audit:read", which no role holds');
 	// The framework's own routes declare nothing to check, with or without "workspace:manage".
 	await expect(
 		inspectAbility({
-			tenancy: 'rls',
+			workspaces: true,
 			tokenAbility: 'billing:read',
 			selection,
 			definition: { billing: true, webhooks: true },

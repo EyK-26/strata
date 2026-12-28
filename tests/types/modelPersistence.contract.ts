@@ -88,10 +88,10 @@ export function afterCommitContextContract(context: AfterCommitModelContext) {
 	const contextual: AfterCommitModelListener<LeadRecord> = async (_row, supplied) => {
 		const snapshot: ExecutionContext = supplied.execution;
 
-		if (typeof snapshot.tenant?.id === 'number') {
+		if (typeof snapshot.workspace?.id === 'number') {
 			await supplied.policy.run(
 				supplied.database,
-				{ kind: 'tenant', tenantId: snapshot.tenant.id },
+				{ kind: 'workspace', workspaceId: snapshot.workspace.id },
 				async (selected) => {
 					await selected.execute({ text: 'SELECT 1', params: [] });
 				},
@@ -108,9 +108,9 @@ export function afterCommitContextContract(context: AfterCommitModelContext) {
 	// @ts-expect-error Execution identity is immutable.
 	context.execution.executionId = 'replacement';
 
-	if (context.execution.tenant) {
-		// @ts-expect-error Established tenant snapshot is immutable.
-		context.execution.tenant.id = 2;
+	if (context.execution.workspace) {
+		// @ts-expect-error Established workspace snapshot is immutable.
+		context.execution.workspace.id = 2;
 	}
 
 	// @ts-expect-error Execution principal is immutable.

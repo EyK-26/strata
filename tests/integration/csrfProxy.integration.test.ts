@@ -17,7 +17,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { csrfOptionsFromEnvironment, csrfProtection } from '../helpers/csrf';
-import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
+import { hostWorkspaceMiddleware } from '../helpers/hostWorkspaceMiddleware';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { bunRoutes } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
@@ -70,7 +70,6 @@ const environmentNames = [
 	'AUTH_DEV_HEADERS',
 	'TRUSTED_PROXIES',
 	'CORS_ALLOWED_ORIGINS',
-	'TENANCY_DRIVER',
 	'FRONTEND_MODE',
 ] as const;
 
@@ -83,7 +82,6 @@ beforeEach(() => {
 		APP_KEY_PREFIX: 'proxy_fixture',
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-		TENANCY_DRIVER: 'rls',
 		FRONTEND_MODE: 'react',
 	});
 	delete process.env.CSRF_COOKIE_NAME;
@@ -134,7 +132,7 @@ type Observation = {
 async function fixture(
 	options: {
 		adapter?: boolean;
-		trustedTenantProxy?: boolean;
+		trustedWorkspaceProxy?: boolean;
 		nativeTls?: boolean;
 		targetOrigin?: boolean;
 		kernel?: boolean;
@@ -150,14 +148,14 @@ async function fixture(
 
 	let publicOrigin = '';
 
-	const selectTenant = options.trustedTenantProxy
-		? hostTenantMiddleware({
+	const selectWorkspace = options.trustedWorkspaceProxy
+		? hostWorkspaceMiddleware({
 				production: true,
 				allowDevHeaders: false,
-				publicTenancy: {
-					resolveTenantId: async (hostname) => (hostname === '127.0.0.1' ? 1 : null),
+				workspaceSelection: {
+					resolveWorkspaceId: async (hostname) => (hostname === '127.0.0.1' ? 1 : null),
 				},
-				resolveTenant: async (id) => ({ id, slug: 'fixture' }),
+				resolveWorkspace: async (id) => ({ id, slug: 'fixture' }),
 			})
 		: null;
 
@@ -223,10 +221,10 @@ async function fixture(
 					);
 				});
 
-			return selectTenant ? await selectTenant(request, protect) : await protect();
+			return selectWorkspace ? await selectWorkspace(request, protect) : await protect();
 		} catch (error) {
 			if (error instanceof Error && 'status' in error && error.status === 403) {
-				return options.trustedTenantProxy
+				return options.trustedWorkspaceProxy
 					? Response.json({ error: error.message }, { status: 403 })
 					: new Response(error.message, { status: 403 });
 			}
@@ -248,7 +246,7 @@ async function fixture(
 			{
 				env: {
 					...process.env,
-					...(options.trustedTenantProxy
+					...(options.trustedWorkspaceProxy
 						? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' }
 						: {}),
 				},
@@ -387,8 +385,8 @@ test('correct APP_URL, CORS and client-IP trust do not resolve TLS-offload CSRF 
 	}
 });
 
-test("trusted tenant proxy selection does not change CSRF's target scheme", async () => {
-	const f = await fixture({ trustedTenantProxy: true });
+test("trusted workspace proxy selection does not change CSRF's target scheme", async () => {
+	const f = await fixture({ trustedWorkspaceProxy: true });
 
 	try {
 		const { token, cookie } = await exchange(f.publicOrigin);

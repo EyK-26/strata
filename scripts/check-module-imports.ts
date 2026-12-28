@@ -4,7 +4,7 @@
  * dynamic `import()` and type-only imports included:
  * - each framework layer imports relatively inside itself and by `#` alias only the layers below
  *   it (core, bootstrap, then the command line and the public files, then the generator);
- * - only core/database, core/tenant and core/events/outbox import the ORM's internals;
+ * - only core/database, core/workspace and core/events/outbox import the ORM's internals;
  * - no runtime import in `src` leads back to the module it started from;
  * - an application generated from each example profile (server source, React pages and tests)
  *   reaches the framework only through @getstrata/framework/<area>.

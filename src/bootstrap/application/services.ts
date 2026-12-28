@@ -38,10 +38,9 @@ import { createSystemQueueServices, type QueueServices } from '#core/queue/queue
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 import { createStorageDriver, type Storage, StorageManager } from '#core/storage/storage';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
-import { resolveTenant } from '#core/tenant/resolveTenant';
-import { readTenancyDriver } from '#core/tenant/tenancyConfig';
-import { currentTenant } from '#core/tenant/tenantContext';
+import type { WorkspaceSelection } from '#core/workspace/publicWorkspaceHost';
+import { resolveWorkspace } from '#core/workspace/resolveWorkspace';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { BILLING_TOKEN } from '../applicationTokens';
 import type { AccountCapabilityFlags } from '../auth/accounts';
@@ -50,7 +49,7 @@ import {
 	CACHE_TOKEN,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
-	CORE_PUBLIC_TENANCY_TOKEN,
+	CORE_WORKSPACE_SELECTION_TOKEN,
 	QUEUE_TOKEN,
 } from '../config';
 import type { JobManifestEntry } from '../discovery';
@@ -61,9 +60,12 @@ import { createBillingService } from '../integrations/billingService';
 import { withApplicationModelScope } from '../modelInvocation';
 import type { HttpPersistenceOptions } from '../persistenceContracts';
 import { registerDefaultJobs, registerJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
-import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewServices } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
+import {
+	createPrivilegedWorkspaceResolver,
+	type DatabaseWorkspaceResolver,
+} from '../workspaceResolution';
 
 import type { ApplicationAuthServices } from './accountServices';
 import { selectedCapabilities } from './capabilities';
@@ -93,20 +95,24 @@ export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>(
 );
 
 /**
- * The one check of operations authority: RLS needs a separate operations invocation, and only
- * RLS may have one.
+ * The one check of operations authority: an application with workspaces needs a separate
+ * operations invocation, and no other application may have one.
  */
 function assertOperationsAuthority(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
-	operations: PersistenceInvocation | undefined,
+	{ workspaces, operations }: { workspaces: boolean; operations?: PersistenceInvocation },
 ): void {
-	if (env.TENANCY_DRIVER === 'rls' && (!operations || operations === invoke)) {
-		throw new TypeError('RLS application services require an isolated operations invocation.');
+	if (workspaces && (!operations || operations === invoke)) {
+		throw new TypeError(
+			'An application with workspaces requires an isolated operations invocation.',
+		);
 	}
 
-	if (env.TENANCY_DRIVER !== 'rls' && (operations || env.OPERATIONS_DATABASE_URL?.trim())) {
-		throw new TypeError('Operations database authority is only supported by RLS applications.');
+	if (!workspaces && (operations || env.OPERATIONS_DATABASE_URL?.trim())) {
+		throw new TypeError(
+			'Operations database authority is only supported in an application with workspaces.',
+		);
 	}
 }
 
@@ -133,9 +139,9 @@ export function createApplicationQueueServices(
 	invoke: PersistenceInvocation,
 	options: Readonly<{
 		operations: PersistenceInvocation;
-		/** Under RLS, verifies the workspace a job was signed for at dispatch. */
+		/** With workspaces, verifies the one a job was signed for at dispatch. */
 		handoff?: import('#core/queue/queueHandoff').QueueHandoff;
-		resolveTenant?: DatabaseTenantResolver;
+		resolveWorkspace?: DatabaseWorkspaceResolver;
 		jobContext: Readonly<Required<Pick<JobContext, 'cache'>>>;
 	}>,
 ): QueueServices {
@@ -144,9 +150,9 @@ export function createApplicationQueueServices(
 		systemJobs: SYSTEM_JOB_NAMES,
 		invokeRecovery: options.operations,
 		jobContext: options.jobContext,
-		resolveTenant: createPrivilegedTenantResolver(
+		resolveWorkspace: createPrivilegedWorkspaceResolver(
 			options.operations,
-			options.resolveTenant ?? resolveTenant,
+			options.resolveWorkspace ?? resolveWorkspace,
 		),
 	});
 }
@@ -172,11 +178,11 @@ export function workspaceQueueIdentity(env: Readonly<Record<string, string | und
 				return undefined;
 			}
 
-			const tenant = currentTenant();
+			const workspace = currentWorkspace();
 
 			return handoff.seal(name, payload, {
 				actor: { kind: 'system', policy: 'queue.job' },
-				...(tenant ? { tenant: { id: tenant.id } } : {}),
+				...(workspace ? { workspace: { id: workspace.id } } : {}),
 			});
 		},
 	};
@@ -190,7 +196,8 @@ export function createApplicationServices(
 		jobs?: readonly JobManifestEntry[];
 		/** What a job resolves its services from. */
 		services: ServiceResolver;
-		resolveTenant?: DatabaseTenantResolver;
+		workspaces: boolean;
+		resolveWorkspace?: DatabaseWorkspaceResolver;
 		operations?: PersistenceInvocation;
 		/** Settings and logging already resolved from the same environment. */
 		config: ApplicationServiceConfig;
@@ -204,14 +211,15 @@ export function createApplicationServices(
 	}>,
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
-	readTenancyDriver(env);
-	assertOperationsAuthority(env, invoke, options.operations);
+	assertOperationsAuthority(env, invoke, options);
+
+	const { workspaces } = options;
 
 	const operations = options.operations ?? invoke;
 
-	const invokeJob = env.TENANCY_DRIVER === 'rls' ? invoke : withApplicationModelScope(invoke);
+	const invokeJob = workspaces ? invoke : withApplicationModelScope(invoke);
 
-	const workspaceJobs = env.TENANCY_DRIVER === 'rls' ? workspaceQueueIdentity(env) : undefined;
+	const workspaceJobs = workspaces ? workspaceQueueIdentity(env) : undefined;
 
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } = options.config;
 
@@ -255,7 +263,7 @@ export function createApplicationServices(
 			dependencies: [] as const,
 			create: () =>
 				new StorageManager(options.storage ?? createStorageDriver(storageConfig), {
-					workspaceScoped: env.TENANCY_DRIVER === 'rls',
+					workspaceScoped: workspaces,
 				}),
 		}),
 		valueService(
@@ -263,7 +271,7 @@ export function createApplicationServices(
 			Object.freeze({
 				...createBillingService({
 					enabled: options.billing === true,
-					rls: env.TENANCY_DRIVER === 'rls',
+					workspaces,
 					plans: options.plans,
 					invoke,
 				}),
@@ -283,11 +291,14 @@ export function createApplicationServices(
 				createApplicationQueueServices(invokeJob, {
 					operations,
 					handoff: workspaceJobs?.handoff,
-					resolveTenant: options.resolveTenant,
+					resolveWorkspace: options.resolveWorkspace,
 					jobContext: { cache },
 				}),
 		}),
-		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, options.webhooks === true)),
+		valueService(
+			APPLICATION_WEBHOOKS,
+			new OutboundWebhooks(env, { enabled: options.webhooks === true, workspaces }),
+		),
 		service(CACHE_TOKEN, {
 			dependencies: [APPLICATION_CACHE] as const,
 			create: (cache) => cache,
@@ -360,7 +371,7 @@ interface FrameworkServiceOptions {
 	readonly frontend: FrontendMode;
 	readonly auth: ApplicationAuthServices;
 	readonly appConfig: ReturnType<typeof loadApplicationConfig>;
-	readonly publicTenancy: PublicTenancyOptions | undefined;
+	readonly workspaceSelection: WorkspaceSelection | undefined;
 	readonly http: HttpPersistenceOptions;
 	readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
 	readonly policies: ReadonlyMap<string, Policy>;
@@ -376,7 +387,7 @@ export function createFrameworkServices({
 	frontend,
 	auth,
 	appConfig,
-	publicTenancy,
+	workspaceSelection,
 	http,
 	responsePolicy,
 	policies,
@@ -385,7 +396,9 @@ export function createFrameworkServices({
 	return [
 		valueService(HTTP_PERSISTENCE_OPTIONS, http),
 		valueService(APPLICATION_SETTINGS, createApplicationSettings(appConfig.appUrl, env)),
-		...(publicTenancy ? [valueService(CORE_PUBLIC_TENANCY_TOKEN, publicTenancy)] : []),
+		...(workspaceSelection
+			? [valueService(CORE_WORKSPACE_SELECTION_TOKEN, workspaceSelection)]
+			: []),
 		...(definition.throttles
 			? [valueService(CORE_HTTP_THROTTLES_TOKEN, definition.throttles)]
 			: []),

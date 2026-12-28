@@ -69,11 +69,11 @@ function warnAboutRequired(name: string, fields: readonly FieldSpec[]): void {
 }
 
 /**
- * Whether an existing table has a `tenant_id`: its model or its migrations say, and without a
+ * Whether an existing table has a `workspace_id`: its model or its migrations say, and without a
  * model the app's mode does. A model need not list the column.
  */
-async function tenantTable(table: string): Promise<boolean> {
-	if ((await scaffoldChoices())?.tenancy !== 'rls') {
+async function workspaceTable(table: string): Promise<boolean> {
+	if (!(await scaffoldChoices())?.workspaces) {
 		return false;
 	}
 
@@ -81,8 +81,8 @@ async function tenantTable(table: string): Promise<boolean> {
 
 	return (
 		!source ||
-		'tenant_id' in modelColumns(source.model) ||
-		(await tableDeclaration(table, 'id')).tenant
+		'workspace_id' in modelColumns(source.model) ||
+		(await tableDeclaration(table, 'id')).workspace
 	);
 }
 
@@ -128,7 +128,7 @@ async function run(_app: StrataAppConfig, { args, options }: CommandInput): Prom
 				table: alter.table,
 				operation: alter.operation === 'drop' ? 'drop' : 'add',
 				fields: fields ?? [],
-				tenant: await tenantTable(alter.table),
+				workspace: await workspaceTable(alter.table),
 			})
 		: table
 			? renderTableMigration({
@@ -138,7 +138,7 @@ async function run(_app: StrataAppConfig, { args, options }: CommandInput): Prom
 					key: 'id',
 					keyType: 'serial',
 					timestamps: true,
-					tenant: (await scaffoldChoices())?.tenancy === 'rls',
+					workspace: (await scaffoldChoices())?.workspaces === true,
 				})
 			: `import { defineMigration } from "@getstrata/framework/database";
 

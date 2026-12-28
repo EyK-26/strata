@@ -21,13 +21,13 @@ const present = (error: unknown, command = 'workspace:create', environment: obje
 
 test('a refused privilege names the object, the login in use and the guide, never its password', () => {
 	const error = new PersistenceError('DATABASE_OPERATION_FAILED', {
-		cause: postgres('42501', 'permission denied for table tenant'),
+		cause: postgres('42501', 'permission denied for table workspaces'),
 	});
 
 	const text = present(error);
 
 	expect(text).toStartWith('Database operation failed.\n');
-	expect(text).toContain('permission denied for table tenant (SQLSTATE 42501)');
+	expect(text).toContain('permission denied for table workspaces (SQLSTATE 42501)');
 	expect(text).toContain('login "app_operations" (OPERATIONS_DATABASE_URL)');
 	expect(text).toContain(
 		'docs/database-roles.md (PostgreSQL provisioning guide, operations login)',
@@ -143,9 +143,9 @@ test('safeCause keeps only what classifies a failure', () => {
 	expect(safeCause(new Error('secret'))).toBeUndefined();
 });
 
-test('the tenant schema check says what it refused, however it is wrapped', () => {
+test('the workspace schema check says what it refused, however it is wrapped', () => {
 	const sentence =
-		'PostgreSQL tenant schema validation failed: notes.notes_parent_fkey (foreign key between tenant tables must pair their tenant_id columns).';
+		'PostgreSQL workspace schema validation failed: notes.notes_parent_fkey (foreign key between workspace tables must pair their workspace_id columns).';
 
 	const printed = presentError(
 		new Error('Migration 0200_notes failed during up.', { cause: new Error(sentence) }),
@@ -162,7 +162,7 @@ const HOSTILE = 'fk\u001b[31mred\u0007\r\u007f\u009b\u061c\u200f\u2028\u2029\u20
 const CONTROL = /(?!\n)[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
 
 test('nothing a command prints for a failure can drive the terminal', () => {
-	const sentence = `PostgreSQL tenant schema validation failed: ${HOSTILE} (view).`;
+	const sentence = `PostgreSQL workspace schema validation failed: ${HOSTILE} (view).`;
 
 	const context = { command: 'model:check', env: {} };
 
@@ -185,7 +185,7 @@ test('nothing a command prints for a failure can drive the terminal', () => {
 		expect(output).toContain('fk\\u001b[31mred');
 	}
 
-	expect(outputs[0]?.split('tenant schema validation failed')).toHaveLength(2);
+	expect(outputs[0]?.split('workspace schema validation failed')).toHaveLength(2);
 	expect(outputs[3]).toContain('constraint');
 });
 
@@ -203,8 +203,8 @@ test('a key to a parent without the unique constraint names the parent and what 
 	});
 
 	expect(printed).toContain('api_tokens needs a unique constraint on the referenced columns');
-	// Nothing here knows the application has tenants.
-	expect(printed).not.toContain('tenant');
+	// Nothing here knows the application has workspaces.
+	expect(printed).not.toContain('workspace');
 });
 
 test('a load failure is printed without the secrets of the environment', () => {

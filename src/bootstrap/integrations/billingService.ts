@@ -1,6 +1,6 @@
 /**
  * Who a Stripe customer belongs to and what they are subscribed to: `services.billing`. The
- * owner is the current workspace in a workspace application and a user otherwise.
+ * owner is the current workspace in an application with workspaces and a user otherwise.
  */
 import { currentAuthUser } from '#core/auth/authContext';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
@@ -16,7 +16,7 @@ import {
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { insideQueueJob } from '#core/queue/jobRunner';
 import { selectedModelSession } from '#core/runtime/modelScope';
-import { currentTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 export type SubscriptionStatus =
 	| 'incomplete'
@@ -58,7 +58,7 @@ export const ENTITLED_STATUSES: readonly string[] = ['active', 'trialing', 'past
 export const STRIPE_CUSTOMER_ID = /^cus_[A-Za-z0-9]+$/u;
 
 interface Owner {
-	readonly column: 'tenant_id' | 'user_id';
+	readonly column: 'workspace_id' | 'user_id';
 	readonly id: number;
 }
 
@@ -74,21 +74,21 @@ function anonymousRequest(): boolean {
 
 const signInFirst = () => new UnauthorizedError('Sign in to use billing.');
 
-function resolveOwner(rls: boolean, userId: number | undefined): Owner {
-	if (rls) {
+function resolveOwner(workspaces: boolean, userId: number | undefined): Owner {
+	if (workspaces) {
 		if (userId !== undefined) {
 			throw new TypeError('The current workspace owns billing: pass no user id.');
 		}
 
-		const tenant = currentTenant();
+		const workspace = currentWorkspace();
 
-		if (!tenant) {
+		if (!workspace) {
 			throw new Error(
 				'Billing needs a current workspace: call it in a request, a workspace job, or withWorkspace(id, ...) in a command.',
 			);
 		}
 
-		return { column: 'tenant_id', id: tenant.id };
+		return { column: 'workspace_id', id: workspace.id };
 	}
 
 	if (userId !== undefined) {
@@ -186,12 +186,12 @@ export async function readOwnerSubscription(
 
 export function createBillingService({
 	enabled,
-	rls,
+	workspaces,
 	plans = {},
 	invoke,
 }: {
 	readonly enabled: boolean;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	readonly plans?: Readonly<Record<string, string>>;
 	readonly invoke: PersistenceInvocation;
 }): BillingService {
@@ -202,7 +202,7 @@ export function createBillingService({
 			throw new Error('Billing is off: set "billing" in defineApplication.');
 		}
 
-		return resolveOwner(rls, userId);
+		return resolveOwner(workspaces, userId);
 	}
 
 	/** Joins the caller's database scope and transaction; opens its own where there is none. */
@@ -215,10 +215,10 @@ export function createBillingService({
 		}
 
 		return invoke(
-			{ kind: 'command', ...(rls ? { tenant: { id } } : {}) },
+			{ kind: 'command', ...(workspaces ? { workspace: { id } } : {}) },
 			({ database, policy }) =>
-				rls
-					? policy.run(database, { kind: 'tenant', tenantId: id }, work)
+				workspaces
+					? policy.run(database, { kind: 'workspace', workspaceId: id }, work)
 					: database.transaction(work),
 		);
 	}
@@ -228,14 +228,14 @@ export function createBillingService({
 			const selected = owner(userId);
 
 			// A workspace owns billing whoever asks, so only its members may link it.
-			if (rls && anonymousRequest()) {
+			if (workspaces && anonymousRequest()) {
 				throw signInFirst();
 			}
 
 			const user = currentAuthUser();
 
 			// A member always has a role; `auth: 'account'` also admits accounts that have none.
-			if (rls && user && user.role === undefined && !insideQueueJob()) {
+			if (workspaces && user && user.role === undefined && !insideQueueJob()) {
 				throw new ForbiddenError(NOT_A_MEMBER);
 			}
 

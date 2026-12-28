@@ -58,13 +58,13 @@ test('make:listener takes a dotted event name', async () => {
 	).rejects.toThrow('a dotted name such as invoice.paid');
 });
 
-test('an application without workspaces takes no tenant for its first administrator', async () => {
+test('an application without workspaces takes no workspace for its first administrator', async () => {
 	await expect(
 		runInitialAdminCommand(
-			{ email: 'admin@example.test', name: 'Admin', tenant: '1' },
-			{ tenantRequired: false, provision: async () => undefined },
+			{ email: 'admin@example.test', name: 'Admin', workspace: '1' },
+			{ workspaceRequired: false, provision: async () => undefined },
 		),
-	).rejects.toThrow('does not accept a tenant option');
+	).rejects.toThrow('does not accept a workspace option');
 });
 
 test('the password of the first administrator is read from a pipe, not a terminal', async () => {
@@ -76,7 +76,7 @@ test('the password of the first administrator is read from a pipe, not a termina
 		await expect(
 			runInitialAdminCommand(
 				{ email: 'admin@example.test', name: 'Admin' },
-				{ tenantRequired: false, provision: async () => undefined },
+				{ workspaceRequired: false, provision: async () => undefined },
 			),
 		).rejects.toThrow('interactive terminal input is refused');
 	} finally {

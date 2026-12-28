@@ -23,7 +23,7 @@ function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }):
 		async up(db) {
 			await db.unsafe(`CREATE TABLE strata_outbox_event (
         id VARCHAR(64) PRIMARY KEY, name VARCHAR(128) NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
-        tenant_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL,
+        workspace_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL,
         publication_token VARCHAR(64) NOT NULL, traceparent VARCHAR(55))`);
 			await db.unsafe(`CREATE TABLE strata_outbox_delivery (
         event_id VARCHAR(64) NOT NULL,
@@ -47,8 +47,8 @@ function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }):
 				await db.unsafe(`ALTER TABLE strata_outbox_event ENABLE ROW LEVEL SECURITY`);
 				await db.unsafe(`ALTER TABLE strata_outbox_event FORCE ROW LEVEL SECURITY`);
 				await db.unsafe(`CREATE POLICY strata_outbox_scope ON strata_outbox_event USING (
-          tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::bigint OR
-          (tenant_id IS NULL AND NULLIF(current_setting('app.tenant_id', true), '') IS NULL))`);
+          workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::bigint OR
+          (workspace_id IS NULL AND NULLIF(current_setting('app.workspace_id', true), '') IS NULL))`);
 				await db.unsafe(`ALTER TABLE strata_outbox_delivery ENABLE ROW LEVEL SECURITY`);
 				await db.unsafe(`ALTER TABLE strata_outbox_delivery FORCE ROW LEVEL SECURITY`);
 				await db.unsafe(`CREATE POLICY strata_outbox_scope ON strata_outbox_delivery USING (

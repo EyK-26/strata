@@ -518,7 +518,7 @@ export async function prepareTestDatabase(
 
 	setting(input, 'TEST_DATABASE_URL');
 
-	if (app.tenancy === 'rls') {
+	if (app.workspaces) {
 		setting(input, 'TEST_OPERATIONS_DATABASE_URL');
 	}
 
@@ -602,7 +602,7 @@ export async function prepareTestDatabase(
 		for (const name of URL_SETTINGS) {
 			const url = settings[name];
 
-			if (url && (name !== 'TEST_OPERATIONS_DATABASE_URL' || app.tenancy === 'rls')) {
+			if (url && (name !== 'TEST_OPERATIONS_DATABASE_URL' || app.workspaces)) {
 				await (await connect(url, name)).close();
 			}
 		}

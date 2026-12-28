@@ -114,7 +114,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				'sourceId',
 				'2-0',
 				'payload',
-				'{"version":2,"name":"report"}',
+				'{"version":3,"name":"report"}',
 				'reason',
 				'QUEUE_HANDOFF_INVALID',
 			]);
@@ -125,7 +125,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 					priority: 'default',
 					reason: 'QUEUE_HANDOFF_INVALID',
 					quarantinedAt: new Date(1764590400001),
-					payload: '{"version":2,"name":"report"}',
+					payload: '{"version":3,"name":"report"}',
 				},
 			]);
 		});
@@ -272,7 +272,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				'sourceId',
 				'5-0',
 				'payload',
-				'{"version":2,"name":"other","jobId":"other-1","attempts":0,"payload":{}}',
+				'{"version":3,"name":"other","jobId":"other-1","attempts":0,"payload":{}}',
 				'reason',
 				'QUEUE_HANDOFF_INVALID',
 			]);
@@ -317,7 +317,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 		await withQuarantine(async (redis, keys, quarantine) => {
 			const key = streamDeadLetterKey(keys[2]);
 
-			const valid = '{"version":2,"name":"report","jobId":"report-1","attempts":0,"payload":{}}';
+			const valid = '{"version":3,"name":"report","jobId":"report-1","attempts":0,"payload":{}}';
 
 			await storageUnavailable(redis, key, '1-0', ['payload', valid]);
 			await storageUnavailable(redis, key, '2-0', ['sourceId', 'abc', 'payload', valid]);
@@ -327,20 +327,20 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				'sourceId',
 				'9-2',
 				'payload',
-				'{"version":2,"name":"report","jobId":"report-1","attempts":0,"payload":{},"handoff":"tampered"}',
+				'{"version":3,"name":"report","jobId":"report-1","attempts":0,"payload":{},"handoff":"tampered"}',
 			]);
 			await storageUnavailable(redis, key, '6-0', [
 				'sourceId',
 				'9-3',
 				'payload',
-				'{"version":2,"name":"explodes","jobId":"explodes-1","attempts":0,"payload":{}}',
+				'{"version":3,"name":"explodes","jobId":"explodes-1","attempts":0,"payload":{}}',
 			]);
 			// A stored message without its job id is never recorded under a derived one.
 			await storageUnavailable(redis, key, '7-0', [
 				'sourceId',
 				'9-4',
 				'payload',
-				'{"version":2,"name":"report","attempts":0,"payload":{}}',
+				'{"version":3,"name":"report","attempts":0,"payload":{}}',
 			]);
 
 			const unused = () => {
@@ -494,7 +494,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 			]);
 			await storageUnavailable(redis, low, '102-0', [
 				'payload',
-				'{"version":2,"name":"report","jobId":"report-2","attempts":0,"payload":{}}',
+				'{"version":3,"name":"report","jobId":"report-2","attempts":0,"payload":{}}',
 			]);
 			await storageUnavailable(redis, low, '103-0', ['sourceId', '7-0', 'payload', '{not json']);
 			expect(await quarantine.holding(deliveryKey(keys[2], '7-0', jobId))).toBeNull();
@@ -514,7 +514,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				'sourceId',
 				'8-0',
 				'payload',
-				'{"version":2,"name":"report","attempts":0,"payload":{}}',
+				'{"version":3,"name":"report","attempts":0,"payload":{}}',
 			]);
 			expect(
 				await quarantine.holding(deliveryKey(keys[2], '8-0', `${streamQueueKey(keys[2])}/8-0`)),

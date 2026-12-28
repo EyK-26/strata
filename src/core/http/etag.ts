@@ -166,7 +166,7 @@ function applyEtagHeaders(headers: Headers, etag: string): Headers {
 		next.set('Cache-Control', 'private, must-revalidate');
 	}
 
-	addVary(next, ['Authorization', 'X-Tenant-Id']);
+	addVary(next, ['Authorization', 'X-Workspace-Id']);
 
 	return next;
 }

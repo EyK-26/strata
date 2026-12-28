@@ -52,7 +52,7 @@ interface FactoryParent {
 
 /** What a generated factory takes, for the generators that call it from a test. */
 interface FactorySignature {
-	readonly tenant: boolean;
+	readonly workspace: boolean;
 	/** The `[column, model]` of each parent parameter, in order. */
 	readonly parents: readonly (readonly [string, string])[];
 }
@@ -80,7 +80,7 @@ function isSignature(value: unknown): value is FactorySignature {
 	const parents: unknown = Reflect.get(value, 'parents');
 
 	return (
-		typeof Reflect.get(value, 'tenant') === 'boolean' &&
+		typeof Reflect.get(value, 'workspace') === 'boolean' &&
 		Array.isArray(parents) &&
 		parents.every(
 			(pair: unknown) =>
@@ -90,11 +90,11 @@ function isSignature(value: unknown): value is FactorySignature {
 }
 
 function factoryMarker(defaults: {
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	readonly parameters?: readonly FactoryParent[];
 }): string {
 	const signature: FactorySignature = {
-		tenant: defaults.rls,
+		workspace: defaults.workspaces,
 		parents: (defaults.parameters ?? []).map(({ column, model }) => [column, model]),
 	};
 
@@ -128,7 +128,7 @@ function factorySignature(
 
 	const count = (parameters[1] ?? '').split(',').filter((item) => item.trim()).length;
 
-	return count === signature.parents.length + (signature.tenant ? 1 : 0) ? signature : undefined;
+	return count === signature.parents.length + (signature.workspace ? 1 : 0) ? signature : undefined;
 }
 
 function factorySegments(classParts: string[]) {
@@ -139,12 +139,12 @@ function factoryScaffold(
 	classParts: string[],
 	defaults?: {
 		readonly values: string[];
-		readonly rls: boolean;
+		readonly workspaces: boolean;
 		/** The database assigns this key, so a definition leaves it out. */
 		readonly generatedKey?: string;
 		/** Columns no write of the factory names: PostgreSQL fills them. */
 		readonly unwritten?: readonly string[] | undefined;
-		/** Further factory parameters, after the tenant: the parents a record must reference. */
+		/** Further factory parameters, after the workspace: the parents a record must reference. */
 		readonly parameters?: readonly FactoryParent[];
 	},
 ) {
@@ -165,7 +165,7 @@ function factoryScaffold(
 
 	const parameters = defaults
 		? [
-				...(defaults.rls ? ['tenantId: number'] : []),
+				...(defaults.workspaces ? ['workspaceId: number'] : []),
 				...(defaults.parameters ?? []).map(({ name, type }) => `${name}: ${type}`),
 			].join(', ')
 		: `definition: () => ${modelName}Record`;

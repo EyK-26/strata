@@ -5,11 +5,11 @@ import { parseFlags } from '../../../packages/create-strata/src/flags.ts';
 import { renderHttpTest } from '../../../packages/create-strata/src/renderTesting';
 
 for (const args of [
-	['--frontend=api', '--tenancy=none'],
-	['--frontend=react', '--api-tokens', '--tenancy=rls'],
-	['--frontend=react', '--tenancy=none'],
-	['--frontend=react', '--tenancy=rls'],
-	['--frontend=api', '--tenancy=none', '--cache=redis', '--queue=redis'],
+	['--frontend=api'],
+	['--frontend=react', '--api-tokens', '--workspaces'],
+	['--frontend=react'],
+	['--frontend=react', '--workspaces'],
+	['--frontend=api', '--cache=redis', '--queue=redis'],
 ]) {
 	test('HTTP test example uses the real composition for ' + args.join(' '), () => {
 		const flags = parseFlags(['test-app', ...args]);

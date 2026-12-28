@@ -23,7 +23,7 @@ interface EncryptedStoreSelection {
 	readonly mfa: boolean;
 	/** Outbound webhooks keep a signing secret per subscription. */
 	readonly webhooks: boolean;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 }
 
 /**
@@ -32,7 +32,7 @@ interface EncryptedStoreSelection {
  */
 function encryptedStores(
 	session: DatabaseSession | TransactionSession,
-	{ mfa, webhooks, rls }: EncryptedStoreSelection,
+	{ mfa, webhooks, workspaces }: EncryptedStoreSelection,
 ): EncryptedStore[] {
 	const stores: EncryptedStore[] = [...registeredCiphers(session).values()].flatMap((cipher) =>
 		[...cipher.columns].map(([column, { lookup, normalize }]) => ({
@@ -64,8 +64,8 @@ function encryptedStores(
 			primaryKey: 'id',
 			column: 'secret',
 			plaintext: false,
-			context: rls ? ['tenant_id'] : [],
-			purpose: (row) => webhookPurpose(row.tenant_id),
+			context: workspaces ? ['workspace_id'] : [],
+			purpose: (row) => webhookPurpose(row.workspace_id),
 		});
 	}
 

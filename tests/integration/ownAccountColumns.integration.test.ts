@@ -63,7 +63,7 @@ const WriteBio = defineJob({ name: 'profiles.write-bio', handle: writeBio });
 
 const WriteBioInWorkspace = defineJob({
 	name: 'profiles.write-bio-in-workspace',
-	tenantScope: 'database',
+	workspaceScope: 'database',
 	handle: writeBio,
 });
 
@@ -83,8 +83,7 @@ const watching = defineObserver(User, {
 const application = (rls: boolean) =>
 	defineApplication({
 		name: 'profiles',
-		tenancy: rls ? 'rls' : undefined,
-		...(rls ? { tenants: { subdomains: true } } : {}),
+		workspaces: rls && { subdomains: true },
 		auth: defineAuth({
 			model: User,
 			guards: ['session', 'api'],
@@ -125,7 +124,7 @@ export default defineMigration({
 			table.text('phone').nullable();
 			table.string('phone_lookup', 64).nullable();
 		});
-		schema.${rls ? 'createTenantTable' : 'create'}('notes', (table) => {
+		schema.${rls ? 'createWorkspaceTable' : 'create'}('notes', (table) => {
 			table.id();
 			table.text('body');
 			table.timestamp('due').nullable();
@@ -176,8 +175,8 @@ describe.each([
 		const read = async () => {
 			const [row] = await DB.transaction((db) =>
 				db.execute<{ workspace: string; account: string }>({
-					text: `SELECT COALESCE(current_setting('app.tenant_id', true), '') AS workspace,
-						COALESCE(current_setting('app.bypass_identifier', true), '') AS account`,
+					text: `SELECT COALESCE(current_setting('app.workspace_id', true), '') AS workspace,
+						COALESCE(current_setting('app.account_identifier', true), '') AS account`,
 					params: [],
 				}),
 			);
@@ -482,7 +481,9 @@ describe('the accounts of a workspace', () => {
 
 		// Any other refusal keeps its own words.
 		await expect(
-			app.run((db) => db.execute({ text: 'INSERT INTO tenant (slug) VALUES ($1)', params: ['x'] })),
+			app.run((db) =>
+				db.execute({ text: 'INSERT INTO workspaces (slug) VALUES ($1)', params: ['x'] }),
+			),
 		).rejects.toThrow('Database operation failed.');
 	});
 
@@ -502,7 +503,7 @@ describe('the accounts of a workspace', () => {
 		await app.run(async (db) => {
 			const account = async () => {
 				const [row] = await db.execute<{ account: string }>({
-					text: "SELECT COALESCE(current_setting('app.bypass_identifier', true), '') AS account",
+					text: "SELECT COALESCE(current_setting('app.account_identifier', true), '') AS account",
 					params: [],
 				});
 

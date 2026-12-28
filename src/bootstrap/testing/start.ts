@@ -290,7 +290,7 @@ export async function startTestApplication(asked: AskedApplication) {
 		booted,
 		environment: resolved,
 		host,
-		subdomains: app.tenants?.subdomains === true,
+		subdomains: typeof app.workspaces === 'object' && app.workspaces.subdomains === true,
 		accounts,
 		mail,
 		notifications,

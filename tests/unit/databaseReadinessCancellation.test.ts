@@ -17,10 +17,10 @@ test('the readiness queries are cancelled when startup is aborted', async () => 
 		},
 	};
 
-	const [declaration] = createDatabaseReadinessBindings({
-		TENANCY_DRIVER: 'rls',
-		DATABASE_URL: 'postgres://app:secret@localhost/app',
-	});
+	const [declaration] = createDatabaseReadinessBindings(
+		{ DATABASE_URL: 'postgres://app:secret@localhost/app' },
+		async () => [],
+	);
 
 	const resource = (
 		declaration as unknown as {

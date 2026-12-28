@@ -22,7 +22,7 @@ import {
 } from './scaffold/renderFields.ts';
 
 /** Columns the framework maintains: no request sets them. */
-const MAINTAINED = new Set(['tenant_id', 'created_at', 'updated_at', 'deleted_at']);
+const MAINTAINED = new Set(['workspace_id', 'created_at', 'updated_at', 'deleted_at']);
 
 /** The files a generated feature spreads a model over, those of them that exist. */
 function featureFiles(source: ModelSource, root: string) {
@@ -65,11 +65,11 @@ function addedChecklist(
 	columns: readonly ColumnDescription[],
 	root: string,
 	{
-		rls = false,
+		workspaces = false,
 		account = false,
 	}: {
 		/** The application isolates its rows by workspace. */
-		readonly rls?: boolean;
+		readonly workspaces?: boolean;
 		/** The model is that of the accounts, whose writes `$fillable` does not limit. */
 		readonly account?: boolean;
 	} = {},
@@ -144,7 +144,7 @@ function addedChecklist(
 			{ names: ['rule'], from: '@getstrata/framework/validation' },
 		);
 
-		const members = rls
+		const members = workspaces
 			? requested.filter(({ column }) => column.references === 'users').map(({ spec }) => spec.name)
 			: [];
 

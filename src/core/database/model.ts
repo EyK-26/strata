@@ -637,7 +637,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		});
 	}
 
-	/** Compare persisted identity in the same model definition, application, pool and tenant. */
+	/** Compare persisted identity in the same model definition, application, pool and workspace. */
 	is(other: unknown): boolean {
 		if (
 			!(other instanceof Model) ||
@@ -659,7 +659,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			id !== null &&
 			left.app === right.app &&
 			left.pool === right.pool &&
-			isDeepStrictEqual(left.tenant, right.tenant) &&
+			isDeepStrictEqual(left.workspace, right.workspace) &&
 			isDeepStrictEqual(id, other.#originalAttributes[other.#binding.table.primaryKey])
 		);
 	}

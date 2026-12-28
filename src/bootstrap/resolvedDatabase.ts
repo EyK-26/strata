@@ -1,6 +1,6 @@
 import { assertBunSqlPoolOptions, createBunSqlPool } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions, SqlStatement } from '#core/database/session';
-import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
+import type { PostgresRuntimeGrants } from '#core/workspace/enableWorkspaceRls';
 
 import {
 	assertPostgresDatabaseUrl,
@@ -41,24 +41,25 @@ export async function withDatabaseConnection<T>(
 export function assertRuntimeConnection(
 	environment: Environment,
 	connection: DatabaseConnectionOptions,
+	workspaces: boolean,
 ): void {
 	assertPostgresDatabaseUrl(connection.url, 'The application database configuration');
 	assertBunSqlPoolOptions(connection);
-	assertResolvedDatabaseSecrets(environment, connection.url);
+	assertResolvedDatabaseSecrets(environment, connection.url, workspaces);
 }
 
 /** Create the local database and roles the environment's URLs name, before its migrations run. */
 export async function provisionEnvironmentDatabase(
 	environment: Environment,
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	runtimeGrants?: PostgresRuntimeGrants,
 ): Promise<void> {
 	await ensureDatabase({
 		runtimeUrl: resolveDatabaseOptions(environment).url,
 		migrationUrl: environment.MIGRATION_DATABASE_URL,
-		...(tenancy === 'rls'
+		workspaces,
+		...(workspaces
 			? {
-					rls: true,
 					operationsUrl: environment.OPERATIONS_DATABASE_URL,
 					runtimeGrants,
 					sharedRelations: sharedPostgresRelations(environment),

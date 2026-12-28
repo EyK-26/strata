@@ -8,10 +8,7 @@ const FLAGS = {
 		values: ['react', 'api'],
 		help: 'React pages with browser sessions, or a JSON API with bearer tokens',
 	},
-	tenancy: {
-		values: ['none', 'rls'],
-		help: 'rls: separate workspaces (tenants) with PostgreSQL row-level security',
-	},
+	workspaces: { help: 'Separate workspaces with PostgreSQL row-level security' },
 	cache: { values: ['array', 'redis'], help: 'Where the cache is kept' },
 	queue: { values: ['sync', 'redis'], help: 'sync runs jobs inline; redis needs a worker' },
 	mail: { values: ['log', 'smtp'], help: 'Print messages, or send them' },

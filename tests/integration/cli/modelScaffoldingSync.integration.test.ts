@@ -222,7 +222,7 @@ AS SELECT *, 1 AS extra FROM shop_rows`);
 CREATE TABLE archive_records (code uuid PRIMARY KEY, amount numeric(10,2) NOT NULL, total bigint, feel mood,
  tags text[], deleted_at timestamptz);
 ${
-	project.profile.tenancy === 'rls'
+	project.profile.workspaces
 		? `ALTER TABLE archive_records ENABLE ROW LEVEL SECURITY; ALTER TABLE archive_records FORCE ROW LEVEL SECURITY;`
 		: ''
 }
@@ -265,10 +265,7 @@ GRANT SELECT ON archive_records TO ${project.app.roles.runtime}`,
 			table: 'products',
 			timestamps: true,
 			softDeletes: false,
-			tenancy: {
-				application: project.profile.tenancy,
-				column: project.profile.tenancy === 'rls' ? 'tenant_id' : null,
-			},
+			workspace: project.profile.workspaces ? 'workspace_id' : null,
 			relations: [{ name: 'shop', kind: 'belongsTo', model: 'Shop', foreignKey: 'shop_id' }],
 		});
 	});

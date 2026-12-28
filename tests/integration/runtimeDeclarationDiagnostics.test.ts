@@ -113,7 +113,6 @@ test('every job admission path names unregistered jobs before business work', as
 test('main role errors name both logins without exposing credentials', async () => {
 	const environment = {
 		APP_ENV: 'local',
-		TENANCY_DRIVER: 'rls',
 		APP_DATABASE_URL: 'postgres://runtime_user:private-password@private-host/private-db',
 	};
 
@@ -156,7 +155,7 @@ test('operations role errors name logins and retain redaction and cleanup', asyn
 						administrative: false,
 						role_admin: false,
 						session_role: true,
-						tenant_exists: false,
+						workspace_exists: false,
 						runtime_isolated: true,
 					},
 				];

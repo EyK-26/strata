@@ -71,7 +71,7 @@ export function createAccountMail(
 
 	const originOf = async (ports: AccountRequestPorts) =>
 		context.workspace
-			? context.workspaceOrigin(ports.established.tenant, ports.established.workspaceHostname)
+			? context.workspaceOrigin(ports.established.workspace, ports.established.workspaceHostname)
 			: new URL(config.appUrl);
 
 	/** Tells the owner of an address that somebody tried to register it again. */
@@ -87,7 +87,7 @@ export function createAccountMail(
 
 		const next = frameworkText(
 			'If it was you, sign in at :url. If you do not remember your password, ask for a password reset there.',
-			{ url: mailedLink(origin, config.links.signIn, ports.established.tenant.slug) },
+			{ url: mailedLink(origin, config.links.signIn, ports.established.workspace.slug) },
 		);
 
 		return { to, subject, body: `${subject}\n\n${tried}\n\n${next}\n` };
@@ -132,7 +132,7 @@ export function createAccountMail(
 			},
 			origin,
 			config.signatureSecret,
-			{ workspace: context.workspace ? ports.established.tenant.id : undefined },
+			{ workspace: context.workspace ? ports.established.workspace.id : undefined },
 		);
 
 		// Made now, in the language of the request: delivery may come after it.
@@ -145,7 +145,7 @@ export function createAccountMail(
 		const shown = mailedLink(
 			link,
 			verification ? config.links.verifyEmail : config.links.resetPassword,
-			ports.established.tenant.slug,
+			ports.established.workspace.slug,
 		);
 
 		return { to, subject: title, body: `${title}\n\n${note}${shown}\n` };
@@ -262,11 +262,11 @@ export function createAccountMail(
 					return { status: 'refused', response: refusal };
 				}
 
-				if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				if (config.enterpriseSsoRequired(ports.established.workspace.id)) {
 					return { status: 'accepted' };
 				}
 
-				context.dispatchAccountMail(ports.established.tenant.id, async (persistence) => {
+				context.dispatchAccountMail(ports.established.workspace.id, async (persistence) => {
 					const candidate = await accounts.directory(persistence).findByEmail(email);
 
 					if (!candidate) {
@@ -321,7 +321,7 @@ export function createAccountMail(
 					return { status: 'refused', response: refused };
 				}
 
-				if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				if (config.enterpriseSsoRequired(ports.established.workspace.id)) {
 					return { status: 'invalid' };
 				}
 

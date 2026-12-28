@@ -22,7 +22,7 @@ test('an unexpected failure is logged with its cause, and only an outage is a 50
 
 	const list = async (failure: Error) => {
 		const response = await handler(new Request('https://app.test/scim/v2/Users'), {
-			established: { tenant: { id: 1 } },
+			established: { workspace: { id: 1 } },
 			database: {
 				execute: async () => {
 					throw failure;

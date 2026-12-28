@@ -7,7 +7,7 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['react', 'api'],
-	tenancy: ['none', 'rls'],
+	workspaces: [false, true],
 	cache: ['array', 'redis'],
 	queue: ['sync', 'redis'],
 	mail: ['log', 'smtp'],

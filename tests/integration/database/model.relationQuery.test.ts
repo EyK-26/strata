@@ -757,28 +757,28 @@ describe('immutable-alias shop-shaped eager loads', () => {
 	interface ShopCategory {
 		id: number;
 		name: string;
-		tenant_id: number;
+		workspace_id: number;
 	}
 
 	interface ShopProduct {
 		id: number;
 		name: string;
 		category_id: number;
-		tenant_id: number;
+		workspace_id: number;
 	}
 
 	interface ShopCartItem {
 		id: number;
 		product_id: number;
-		tenant_id: number;
+		workspace_id: number;
 	}
 
 	class CategoryEntity extends defineModel({
 		table: 'categories',
-		fields: { id: field.number(), name: field.string(), tenant_id: field.number() },
+		fields: { id: field.number(), name: field.string(), workspace_id: field.number() },
 		name: 'ShopCategoryModel',
 	}) {
-		static $fillable = ['name', 'tenant_id'];
+		static $fillable = ['name', 'workspace_id'];
 		static $timestamps = false;
 
 		products() {
@@ -792,11 +792,11 @@ describe('immutable-alias shop-shaped eager loads', () => {
 			id: field.number(),
 			name: field.string(),
 			category_id: field.number(),
-			tenant_id: field.number(),
+			workspace_id: field.number(),
 		},
 		name: 'ShopProductModel',
 	}) {
-		static $fillable = ['name', 'category_id', 'tenant_id'];
+		static $fillable = ['name', 'category_id', 'workspace_id'];
 		static $timestamps = false;
 
 		category() {
@@ -806,10 +806,10 @@ describe('immutable-alias shop-shaped eager loads', () => {
 
 	class CartItemEntity extends defineModel({
 		table: 'cart_items',
-		fields: { id: field.number(), product_id: field.number(), tenant_id: field.number() },
+		fields: { id: field.number(), product_id: field.number(), workspace_id: field.number() },
 		name: 'ShopCartItemModel',
 	}) {
-		static $fillable = ['product_id', 'tenant_id'];
+		static $fillable = ['product_id', 'workspace_id'];
 		static $timestamps = false;
 
 		product() {
@@ -872,8 +872,8 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		await withShop(
 			connection,
 			async ({ ShopCategoryModel, ShopProductModel, ShopCartItemModel }) => {
-				connection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
-				connection.queue([{ id: 9, name: 'Drinkware', tenant_id: 1 }]);
+				connection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
+				connection.queue([{ id: 9, name: 'Drinkware', workspace_id: 1 }]);
 				const products = await ShopProductModel.with('category').get();
 
 				expect(products).toHaveLength(1);
@@ -881,16 +881,16 @@ describe('immutable-alias shop-shaped eager loads', () => {
 					products[0]?.loaded<{ get: (key: string) => unknown }>('category')?.get('name'),
 				).toBe('Drinkware');
 
-				connection.queue([{ id: 4, product_id: 2, tenant_id: 1 }]);
-				connection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
+				connection.queue([{ id: 4, product_id: 2, workspace_id: 1 }]);
+				connection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
 				const lines = await ShopCartItemModel.with('product').get();
 
 				expect(lines[0]?.loaded<{ get: (key: string) => unknown }>('product')?.get('name')).toBe(
 					'Mug',
 				);
 
-				connection.queue([{ id: 9, name: 'Drinkware', tenant_id: 1 }]);
-				connection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
+				connection.queue([{ id: 9, name: 'Drinkware', workspace_id: 1 }]);
+				connection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
 				const categories = await ShopCategoryModel.with('products').get();
 
 				expect(categories[0]?.loaded<unknown[]>('products')).toHaveLength(1);
@@ -902,17 +902,17 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		const connection = new FakeConnection();
 
 		await withShop(connection, async ({ ShopProductModel, ShopCartItemModel }) => {
-			connection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
-			connection.queue([{ id: 9, name: 'Drinkware', tenant_id: 1 }]);
+			connection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
+			connection.queue([{ id: 9, name: 'Drinkware', workspace_id: 1 }]);
 			const products = await ShopProductModel.with(['category']).get();
 
 			expect(products[0]?.loaded<{ get: (key: string) => unknown }>('category')?.get('name')).toBe(
 				'Drinkware',
 			);
 
-			const line = ShopCartItemModel.hydrate({ id: 4, product_id: 2, tenant_id: 1 });
+			const line = ShopCartItemModel.hydrate({ id: 4, product_id: 2, workspace_id: 1 });
 
-			connection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
+			connection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
 			await line.load(['product']);
 			expect(line.loaded<{ get: (key: string) => unknown }>('product')?.get('name')).toBe('Mug');
 		});
@@ -926,8 +926,8 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		await withShop(
 			parentConnection,
 			async ({ ShopProductModel }) => {
-				parentConnection.queue([{ id: 2, name: 'Mug', category_id: 9, tenant_id: 1 }]);
-				parentConnection.queue([{ id: 9, name: 'Drinkware', tenant_id: 1 }]);
+				parentConnection.queue([{ id: 2, name: 'Mug', category_id: 9, workspace_id: 1 }]);
+				parentConnection.queue([{ id: 9, name: 'Drinkware', workspace_id: 1 }]);
 				const products = await ShopProductModel.with('category').get();
 
 				expect(

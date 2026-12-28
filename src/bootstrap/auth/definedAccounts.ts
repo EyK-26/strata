@@ -35,7 +35,7 @@ function namesModel(auth: unknown): boolean {
 function composeDefinedAccounts(
 	definition: AuthDefinition,
 	application: {
-		readonly tenancy: 'none' | 'rls';
+		readonly workspaces: boolean;
 		readonly frontend: FrontendMode;
 	},
 ) {
@@ -51,7 +51,7 @@ function composeDefinedAccounts(
 
 	const cookie = guards.includes('session');
 
-	const rls = application.tenancy === 'rls';
+	const workspaces = application.workspaces;
 
 	const mfa = selection.mfa !== false;
 
@@ -63,7 +63,7 @@ function composeDefinedAccounts(
 
 	const directory = defineAccountDirectory({
 		model,
-		rls,
+		workspaces,
 		encryptEmail: selection.encryptEmail === true,
 		mfa,
 		passkeys,
@@ -81,7 +81,7 @@ function composeDefinedAccounts(
 		...selection,
 		emailVerification,
 		serverViews,
-		tenantTable: rls,
+		workspaces,
 		...(cookie && serverViews && mfa ? { passwordConfirmFallbackPath: '/account/mfa' } : {}),
 	});
 
@@ -105,7 +105,7 @@ function composeDefinedAccounts(
 					cookie,
 					token,
 					htmlAuth: cookie && serverViews,
-					rls,
+					workspaces,
 					mfa,
 					emailVerification,
 					passkeys,
@@ -128,7 +128,7 @@ export function definedAccounts(app: ApplicationInput) {
 
 	if (!accounts && app.auth !== undefined) {
 		accounts = composeDefinedAccounts(app.auth, {
-			tenancy: app.tenancy ?? 'none',
+			workspaces: Boolean(app.workspaces),
 			frontend: app.frontend ?? 'api',
 		});
 		ACCOUNTS.set(app, accounts);

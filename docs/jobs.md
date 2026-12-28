@@ -50,7 +50,7 @@ bun strata queue:work
 | `timeoutMs`           | Time limit of one attempt. After it `context.signal` aborts, a running query is cancelled and the attempt has failed. Default: none. |
 | `priority`            | `high`, `default` or `low`. High jobs run first and can starve low ones.                                                             |
 | `middleware`          | `withoutOverlapping(key, leaseMs)`, `rateLimited({ key, maxAttempts, decaySeconds })`. A refused attempt counts and is retried.      |
-| `tenantScope`         | `"database"`, see [below](#jobs-in-a-workspace).                                                                                     |
+| `workspaceScope`      | `"database"`, see [below](#jobs-in-a-workspace).                                                                                     |
 
 `handle(payload, context, services)` gets `context.signal` (aborted when the worker loses the job or its time is over), `context.attempt`, `context.jobId` and `context.database`. Pass the signal to your I/O: an attempt past its `timeoutMs` has failed, but the next one starts only after `handle` has ended.
 
@@ -75,7 +75,7 @@ export default defineJob({
 
 ## Jobs in a workspace
 
-With [workspaces](workspaces.md), a job dispatched inside a workspace runs for that workspace. `tenantScope: "database"` runs each attempt in one transaction of that workspace, given as `context.tenantDatabase`. Keep it short. Check the user's rights again, because they may have changed:
+With [workspaces](workspaces.md), a job dispatched inside a workspace runs for that workspace. `workspaceScope: "database"` runs each attempt in one transaction of that workspace, given as `context.workspaceDatabase`. Keep it short. Check the user's rights again, because they may have changed:
 
 ```ts
 // src/jobs/ArchiveProjectJob.ts
@@ -84,10 +84,10 @@ import { defineJob } from '@getstrata/framework/queue';
 
 export default defineJob({
 	name: 'projects.archive',
-	tenantScope: 'database',
+	workspaceScope: 'database',
 	async handle(payload: { projectId: number; userId: number }, context) {
 		if ((await activeWorkspaceMember()(payload.userId)) !== undefined) return;
-		await context.tenantDatabase!.execute({
+		await context.workspaceDatabase!.execute({
 			text: 'UPDATE projects SET archived = true WHERE id = $1',
 			params: [payload.projectId],
 		});
@@ -95,7 +95,7 @@ export default defineJob({
 });
 ```
 
-Without `tenantScope`, use `context.withTenantDatabase(work)` for a short transaction around the queries only.
+Without `workspaceScope`, use `context.withWorkspaceDatabase(work)` for a short transaction around the queries only.
 
 ## Failed jobs
 

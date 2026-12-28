@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { deliveryFailure, PermanentOutboxFailure } from '../../src/core/events/outbox/diagnostics';
 
 test('outbox diagnostics use bounded fixed messages and distinguish permanent preconditions', () => {
-	for (const code of ['invalid_event', 'invalid_payload', 'tenant_unresolved'] as const) {
+	for (const code of ['invalid_event', 'invalid_payload', 'workspace_unresolved'] as const) {
 		const failure = new PermanentOutboxFailure(code);
 
 		expect(failure.failure.code).toBe(code);

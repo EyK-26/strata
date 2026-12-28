@@ -273,7 +273,7 @@ function renderHomePage(decisions: Decisions, project: string): string {
 
 	// A signed-in account that is no member of the workspace sees this page too, and the header
 	// already offers to sign in.
-	const invitation = decisions.rls
+	const invitation = decisions.workspaces
 		? `          <p className="lede">{t("This workspace is for its members.")} ${restyle}</p>
           <p><a href="/invitation">{t("Have an invitation?")}</a></p>`
 		: `          <p className="lede">{t("Sign in to continue.")} ${restyle}</p>
@@ -743,7 +743,7 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 }
 `;
 
-	if (decisions.rls) {
+	if (decisions.workspaces) {
 		files['resources/js/pages/auth/members.tsx'] = MEMBERS_PAGE;
 		files['resources/js/pages/auth/invitation.tsx'] =
 			`import { Form, useForm, useLanguage } from "@getstrata/framework/react";

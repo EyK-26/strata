@@ -60,9 +60,9 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 	const container = new ServiceContainer();
 
 	const options: HttpPersistenceOptions = {
-		tenancy: 'none',
+		workspaces: false,
 		production: true,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: (ports) => ({
 			authenticate: async () => {
 				const rows = await ports.database.execute({ text: 'SELECT id FROM gap_rows', params: [] });
@@ -77,7 +77,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 			},
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	};
 
@@ -215,9 +215,9 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 	const container = new ServiceContainer();
 
 	container.set(HTTP_PERSISTENCE_OPTIONS, {
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 		metadata: () => ({
 			authenticate: async () => {
 				metadataCalls++;
@@ -226,7 +226,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 			},
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 	} satisfies HttpPersistenceOptions);
 	const kernel = createHttpKernel({

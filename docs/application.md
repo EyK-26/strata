@@ -32,7 +32,7 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `name`              | Required. Lower-case letters, digits and hyphens.                               |
 | `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                            |
 | `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.        |
-| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                    |
+| `workspaces`        | `true` or options, see [workspaces](workspaces.md). Needs `auth`.               |
 | `routes`            | `{ api, web }`, see [routing](routing.md).                                      |
 | `environmentSchema` | Your own settings, checked at start.                                            |
 | `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                       |
@@ -44,9 +44,8 @@ The `declare module` block lets `url()`, `route()` and `useForm` check route nam
 | `throttles`         | Your own [rate limits](routing.md#limits).                                      |
 | `metrics`           | Serve [metrics](observability.md).                                              |
 | `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                        |
-| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).             |
+| `cache`             | `workspaceScoped` and `invalidateOnModelWrite`, see [cache](cache.md).          |
 | `notifications`     | The `database` store and `channels` of [notifications](notifications.md).       |
-| `tenants`           | [Workspace](workspaces.md) lookup.                                              |
 | `logging`           | [Log](observability.md) output and `authEvents`.                                |
 | `runtimeGrants`     | Rights on [shared tables](workspaces.md#shared-tables-and-grants).              |
 | `register`          | Declarations (such as `models`) in place of the folders, for bundles and tests. |

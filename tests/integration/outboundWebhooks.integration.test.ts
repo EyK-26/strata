@@ -8,7 +8,7 @@ import { classifyPostgresFailure } from '#core/database/errors';
 import type { JobContext, QueueDispatcher } from '#core/queue/index';
 import * as outboundTransport from '#core/security/safeFetch';
 import { verifyWebhookSignature } from '#core/security/webhookSignature';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createWebhooksSchemaMigration } from '../../src/bootstrap/integrations/schema';
@@ -34,17 +34,15 @@ const configuration = {
 };
 
 function useWebhooks(
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	work: (app: Awaited<ReturnType<typeof createNativePersistenceApplication>>) => Promise<void>,
 ) {
 	return withIsolatedPostgres(async (isolated) => {
-		const rls = tenancy === 'rls';
-
 		const admin = new SQL(isolated.url);
 
 		try {
-			await createAccountSchemaMigration('0001_account_schema', { rls }).up(admin);
-			await createWebhooksSchemaMigration('0004_webhooks_schema', { rls }).up(admin);
+			await createAccountSchemaMigration('0001_account_schema', { rls: workspaces }).up(admin);
+			await createWebhooksSchemaMigration('0004_webhooks_schema', { rls: workspaces }).up(admin);
 		} finally {
 			await admin.close();
 		}
@@ -94,10 +92,10 @@ function jobContext(webhooks: OutboundWebhooks, execution: Partial<JobContext> =
 }
 
 test('webhook subscription and dispatch reject invalid inputs before persisting or publishing', () =>
-	useWebhooks('none', async (app) => {
-		const webhooks = new OutboundWebhooks(configuration, true);
+	useWebhooks(false, async (app) => {
+		const webhooks = new OutboundWebhooks(configuration, { enabled: true, workspaces: false });
 
-		const disabled = new OutboundWebhooks(configuration, false);
+		const disabled = new OutboundWebhooks(configuration, { enabled: false, workspaces: false });
 
 		const { queue, messages } = capturedJobs();
 
@@ -155,8 +153,8 @@ test('webhook subscription and dispatch reject invalid inputs before persisting 
 	}));
 
 test('webhook attempts preserve the signed body and retry identity while recording each outcome', () =>
-	useWebhooks('none', async (app) => {
-		const webhooks = new OutboundWebhooks(configuration, true);
+	useWebhooks(false, async (app) => {
+		const webhooks = new OutboundWebhooks(configuration, { enabled: true, workspaces: false });
 
 		const { queue, messages, take } = capturedJobs();
 
@@ -398,9 +396,9 @@ test('webhook attempts preserve the signed body and retry identity while recordi
 		}
 	}));
 
-test('tenant webhook attempts use the selected workspace for delivery and diagnostics', () =>
-	useWebhooks('rls', async ({ run, tenant }) => {
-		const webhooks = new OutboundWebhooks({ ...configuration, TENANCY_DRIVER: 'rls' }, true);
+test('workspace webhook attempts use the selected workspace for delivery and diagnostics', () =>
+	useWebhooks(true, async ({ run, workspace }) => {
+		const webhooks = new OutboundWebhooks(configuration, { enabled: true, workspaces: true });
 
 		const { queue, messages, take } = capturedJobs();
 
@@ -409,10 +407,10 @@ test('tenant webhook attempts use the selected workspace for delivery and diagno
 		const beta = { id: 2, slug: 'beta' };
 
 		await run((db) =>
-			sessionSql(db).unsafe("INSERT INTO tenant(id,slug) VALUES(1,'alpha'),(2,'beta')"),
+			sessionSql(db).unsafe("INSERT INTO workspaces(id,slug) VALUES(1,'alpha'),(2,'beta')"),
 		);
-		const inWorkspace = <T>(workspace: typeof alpha, work: (db: SelectedSession) => Promise<T>) =>
-			tenant(workspace.id, (db) => runWithTenant(workspace, () => work(db)));
+		const inWorkspace = <T>(target: typeof alpha, work: (db: SelectedSession) => Promise<T>) =>
+			workspace(target.id, (db) => runWithWorkspace(target, () => work(db)));
 
 		const hook = await inWorkspace(alpha, (db) =>
 			webhooks.subscribe(db, { url: 'https://alpha.example.test/', events: '*' }),
@@ -446,13 +444,13 @@ test('tenant webhook attempts use the selected workspace for delivery and diagno
 			},
 		]);
 		const wrongWorkspace = jobContext(webhooks, {
-			tenant: beta,
-			withTenantDatabase: (work) => tenant(2, work),
+			workspace: beta,
+			withWorkspaceDatabase: (work) => workspace(2, work),
 		});
 
 		const correctWorkspace = jobContext(webhooks, {
-			tenant: alpha,
-			withTenantDatabase: (work) => tenant(1, work),
+			workspace: alpha,
+			withWorkspaceDatabase: (work) => workspace(1, work),
 		});
 
 		const queued = take();
@@ -485,8 +483,8 @@ test('tenant webhook attempts use the selected workspace for delivery and diagno
 	}));
 
 test('webhook recording errors preserve delivery failures and response cleanup alone does not retry', () =>
-	useWebhooks('none', async (app) => {
-		const webhooks = new OutboundWebhooks(configuration, true);
+	useWebhooks(false, async (app) => {
+		const webhooks = new OutboundWebhooks(configuration, { enabled: true, workspaces: false });
 
 		const { queue, take } = capturedJobs();
 

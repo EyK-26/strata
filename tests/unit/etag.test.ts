@@ -366,13 +366,13 @@ describe('applyConditionalGet', () => {
 		expect(unchanged.headers.get('Cache-Control')).toBe('private, no-store');
 		expect(unchanged.headers.get('Content-Type')).toBe('text/html;charset=UTF-8');
 		expect(unchanged.headers.get('Content-Length')).toBeNull();
-		expect(unchanged.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');
+		expect(unchanged.headers.get('Vary')).toBe('Accept, Authorization, X-Workspace-Id');
 
 		const changed = applyConditionalGet(new Request('https://example.test'), response(), tag);
 
 		expect(changed.status).toBe(200);
 		expect(changed.headers.get('Cache-Control')).toBe('private, no-store');
-		expect(changed.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');
+		expect(changed.headers.get('Vary')).toBe('Accept, Authorization, X-Workspace-Id');
 	});
 
 	test('returns 304 when If-None-Match matches', async () => {
@@ -422,7 +422,7 @@ test('conditional JSON hashes the serialized representation once and preserves r
 	expect(serializations).toBe(1);
 	expect(response.headers.get('etag')).toBe(etagFromJsonText(JSON.stringify({ value: 1 })));
 	expect(response.headers.get('cache-control')).toBe('private, no-store');
-	expect(response.headers.get('vary')).toBe('Accept, Authorization, X-Tenant-Id');
+	expect(response.headers.get('vary')).toBe('Accept, Authorization, X-Workspace-Id');
 
 	const matching = new Request(request, { headers: { 'if-none-match': '*' } });
 

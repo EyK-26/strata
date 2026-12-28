@@ -51,7 +51,7 @@ interface Row {
 
 const PROFILES = 'FROM auth_scim_profiles p';
 
-const MANAGED = 'WHERE p.tenant_id = $1 AND p.deleted_at IS NULL';
+const MANAGED = 'WHERE p.workspace_id = $1 AND p.deleted_at IS NULL';
 
 /** How the account `u` of a profile is read, and the id of the account that has the address `$2`. */
 const ACCOUNTS = {
@@ -171,7 +171,7 @@ export function createScimHandler(options: {
 
 	const { user: User } = definition.models;
 
-	const { joined, atAddress } = definition.rls ? WORKSPACE_ACCOUNTS : ACCOUNTS;
+	const { joined, atAddress } = definition.workspaces ? WORKSPACE_ACCOUNTS : ACCOUNTS;
 
 	const select = `SELECT p.id, p.user_name, p.external_id, p.email_type, p.name, p.display_name,
 		u.email, u.is_active, u.created_at, greatest(u.updated_at, p.updated_at) AS updated_at
@@ -248,13 +248,13 @@ export function createScimHandler(options: {
 
 	async function find(
 		db: SelectedSession,
-		tenantId: number,
+		workspaceId: number,
 		id: string,
 		lock = false,
 	): Promise<Row> {
 		const [row] = await db.execute<Row>({
 			text: `${select} AND p.id = $2${lock ? ' FOR UPDATE OF p' : ''}`,
-			params: [tenantId, id],
+			params: [workspaceId, id],
 		});
 
 		if (!row) {
@@ -269,7 +269,7 @@ export function createScimHandler(options: {
 
 		const { startIndex, count } = scimPage(url);
 
-		const params: (number | string)[] = [ports.established.tenant.id];
+		const params: (number | string)[] = [ports.established.workspace.id];
 
 		let filter = '';
 
@@ -328,7 +328,7 @@ export function createScimHandler(options: {
 
 		const id = crypto.randomUUID();
 
-		const tenantId = ports.established.tenant.id;
+		const workspaceId = ports.established.workspace.id;
 
 		return ports.database.transaction((database) =>
 			definition.inAccount(database, accounts.emailIdentifier(data.email), async () => {
@@ -342,18 +342,18 @@ export function createScimHandler(options: {
 				);
 
 				// With workspaces the profile takes its account from the membership created with it.
-				const member = definition.rls
-					? `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-						VALUES ($2, $3, 'member', 'active') RETURNING tenant_id, user_id`
-					: 'SELECT $2::integer AS tenant_id, $3::integer AS user_id';
+				const member = definition.workspaces
+					? `INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
+						VALUES ($2, $3, 'member', 'active') RETURNING workspace_id, user_id`
+					: 'SELECT $2::integer AS workspace_id, $3::integer AS user_id';
 
 				await database.execute({
 					text: `WITH member AS (${member})
-					INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, external_id, name, display_name, email_type)
-					SELECT $1::uuid, tenant_id, user_id, $4, $5, $6, $7::jsonb, $8, $9 FROM member`,
+					INSERT INTO auth_scim_profiles (id, workspace_id, user_id, user_name, user_name_key, external_id, name, display_name, email_type)
+					SELECT $1::uuid, workspace_id, user_id, $4, $5, $6, $7::jsonb, $8, $9 FROM member`,
 					params: [
 						id,
-						tenantId,
+						workspaceId,
 						Number(user.get('id')),
 						data.userName,
 						data.userName.toLowerCase(),
@@ -365,7 +365,7 @@ export function createScimHandler(options: {
 				});
 				recordAuthEventAfterCommit(database, events, 'provisioning', 'success', 'scim');
 
-				return resourceResponse(request, await find(database, tenantId, id), 201);
+				return resourceResponse(request, await find(database, workspaceId, id), 201);
 			}),
 		);
 	}
@@ -382,12 +382,12 @@ export function createScimHandler(options: {
 				? null
 				: await readScimBody(request, method === 'PATCH' ? SCIM_PATCH : SCIM_USER);
 
-		const tenantId = ports.established.tenant.id;
+		const workspaceId = ports.established.workspace.id;
 
 		return ports.database.transaction(async (database) => {
 			const [managed] = await database.execute<{ user_id: number }>({
 				text: `SELECT p.user_id ${PROFILES} ${MANAGED} AND p.id = $2`,
-				params: [tenantId, id],
+				params: [workspaceId, id],
 			});
 
 			if (!managed) {
@@ -404,7 +404,7 @@ export function createScimHandler(options: {
 					.lockForUpdate()
 					.findOrFail(userId, () => NOT_FOUND);
 
-				const row = await find(database, tenantId, id, true);
+				const row = await find(database, workspaceId, id, true);
 
 				const condition = request.headers.get('if-match');
 
@@ -445,8 +445,8 @@ export function createScimHandler(options: {
 
 				if (body === null) {
 					await database.execute({
-						text: 'UPDATE auth_scim_profiles SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND tenant_id = $2',
-						params: [id, tenantId],
+						text: 'UPDATE auth_scim_profiles SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND workspace_id = $2',
+						params: [id, workspaceId],
 					});
 					recordAuthEventAfterCommit(database, events, 'account-deletion', 'success', 'scim');
 
@@ -470,11 +470,11 @@ export function createScimHandler(options: {
 				await database.execute({
 					text: `UPDATE auth_scim_profiles SET user_name = $3, user_name_key = $4, external_id = $5,
 				name = $6::jsonb, display_name = $7, email_type = $8, updated_at = CURRENT_TIMESTAMP
-				WHERE id = $1 AND tenant_id = $2 AND (user_name, user_name_key, external_id, name, display_name, email_type)
+				WHERE id = $1 AND workspace_id = $2 AND (user_name, user_name_key, external_id, name, display_name, email_type)
 				IS DISTINCT FROM ($3, $4, $5, $6::jsonb, $7, $8)`,
 					params: [
 						id,
-						tenantId,
+						workspaceId,
 						next.userName,
 						next.userName.toLowerCase(),
 						next.externalId,
@@ -484,7 +484,7 @@ export function createScimHandler(options: {
 					],
 				});
 
-				return resourceResponse(request, await find(database, tenantId, id));
+				return resourceResponse(request, await find(database, workspaceId, id));
 			});
 		});
 	}
@@ -529,7 +529,7 @@ export function createScimHandler(options: {
 			if (read) {
 				return resourceResponse(
 					request,
-					await find(ports.database, ports.established.tenant.id, id),
+					await find(ports.database, ports.established.workspace.id, id),
 				);
 			}
 

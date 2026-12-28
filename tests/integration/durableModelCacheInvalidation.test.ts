@@ -84,7 +84,7 @@ async function withCacheOutbox<T>(
 									publication.session,
 									'strata.cache.invalidate-tags',
 									{ tags: ['organizations', 'reports'] },
-									{ tenantId: null },
+									{ workspaceId: null },
 								);
 							},
 						}),
@@ -212,7 +212,7 @@ test('missing listener and standalone or unrelated-connection writes fail before
 						selected as never,
 						'strata.cache.invalidate-tags',
 						{ tags: ['organizations'] },
-						{ tenantId: null },
+						{ workspaceId: null },
 					),
 				),
 			).rejects.toThrow();
@@ -225,7 +225,7 @@ test('missing listener and standalone or unrelated-connection writes fail before
 							selected,
 							'strata.cache.invalidate-tags',
 							{ tags: ['organizations'] },
-							{ tenantId: null },
+							{ workspaceId: null },
 						),
 					),
 				).rejects.toThrow();

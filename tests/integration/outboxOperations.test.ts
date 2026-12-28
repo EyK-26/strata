@@ -11,14 +11,14 @@ import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const operationsSession = createServiceToken<DatabaseSession>('outbox.operations');
 
-test('an RLS outbox refuses to start without an explicit operations binding', () => {
+test('an outbox with workspaces refuses to start without an explicit operations binding', () => {
 	const invoke = async () => {
 		throw new Error('Unconfigured operations must not admit application work.');
 	};
 
 	expect(() =>
-		createSqlOutboxBindings({ connection: 'main', invoke, tenancy: 'rls', listeners: [] }),
-	).toThrow('RLS outbox requires a distinct operations connection.');
+		createSqlOutboxBindings({ connection: 'main', invoke, workspaces: true, listeners: [] }),
+	).toThrow('An outbox with workspaces requires a distinct operations connection.');
 });
 
 test('outbox operations validate distinct invocation configuration before acquisition', () => {
@@ -39,7 +39,7 @@ test('outbox operations validate distinct invocation configuration before acquis
 			createSqlOutboxBindings({
 				connection: 'main',
 				invoke,
-				tenancy: 'rls',
+				workspaces: true,
 				listeners: [],
 				operations: operations as never,
 			}),
@@ -59,7 +59,7 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 				invoke: (envelope, work) =>
 					createPersistenceInvocation(app, operationsSession)(envelope, work),
 			},
-			tenancy: 'rls',
+			workspaces: true,
 			listeners: [],
 		});
 
@@ -85,7 +85,7 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 			await expect(app.start()).rejects.toThrow(
 				mode === 'missing-operations'
 					? 'Outbox operations connection is not configured.'
-					: 'RLS outbox workers require at least two configured connections.',
+					: 'Outbox workers with workspaces require at least two configured connections.',
 			);
 		} finally {
 			expect((await app.stop()).successful).toBe(true);

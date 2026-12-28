@@ -12,7 +12,7 @@ import {
 	type TransactionalModelListener,
 } from '#core/database/definitions';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
+import { enableWorkspaceRlsSql, RLS_HELPER_SQL } from '#core/workspace/enableWorkspaceRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -25,13 +25,13 @@ import { withOutboxes } from '../helpers/outboxApplication';
 
 class RecordModel extends defineModel({
 	table: 'organization',
-	fields: { id: field.number(), name: field.string(), tenant_id: field.number() },
+	fields: { id: field.number(), name: field.string(), workspace_id: field.number() },
 }) {
 	static $guarded = [];
 	static $timestamps = false;
 }
 
-type Organization = { id: number; name: string; tenant_id: number };
+type Organization = { id: number; name: string; workspace_id: number };
 
 const intent =
 	createServiceToken<TransactionalModelListener<Organization, 'id'>>('test.rls.cache.intent');
@@ -84,10 +84,10 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 			await createOutboxMigration('fixture', { rls: true }).up(admin);
 			await admin.unsafe(
-				'CREATE TABLE organization (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tenant_id INTEGER NOT NULL)',
+				'CREATE TABLE organization (id INTEGER PRIMARY KEY, name TEXT NOT NULL, workspace_id INTEGER NOT NULL)',
 			);
 			await admin.unsafe(RLS_HELPER_SQL);
-			await admin.unsafe(enableTenantRlsSql('organization'));
+			await admin.unsafe(enableWorkspaceRlsSql('organization'));
 			await admin.unsafe(
 				`GRANT SELECT,INSERT,UPDATE,DELETE ON organization,strata_outbox_event,strata_outbox_delivery TO "${role.role}"`,
 			);
@@ -96,7 +96,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			await cache.tags('organizations').remember('list', async () => 'old');
 			let unavailable = true;
 
-			const tenants = [101, 102].map((id) => ({
+			const workspaces = [101, 102].map((id) => ({
 				id,
 				slug: `fixture-${id}`,
 				plan: 'free' as const,
@@ -125,8 +125,8 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 								}),
 							),
 						],
-						resolveTenant: async (_selected, id) =>
-							tenants.find((tenant) => tenant.id === id) ?? null,
+						resolveWorkspace: async (_selected, id) =>
+							workspaces.find((workspace) => workspace.id === id) ?? null,
 						retryDelayMs: 1,
 					},
 				],
@@ -144,19 +144,19 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 							const id = Number(url.searchParams.get('id'));
 
-							const tenant = defined(tenants[id % 2]);
+							const workspace = defined(workspaces[id % 2]);
 
 							return fixture.transaction(async (selected) => {
 								await selected
 									.model(RecordModel)
-									.create({ id, name: 'fixture', tenant_id: tenant.id });
+									.create({ id, name: 'fixture', workspace_id: workspace.id });
 
 								if (url.searchParams.has('fail')) {
 									throw new Error('Business rollback fixture');
 								}
 
-								return Response.json({ tenant: tenant.id });
-							}, tenant.id);
+								return Response.json({ workspace: workspace.id });
+							}, workspace.id);
 						}),
 					});
 					const origin = `http://localhost:${server.port}`;
@@ -179,7 +179,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 							)
 						)[0].count,
 					).toBe(4);
-					for (const tenant of tenants) {
+					for (const workspace of workspaces) {
 						await fixture.transaction(async (selected) => {
 							const sql = sessionSql(selected);
 
@@ -188,17 +188,17 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 							);
 
 							expect(defined(organizations).count).toBe(2);
-							expect((await sql.unsafe('SELECT tenant_id FROM strata_outbox_event')).length).toBe(
-								2,
-							);
+							expect(
+								(await sql.unsafe('SELECT workspace_id FROM strata_outbox_event')).length,
+							).toBe(2);
 							expect(
 								(
-									await sql.unsafe<{ tenant_id: number }>(
-										'SELECT tenant_id FROM strata_outbox_event',
+									await sql.unsafe<{ workspace_id: number }>(
+										'SELECT workspace_id FROM strata_outbox_event',
 									)
-								).every((row) => Number(row.tenant_id) === tenant.id),
+								).every((row) => Number(row.workspace_id) === workspace.id),
 							).toBe(true);
-						}, tenant.id);
+						}, workspace.id);
 					}
 
 					expect(await outbox.processNext()).toBe(true);
@@ -227,7 +227,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				{
 					connection: { url: r.href, max: 8 },
 					operations: { url: operations.url, max: 2 },
-					tenancy: 'rls',
+					workspaces: true,
 					migrate: false,
 					prepare: (bindings) => {
 						const binding = bindings[0];
@@ -253,7 +253,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 												publication.session,
 												'strata.cache.invalidate-tags',
 												{ tags: ['organizations', 'reports'] },
-												{ tenantId: publication.row.tenant_id },
+												{ workspaceId: publication.row.workspace_id },
 											)
 											.then(() => undefined),
 								}),
@@ -261,7 +261,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 									lifetime: 'application',
 									dependencies: [] as const,
 									create: () => (row) => {
-										seen.push(row.tenant_id);
+										seen.push(row.workspace_id);
 									},
 								}),
 							],

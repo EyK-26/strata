@@ -190,7 +190,7 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 		policy: {} as never,
 		secret: 'fixture-cookie-signing-secret',
 		production: false,
-		rls: false,
+		workspaces: false,
 	});
 
 	const session = new CookieSessionGuard(store);

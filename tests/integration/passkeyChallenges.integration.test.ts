@@ -13,7 +13,7 @@ const config = { appName: 'Example', appUrl: 'https://example.test', tokenPepper
 const answer = (challenge: string) =>
 	Buffer.from(JSON.stringify({ challenge })).toString('base64url');
 
-test('several challenges stay open, and an assertion spends its own alone', async () => {
+test('several challenges stay open, and an assertion spends its own alone, in its own workspace', async () => {
 	const isolated = await createIsolatedPostgres('passkey_challenges');
 
 	const sql = new SQL(postgresUrlOptions(isolated.url));
@@ -31,28 +31,31 @@ test('several challenges stay open, and an assertion spends its own alone', asyn
 
 		const verified: string[] = [];
 
-		const keys = passkeyAccount(
-			{
-				...protocol,
-				async verifyAuthenticationResponse(input) {
-					verified.push(input.expectedChallenge as string);
+		const inWorkspace = (workspaceId: number) =>
+			passkeyAccount(
+				{
+					...protocol,
+					async verifyAuthenticationResponse(input) {
+						verified.push(input.expectedChallenge as string);
 
-					return Promise.reject(new Error('Not a real signature.'));
+						return Promise.reject(new Error('Not a real signature.'));
+					},
 				},
-			},
-			config,
-			database,
-			{ id: 1, email: 'one@test', auth_version: 1 },
-			'default',
-			config.appUrl,
-		);
+				config,
+				database,
+				{ id: 1, email: 'one@test', auth_version: 1 },
+				workspaceId,
+				config.appUrl,
+			);
+
+		const keys = inWorkspace(1);
 
 		const owner = await keys.begin('session');
 
 		// A later request, for this address or another, leaves the challenge open.
 		const other = await keys.begin('session');
 
-		await passkeySignInOptions(protocol, config, database, null, 'session', 'default');
+		await passkeySignInOptions(protocol, config, database, null, 'session', 1);
 		await sql.unsafe(
 			"INSERT INTO auth_passkeys (id,user_id,name,public_key,counter,device_type,backed_up) VALUES ('key',1,'Laptop','AA',0,'singleDevice',false)",
 		);
@@ -66,8 +69,8 @@ test('several challenges stay open, and an assertion spends its own alone', asyn
 
 		expect(await open()).toEqual([1, 1, null]);
 
-		const assert = (challenge: string) =>
-			keys.authenticate('session', {
+		const assert = (challenge: string, account = keys) =>
+			account.authenticate('session', {
 				id: 'key',
 				rawId: 'key',
 				type: 'public-key',
@@ -81,6 +84,11 @@ test('several challenges stay open, and an assertion spends its own alone', asyn
 						.digest('base64url'),
 				},
 			});
+
+		// In another workspace the same account's answer leaves the challenge open.
+		expect(await assert(owner.challenge, inWorkspace(2))).toBe(false);
+		expect(verified).toEqual([]);
+		expect(await open()).toEqual([1, 1, null]);
 
 		await assert(owner.challenge);
 		await assert(owner.challenge);

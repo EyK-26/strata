@@ -4,10 +4,13 @@
  */
 import type { Migration } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/schema';
-import { enableTenantRlsSql, type PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
+import {
+	enableWorkspaceRlsSql,
+	type PostgresRuntimeGrants,
+} from '#core/workspace/enableWorkspaceRls';
 
 interface IntegrationMigrationOptions {
-	/** The application uses `tenancy: 'rls'`: workspace columns and forced row-level security. */
+	/** The application has workspaces: workspace columns and forced row-level security. */
 	readonly rls?: boolean;
 }
 
@@ -30,16 +33,16 @@ export function createBillingSchemaMigration(
 	name: string,
 	{ rls = false }: IntegrationMigrationOptions = {},
 ): Migration {
-	const tenantColumn = rls
-		? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,'
+	const workspaceColumn = rls
+		? '\n    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,'
 		: '';
 
 	const owner = rls
-		? 'tenant_id INTEGER NOT NULL UNIQUE REFERENCES tenant(id) ON DELETE CASCADE,\n    UNIQUE (stripe_customer_id, tenant_id)'
+		? 'workspace_id INTEGER NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE,\n    UNIQUE (stripe_customer_id, workspace_id)'
 		: 'user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE';
 
 	// Under RLS the key carries the workspace, so a subscription cannot name another's customer.
-	const customer = rls ? 'stripe_customer_id, tenant_id' : 'stripe_customer_id';
+	const customer = rls ? 'stripe_customer_id, workspace_id' : 'stripe_customer_id';
 
 	const up = [
 		`CREATE TABLE stripe_customer (
@@ -47,7 +50,7 @@ export function createBillingSchemaMigration(
     ${owner}
   )`,
 		`CREATE TABLE subscription (
-    id SERIAL PRIMARY KEY,${tenantColumn}
+    id SERIAL PRIMARY KEY,${workspaceColumn}
     stripe_customer_id TEXT NOT NULL,
     stripe_subscription_id TEXT UNIQUE NOT NULL,
     stripe_price_ids JSONB NOT NULL DEFAULT '[]',
@@ -60,7 +63,7 @@ export function createBillingSchemaMigration(
   )`,
 		`CREATE INDEX subscription_customer_lookup ON subscription (stripe_customer_id)`,
 		`CREATE TABLE stripe_webhook_event (
-    id TEXT PRIMARY KEY,${tenantColumn}
+    id TEXT PRIMARY KEY,${workspaceColumn}
     stripe_customer_id TEXT NOT NULL,
     event_type TEXT NOT NULL,
     processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -71,11 +74,11 @@ export function createBillingSchemaMigration(
 
 	if (rls) {
 		up.push(
-			enableTenantRlsSql('stripe_customer'),
+			enableWorkspaceRlsSql('stripe_customer'),
 			// The webhook finds the one customer it names before it has a workspace.
-			'CREATE POLICY stripe_customer_lookup ON stripe_customer FOR SELECT USING (stripe_customer_id = app_bypass_identifier())',
-			enableTenantRlsSql('subscription'),
-			enableTenantRlsSql('stripe_webhook_event'),
+			'CREATE POLICY stripe_customer_lookup ON stripe_customer FOR SELECT USING (stripe_customer_id = app_account_identifier())',
+			enableWorkspaceRlsSql('subscription'),
+			enableWorkspaceRlsSql('stripe_webhook_event'),
 		);
 	}
 
@@ -104,7 +107,7 @@ export function createWebhooksSchemaMigration(
 		name,
 		async up(db) {
 			await Schema.run(db, (schema) => {
-				const create = rls ? 'createTenantTable' : 'create';
+				const create = rls ? 'createWorkspaceTable' : 'create';
 
 				schema[create]('webhooks', (table) => {
 					table.id();
@@ -113,7 +116,7 @@ export function createWebhooksSchemaMigration(
 					table.text('secret').nullable();
 					table.timestamp('created_at').defaultRaw('NOW()');
 					table.partialIndex(
-						rls ? ['tenant_id', 'events', 'id'] : ['events', 'id'],
+						rls ? ['workspace_id', 'events', 'id'] : ['events', 'id'],
 						'secret IS NOT NULL',
 					);
 				});
@@ -123,7 +126,7 @@ export function createWebhooksSchemaMigration(
 					const webhook = table.foreignId('webhook_id');
 
 					if (rls) {
-						webhook.constrainedToTenant('webhooks').cascadeOnDelete();
+						webhook.constrainedToWorkspace('webhooks').cascadeOnDelete();
 					} else {
 						webhook.constrained('webhooks').cascadeOnDelete();
 					}
@@ -136,9 +139,9 @@ export function createWebhooksSchemaMigration(
 					table.check(
 						"outcome IN ('delivered', 'removed', 'http_error', 'transport_error', 'secret_unavailable')",
 					);
-					table.index(rls ? ['tenant_id', 'webhook_id', 'id'] : ['webhook_id', 'id']);
+					table.index(rls ? ['workspace_id', 'webhook_id', 'id'] : ['webhook_id', 'id']);
 					table.partialIndex(
-						rls ? ['tenant_id', 'webhook_id', 'delivery_id'] : ['webhook_id', 'delivery_id'],
+						rls ? ['workspace_id', 'webhook_id', 'delivery_id'] : ['webhook_id', 'delivery_id'],
 						"outcome IN ('delivered', 'removed')",
 					);
 				});

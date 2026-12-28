@@ -19,12 +19,12 @@ const CI_WORKFLOW = '.github/workflows/ci.yml';
 function renderCiWorkflow(projectName: string, decisions: Decisions): string {
 	const database = appDatabaseName(projectName);
 
-	const rls = decisions.rls;
+	const workspaces = decisions.workspaces;
 
 	const environment = [
 		`      TEST_DATABASE_URL: ${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
 		`      TEST_MIGRATION_DATABASE_URL: ${testDatabaseUrl(defaultMigrationDatabaseUrl(projectName))}`,
-		...(rls
+		...(workspaces
 			? [
 					`      TEST_OPERATIONS_DATABASE_URL: ${testDatabaseUrl(defaultOperationsDatabaseUrl(projectName))}`,
 				]

@@ -32,7 +32,7 @@ type RedisCacheOptions = {
 
 /** The namespace of one application's cache. The version names the stored entry format. */
 function cacheNamespace(prefix: string): string {
-	return `${prefix}:cache:v6:`;
+	return `${prefix}:cache:v7:`;
 }
 
 const DEFAULT_CACHE_NAMESPACE = cacheNamespace('strata');

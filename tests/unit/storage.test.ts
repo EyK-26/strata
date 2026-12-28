@@ -11,7 +11,7 @@ import {
 	S3StorageDriver,
 	StorageManager,
 } from '#core/storage/storage';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -512,16 +512,16 @@ test('workspace storage isolates logical paths, streams, deletion and signed dow
 		b = { id: 2, slug: 'b' };
 
 	try {
-		await expect(storage.get('items/one')).rejects.toThrow('Tenant context');
-		await expect(signer?.temporaryUrl('items/one')).rejects.toThrow('Tenant context');
-		await runWithTenant(a, async () => {
+		await expect(storage.get('items/one')).rejects.toThrow('Workspace context');
+		await expect(signer?.temporaryUrl('items/one')).rejects.toThrow('Workspace context');
+		await runWithWorkspace(a, async () => {
 			expect(await storage.put('items/one', 'a')).toBe('items/one');
 			expect(await signer?.temporaryUrl('items/one')).toBe(
 				'https://storage.test/workspaces/1/items/one',
 			);
 			await expect(storage.put('../two', 'x')).rejects.toThrow('dot segments');
 		});
-		await runWithTenant(b, async () => {
+		await runWithWorkspace(b, async () => {
 			expect(await storage.get('items/one')).toBeNull();
 			expect(await storage.writeStream('items/one', new Blob(['b']))).toBe('items/one');
 			expect(await signer?.temporaryUrl('items/one')).toBe(
@@ -531,12 +531,12 @@ test('workspace storage isolates logical paths, streams, deletion and signed dow
 			await storage.delete('items/one');
 			expect(await storage.exists('items/one')).toBe(false);
 		});
-		await runWithTenant(a, async () =>
+		await runWithWorkspace(a, async () =>
 			expect(new TextDecoder().decode((await storage.get('items/one')) ?? undefined)).toBe('a'),
 		);
-		await expect(runWithTenant({ id: 0, slug: 'invalid' }, () => storage.get('x'))).rejects.toThrow(
-			'workspace',
-		);
+		await expect(
+			runWithWorkspace({ id: 0, slug: 'invalid' }, () => storage.get('x')),
+		).rejects.toThrow('workspace');
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

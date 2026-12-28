@@ -158,7 +158,7 @@ test('the account commands report what the application did and refuse what it la
 			`const calls = [];
 let rotated = [undefined, 3];
 export const accountCommands = {
-	tenantRequired: false,
+	workspaceRequired: false,
 	async provisionInitialAdmin(admin, environment) {
 		calls.push({ admin, frozen: Object.isFrozen(environment) });
 	},
@@ -207,7 +207,7 @@ export { calls };
 
 		await mkdir(other);
 
-		await writeFile(rotationOnly, 'export const accountCommands = { tenantRequired: false };');
+		await writeFile(rotationOnly, 'export const accountCommands = { workspaceRequired: false };');
 		// Refused before the password is read: the input is never consumed.
 		const unread: AsyncIterable<Uint8Array> = {
 			[Symbol.asyncIterator]() {

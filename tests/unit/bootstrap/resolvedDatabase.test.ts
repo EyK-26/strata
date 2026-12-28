@@ -34,14 +34,14 @@ test('a declaration the migration would refuse stops before a database is create
 				runtimeUrl: RUNTIME,
 				migrationUrl: 'postgres://owner:secret@127.0.0.1:1/app',
 				operationsUrl: 'postgres://operations:secret@127.0.0.1:1/app',
-				rls: true,
+				workspaces: true,
 				...declaration,
 			}),
 		).rejects.toThrow(message);
 	}
 });
 
-test('provisioning passes what the environment names, with the RLS settings only under RLS', async () => {
+test('provisioning passes what the environment names, with the settings of workspaces only when it has them', async () => {
 	const ensure = spyOn(databaseCommands, 'ensureDatabase').mockResolvedValue();
 
 	const environment = {
@@ -55,8 +55,8 @@ test('provisioning passes what the environment names, with the RLS settings only
 	const runtimeGrants = {};
 
 	try {
-		await provisionEnvironmentDatabase(environment, 'none', runtimeGrants);
-		await provisionEnvironmentDatabase(environment, 'rls', runtimeGrants);
+		await provisionEnvironmentDatabase(environment, false, runtimeGrants);
+		await provisionEnvironmentDatabase(environment, true, runtimeGrants);
 
 		const shared = {
 			runtimeUrl: RUNTIME,
@@ -64,10 +64,10 @@ test('provisioning passes what the environment names, with the RLS settings only
 		};
 
 		expect(ensure.mock.calls.map(([options]) => options)).toEqual([
-			shared,
+			{ ...shared, workspaces: false },
 			{
 				...shared,
-				rls: true,
+				workspaces: true,
 				operationsUrl: environment.OPERATIONS_DATABASE_URL,
 				runtimeGrants,
 				sharedRelations: ['plans', 'countries'],
@@ -88,7 +88,7 @@ test.each([
 		const provision = spyOn(databaseProvisioning, 'provisionDatabaseRoles').mockResolvedValue();
 
 		try {
-			await provisionEnvironmentDatabase({ APP_ENV: 'local', DATABASE_URL }, 'none');
+			await provisionEnvironmentDatabase({ APP_ENV: 'local', DATABASE_URL }, false);
 
 			expect(provision.mock.calls[0]?.[0]).toMatchObject({ role, password });
 		} finally {

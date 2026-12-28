@@ -28,7 +28,7 @@ const ARGUMENTS: readonly (readonly string[])[] = [
 	['--seed'],
 	['--migrate'],
 	['Item', '-mfsc', '--table=items', '--resource'],
-	['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin', '--tenant'],
+	['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin', '--workspace'],
 	['--', '-event', 'listener'],
 	['script.ts', '--help', '--verbose'],
 	['--web', '--rls', 'Billing'],

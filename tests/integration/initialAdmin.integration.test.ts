@@ -12,7 +12,7 @@ import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 import { installOnCheckout } from '../helpers/checkoutFramework';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -20,19 +20,17 @@ import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 const secret = 'independent-private-bootstrap-secret';
 
 async function exercise(
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	db: MigrationDatabase,
 	url: string,
 	directory: string,
 	runtimeRole: string,
 	operations?: { role: string; url: string; bypassUrl: string },
 ) {
-	const rls = tenancy === 'rls';
-
-	const flags = parseFlags(['admin-app', ...(rls ? ['--tenancy', 'rls'] : []), '--yes']);
+	const flags = parseFlags(['admin-app', ...(workspaces ? ['--workspaces'] : []), '--yes']);
 
 	expect(authLabel(decide(flags))).toBe('cookie');
-	expect(decide(flags).rls).toBe(rls);
+	expect(decide(flags).workspaces).toBe(workspaces);
 	const app = join(directory, 'app');
 
 	generateProject({
@@ -43,14 +41,14 @@ async function exercise(
 	});
 	await installOnCheckout(app);
 
-	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
+	const schema = createAccountSchemaMigration('0001_account_schema', { rls: workspaces });
 
 	await schema.up(db);
 
 	await grantPostgresAppRolePrivileges(db, {
 		database: decodeURIComponent(new URL(url).pathname.slice(1)),
 		role: runtimeRole,
-		rls,
+		rls: workspaces,
 	});
 
 	if (operations) {
@@ -61,8 +59,8 @@ async function exercise(
 		await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${operations.role}`);
 	}
 
-	if (rls) {
-		await db.unsafe("INSERT INTO tenant (slug) VALUES ('approved')");
+	if (workspaces) {
+		await db.unsafe("INSERT INTO workspaces (slug) VALUES ('approved')");
 	}
 
 	const users = 'users';
@@ -83,11 +81,11 @@ const { options } = commandInput("auth:provision-admin", process.argv.slice(2));
 const given = {
   email: String(options.email),
   name: String(options.name),
-  tenant: options.tenant === undefined ? undefined : String(options.tenant),
+  workspace: options.workspace === undefined ? undefined : String(options.workspace),
   localMfa: options["local-mfa"] === true,
 };
 await runInitialAdminCommand(given, {
-  tenantRequired: accountCommands.tenantRequired,
+  workspaceRequired: accountCommands.workspaceRequired,
   provision: async (input) => {
     try { await accountCommands.provisionInitialAdmin(input, environment); }
     catch (error) {
@@ -104,7 +102,7 @@ await runInitialAdminCommand(given, {
         message.includes("startup blocked") ? "live-role" :
         message.includes("account already exists") ? "duplicate-account" :
         message.includes("admin already exists") ? "existing-admin" :
-        message.includes("workspace does not exist") ? "missing-tenant" :
+        message.includes("workspace does not exist") ? "missing-workspace" :
         message.includes("fixture failure") ? "injected-sql" :
         message.includes("one-time initial admin has already been provisioned") ? "completed-claim" : "unexpected";
       console.error("fixture.cause:" + code);
@@ -118,7 +116,7 @@ console.log("fixture.provisioned");`,
 	async function command(
 		email: string,
 		password = secret,
-		tenant = rls ? '1' : undefined,
+		workspace = workspaces ? '1' : undefined,
 		observe = true,
 		operationsUrl: string | null | undefined = operations?.url,
 		runtimeUrl = url,
@@ -132,7 +130,7 @@ console.log("fixture.provisioned");`,
 				'--name',
 				'Initial Operator',
 				'--password-stdin',
-				...(tenant ? ['--tenant', tenant] : []),
+				...(workspace ? ['--workspace', workspace] : []),
 			],
 			{
 				cwd: app,
@@ -140,7 +138,7 @@ console.log("fixture.provisioned");`,
 					PATH: globalThis.process.env.PATH,
 					SESSION_SECRET: `fixture-initial-admin-session-secret-${'x'.repeat(32)}`,
 					AUTH_DEV_HEADERS: 'false',
-					TENANT_DEV_HEADERS: 'false',
+					WORKSPACE_DEV_HEADERS: 'false',
 					APP_URL: 'https://initial-admin.example.test',
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
@@ -154,7 +152,6 @@ console.log("fixture.provisioned");`,
 					DATABASE_URL: runtimeUrl,
 					APP_DATABASE_URL: runtimeUrl,
 					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),
-					TENANCY_DRIVER: tenancy,
 					APP_ENV: 'production',
 				},
 				timeout: 10000,
@@ -180,7 +177,7 @@ console.log("fixture.provisioned");`,
 
 	const adminLiteral = 'TRUE';
 
-	if (rls) {
+	if (workspaces) {
 		const missingOperations = await command(
 			'missing-operations@example.test',
 			secret,
@@ -225,14 +222,14 @@ console.log("fixture.provisioned");`,
 		)[0]?.password,
 	).toBe('unchanged');
 
-	if (rls) {
-		const missingTenant = await command('first@example.test', secret, '999');
+	if (workspaces) {
+		const missingWorkspace = await command('first@example.test', secret, '999');
 
-		expect(missingTenant.code).not.toBe(0);
-		expect(missingTenant.stderr).toContain('fixture.cause:missing-tenant');
+		expect(missingWorkspace.code).not.toBe(0);
+		expect(missingWorkspace.stderr).toContain('fixture.cause:missing-workspace');
 		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
-		// An existing admin in another tenant must be visible through the operations role.
-		await db.unsafe("INSERT INTO tenant (slug) VALUES ('other')");
+		// An existing admin in another workspace must be visible through the operations role.
+		await db.unsafe("INSERT INTO workspaces (slug) VALUES ('other')");
 		await db.unsafe(
 			"INSERT INTO users (name,email,email_lookup,password,is_admin) VALUES ('Other','other@example.test','other@example.test','unchanged',TRUE)",
 		);
@@ -277,8 +274,8 @@ console.log("fixture.provisioned");`,
 	expect(completed.stderr).toContain('fixture.cause:completed-claim');
 	await db.unsafe(`DELETE FROM ${claims}`);
 	const results = await Promise.all([
-		command('first@example.test', secret, rls ? '1' : undefined, false),
-		command('second@example.test', secret, rls ? '1' : undefined, false),
+		command('first@example.test', secret, workspaces ? '1' : undefined, false),
+		command('second@example.test', secret, workspaces ? '1' : undefined, false),
 	]);
 
 	expect(results.map((result) => result.code === 0).filter(Boolean)).toHaveLength(1);
@@ -302,11 +299,11 @@ console.log("fixture.provisioned");`,
 	expect(Number(admins[0]?.mfa_enabled)).toBe(0);
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([{ id: 1 }]);
 
-	if (rls) {
+	if (workspaces) {
 		expect(
-			await db.unsafe(`SELECT u.workspace_ids::text AS workspaces, m.tenant_id, m.role, m.status
+			await db.unsafe(`SELECT u.workspace_ids::text AS workspaces, m.workspace_id, m.role, m.status
 				FROM workspace_memberships m JOIN users u ON u.id = m.user_id WHERE u.is_admin`),
-		).toEqual([{ workspaces: '{1}', tenant_id: 1, role: 'owner', status: 'active' }]);
+		).toEqual([{ workspaces: '{1}', workspace_id: 1, role: 'owner', status: 'active' }]);
 	}
 
 	await expect(schema.down(db)).rejects.toThrow(
@@ -405,10 +402,10 @@ async function withRestrictedPostgres(
 }
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-	'auth:provision-admin enforces atomic one-time provisioning on Postgres without tenancy',
+	'auth:provision-admin enforces atomic one-time provisioning on Postgres without workspaces',
 	() =>
 		withRestrictedPostgres((database, url, role, directory) =>
-			exercise('none', database, url, directory, role),
+			exercise(false, database, url, directory, role),
 		),
 );
 
@@ -416,6 +413,6 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 	'auth:provision-admin keeps main restricted and provisions with a validated operations role',
 	() =>
 		withRestrictedPostgres((database, url, role, directory, operations) =>
-			exercise('rls', database, url, directory, role, operations),
+			exercise(true, database, url, directory, role, operations),
 		),
 );

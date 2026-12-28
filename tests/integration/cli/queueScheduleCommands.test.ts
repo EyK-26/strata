@@ -25,17 +25,17 @@ afterEach(async () => {
 });
 
 /** The queue application on its own PostgreSQL database, selected through the environment. */
-async function postgresWorkspace(overrides: Record<string, string | undefined> = {}) {
-	const app = await createQueueApplicationRoot(
-		overrides.TENANCY_DRIVER === 'rls' ? 'rls' : undefined,
-	);
+async function postgresWorkspace(
+	overrides: Record<string, string | undefined> = {},
+	workspaces?: true,
+) {
+	const app = await createQueueApplicationRoot(workspaces);
 
 	const database = await createIsolatedPostgres('queue_commands');
 
-	const role =
-		overrides.TENANCY_DRIVER === 'rls'
-			? `schedule_main_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`
-			: undefined;
+	const role = workspaces
+		? `schedule_main_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`
+		: undefined;
 
 	const password = crypto.randomUUID().replaceAll('-', '');
 
@@ -51,7 +51,6 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 	const changes: Record<string, string | undefined> = {
 		APP_ENV: 'local',
 		NODE_ENV: 'test',
-		TENANCY_DRIVER: 'none',
 		DATABASE_URL: runtimeUrl.href,
 		APP_DATABASE_URL: runtimeUrl.href,
 		OPERATIONS_DATABASE_URL: undefined,
@@ -226,27 +225,26 @@ describe('queue:work command', () => {
 });
 
 describe('schedule commands', () => {
-	async function auditWorkspace(tenancy: 'none' | 'rls') {
-		const db = await postgresWorkspace({
-			TENANCY_DRIVER: tenancy,
-			FEATURE_SIEM_EXPORT: 'true',
-			SIEM_EXPORT_URL: 'http://1.1.1.1/siem-schedule-run',
-		});
+	async function auditWorkspace(workspaces?: true) {
+		const db = await postgresWorkspace(
+			{ FEATURE_SIEM_EXPORT: 'true', SIEM_EXPORT_URL: 'http://1.1.1.1/siem-schedule-run' },
+			workspaces,
+		);
 
 		await db.exec(SCHEDULED_RUN_STATEMENT);
 
 		await db.exec(
-			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
+			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', workspace_id INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
 		);
 		await db.exec(
-			"INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',7,'{}',1,CURRENT_TIMESTAMP)",
+			"INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,workspace_id,created_at) VALUES (1,'task.created','task',7,'{}',1,CURRENT_TIMESTAMP)",
 		);
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			await db.exec(`ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 				ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
-				CREATE POLICY audit_tenant ON audit_log USING
-					(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::bigint);
+				CREATE POLICY audit_workspace ON audit_log USING
+					(workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::bigint);
 				CREATE FUNCTION stamp_export_role() RETURNS trigger LANGUAGE plpgsql AS
 					$$ BEGIN NEW.exported_by=current_user; RETURN NEW; END $$;
 				CREATE TRIGGER stamp_export_role BEFORE UPDATE OF exported_at ON audit_log
@@ -277,7 +275,7 @@ describe('schedule commands', () => {
 			async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 				expect(init?.method).toBe('POST');
 				expect(JSON.parse(String(init?.body))).toMatchObject({
-					events: [{ action: 'task.created', tenant_id: 1 }],
+					events: [{ action: 'task.created', workspace_id: 1 }],
 				});
 
 				return new Response('accepted', { status: 200 });
@@ -290,7 +288,7 @@ describe('schedule commands', () => {
 	}
 
 	test('schedule:list reports each schedule without running any', async () => {
-		const { db, delivered } = await auditWorkspace('none');
+		const { db, delivered } = await auditWorkspace();
 
 		const output = await db.strata('schedule:list', '--json');
 
@@ -307,9 +305,9 @@ describe('schedule commands', () => {
 		]);
 	});
 
-	for (const tenancy of ['none', 'rls'] as const) {
-		test(`schedule:run runs the due tasks and exports pending audit logs under ${tenancy} tenancy`, async () => {
-			const { db, delivered } = await auditWorkspace(tenancy);
+	for (const workspaces of [undefined, true] as const) {
+		test(`schedule:run runs the due tasks and exports pending audit logs ${workspaces ? 'with' : 'without'} workspaces`, async () => {
+			const { db, delivered } = await auditWorkspace(workspaces);
 
 			const output = await db.strata('schedule:run');
 
@@ -321,7 +319,7 @@ describe('schedule commands', () => {
 				[],
 			);
 
-			if (tenancy === 'rls') {
+			if (workspaces) {
 				expect(await db.all('SELECT exported_by FROM audit_log')).toEqual([
 					{ exported_by: db.operationsRole },
 				]);

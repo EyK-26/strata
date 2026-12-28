@@ -57,14 +57,14 @@ const withPassword = (url: string | undefined, port?: string) => {
 };
 
 test.each([
-	['workspace:create main', 'tenant'],
+	['workspace:create main', 'workspaces'],
 	['outbox:failed', 'strata_outbox_delivery'],
 	['outbox:work', 'strata_outbox_delivery'],
 	['queue:monitor', 'failed_job'],
 	['queue:failed', 'failed_job'],
 	['prune', 'auth_one_time_tokens'],
 	[
-		'auth:provision-admin --email a@example.test --name Admin --password-stdin --tenant 1',
+		'auth:provision-admin --email a@example.test --name Admin --password-stdin --workspace 1',
 		'initial_admin_provisioning',
 	],
 ])('%s names the table and login an operations grant is missing for', async (command, table) => {

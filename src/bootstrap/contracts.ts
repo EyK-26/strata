@@ -31,7 +31,7 @@ interface ModuleServices {
 	 * makes one; with workspaces it is also bound to the current one.
 	 */
 	readonly signedUrl: import('./router/types').SignedUrlFor;
-	/** The workspace's members, and new workspaces for the signed-in account, with tenancy "rls". */
+	/** The workspace's members, and new workspaces for the signed-in account, in an application with workspaces. */
 	readonly workspaces: import('./workspaceService').WorkspaceService;
 	/** Stripe customers and subscriptions, with `billing` in `defineApplication`. */
 	readonly billing: import('./integrations/billingService').BillingService;
@@ -40,7 +40,7 @@ interface ModuleServices {
 }
 
 /**
- * Abilities a module grants to workspace roles, which an application with tenancy "rls" has.
+ * Abilities a module grants to workspace roles, in an application with workspaces.
  * A grant names the least role that receives it: `admin` abilities go to workspace
  * administrators and owners, `owner` abilities to owners only. Every workspace role already
  * receives the module's `member` abilities, so there is no `member` entry here.
@@ -53,7 +53,7 @@ interface ModuleWorkspaceAbilities {
 /**
  * Abilities a module grants. `member` abilities go to every signed-in member and to
  * administrators; `admin` abilities go to platform administrators only, and boot refuses them
- * in an RLS application, whose requests carry workspace roles' grants instead;
+ * in an application with workspaces, whose requests carry workspace roles' grants instead;
  * `workspace` abilities go to workspace roles, and boot refuses them in an application without
  * workspaces. Each ability belongs to one owner: the application or one module.
  */
@@ -93,7 +93,7 @@ interface ApplicationCommand {
 	/** Command lines `help` shows. */
 	readonly examples?: readonly string[];
 	run(input: {
-		/** Run against an application database without a tenant. */
+		/** Run against an application database without a workspace. */
 		withDatabase<T>(
 			work: (
 				database: import('#core/database/session').DatabaseSession,

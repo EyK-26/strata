@@ -16,7 +16,7 @@ const features = {
 	cookie: true,
 	token: false,
 	htmlAuth: true,
-	rls: false,
+	workspaces: false,
 	mfa: true,
 	emailVerification: false,
 	passkeys: false,
@@ -64,10 +64,10 @@ test('a selected capability without its page stops route construction and names 
 
 test('workspaces need the pages of their invitations and members too', async () => {
 	await withPages({}, () => {
-		const rls = { ...features, rls: true };
+		const withWorkspaces = { ...features, workspaces: true };
 
 		expect(() =>
-			buildAccountRoutes(stub, stub, stub, rls, { frontend: 'react', root: '/nowhere' }),
+			buildAccountRoutes(stub, stub, stub, withWorkspaces, { frontend: 'react', root: '/nowhere' }),
 		).toThrow('resources/js/pages/auth/invitation.tsx, resources/js/pages/auth/members.tsx');
 	});
 });

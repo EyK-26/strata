@@ -6,7 +6,7 @@ import { enterTransport } from '../helpers/enterTransport';
 
 import { createMockDependencies } from './testHelpers';
 
-test('public document policies do not require auth, membership or tenant services', async () => {
+test('public document policies do not require auth, membership or workspace services', async () => {
 	const output = spyOn(console, 'log').mockImplementation(() => {});
 
 	const kernel = new HttpKernel(createMockDependencies(new ServiceContainer()));

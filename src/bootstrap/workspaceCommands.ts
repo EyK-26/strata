@@ -1,5 +1,5 @@
 import type { TransactionSession } from '#core/database/session';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 /** One DNS label, so that a slug can name a subdomain. */
 function isWorkspaceSlug(slug: unknown): slug is string {
@@ -15,15 +15,15 @@ export { isWorkspaceSlug };
 export async function insertWorkspace(
 	db: TransactionSession,
 	slug: string,
-): Promise<TenantContext> {
+): Promise<WorkspaceContext> {
 	if (!isWorkspaceSlug(slug)) {
 		throw new TypeError(
 			'Workspace slug must contain 1–63 lowercase letters, digits and internal hyphens.',
 		);
 	}
 
-	const [workspace] = await db.execute<TenantContext>({
-		text: 'INSERT INTO tenant (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING RETURNING id, slug',
+	const [workspace] = await db.execute<WorkspaceContext>({
+		text: 'INSERT INTO workspaces (slug) VALUES ($1) ON CONFLICT (slug) DO NOTHING RETURNING id, slug',
 		params: [slug],
 	});
 

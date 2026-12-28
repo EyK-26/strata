@@ -486,7 +486,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				const [replayed] = replayedEntries;
 
 				expect(JSON.parse(required(required(replayed)[1][1]))).toEqual({
-					version: 2,
+					version: 3,
 					name,
 					payload: {},
 					attempts: 0,
@@ -858,7 +858,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 							required((await entries(client, keys[1]))[0])[1][1] ?? '{}',
 						);
 
-						expect(envelope).toEqual({ version: 2, name, payload: {}, attempts: 0, jobId: id });
+						expect(envelope).toEqual({ version: 3, name, payload: {}, attempts: 0, jobId: id });
 						expect((await entries(client, keys[1])).length).toBe(2);
 					});
 					shouldFail = false;
@@ -1207,7 +1207,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(await entries(client, key)).toEqual([]);
 				expect(await promoteStreamRetries(client, key)).toBe(1);
 				expect(JSON.parse(required((await entries(client, key))[0])[1][1] ?? '{}')).toEqual({
-					version: 2,
+					version: 3,
 					...next,
 				});
 			} finally {

@@ -1,4 +1,4 @@
-import { runInCacheScope } from '../cache/tenantCacheScope';
+import { runInCacheScope } from '../cache/workspaceCacheScope';
 import type { CacheLike } from '../contracts/cache';
 import { Job, type JobContext } from '../queue';
 
@@ -34,7 +34,7 @@ class InvalidateCacheTagsJob extends Job<InvalidateCacheTagsPayload> {
 			await cache.tags(...payload.tags).flush();
 		};
 
-		// System jobs run without tenant context, so flush where the write happened.
+		// System jobs run without workspace context, so flush where the write happened.
 		await runInCacheScope(payload.scope, flush);
 	}
 }

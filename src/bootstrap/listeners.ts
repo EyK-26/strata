@@ -22,7 +22,11 @@ import type {
 	DurableListener,
 	DurableListenerContext,
 } from '#core/events/outbox/index';
-import { currentTenant, runWithTenant, tenantContext } from '#core/tenant/tenantContext';
+import {
+	currentWorkspace,
+	runWithWorkspace,
+	workspaceContext,
+} from '#core/workspace/workspaceContext';
 
 import type { ModuleServices } from './contracts';
 import { LISTENABLE_EVENT_BUS_TOKEN, LISTENER_SERVICES_TOKEN } from './eventBusToken';
@@ -57,7 +61,7 @@ function modelHandler<R extends object>(
 ): AfterCommitModelRegistration<R> {
 	return {
 		register(row, schedule, context) {
-			const tenant = currentTenant();
+			const workspace = currentWorkspace();
 
 			const notify = () => {
 				const committed = context();
@@ -68,7 +72,7 @@ function modelHandler<R extends object>(
 			};
 
 			return schedule(async () => {
-				await (tenant ? runWithTenant(tenant, notify) : tenantContext.exit(notify));
+				await (workspace ? runWithWorkspace(workspace, notify) : workspaceContext.exit(notify));
 			});
 		},
 	};

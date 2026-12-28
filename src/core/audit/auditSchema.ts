@@ -1,4 +1,4 @@
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '../tenant/enableTenantRls';
+import { enableWorkspaceRlsSql, RLS_HELPER_SQL } from '../workspace/enableWorkspaceRls';
 
 function auditLogStatements(rls = false): string[] {
 	return [
@@ -13,7 +13,7 @@ function auditLogStatements(rls = false): string[] {
     ip_address TEXT,
     user_agent TEXT,
     checksum TEXT,
-    tenant_id INTEGER,
+    workspace_id INTEGER,
     trace_id TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     exported_at TIMESTAMPTZ
@@ -21,9 +21,9 @@ function auditLogStatements(rls = false): string[] {
 		'CREATE INDEX idx_audit_log_pending ON audit_log (id) WHERE exported_at IS NULL',
 		...(rls
 			? [
-					'CREATE INDEX idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
+					'CREATE INDEX idx_audit_log_workspace_id ON audit_log(workspace_id,id)',
 					RLS_HELPER_SQL,
-					enableTenantRlsSql('audit_log'),
+					enableWorkspaceRlsSql('audit_log'),
 				]
 			: []),
 	];

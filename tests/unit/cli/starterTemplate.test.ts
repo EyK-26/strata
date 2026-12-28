@@ -96,7 +96,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 				TOKEN_HASH_PEPPER: 'cors-fixture-token-pepper-of-sufficient-length',
 				CORS_ALLOWED_ORIGINS: '*',
 			},
-			{ accounts: {} },
+			{ workspaces: false, accounts: {} },
 		),
 	).toThrow(/CORS_ALLOWED_ORIGINS/);
 	expect(env.split('\n').some((line) => line.startsWith('CORS_ADDITIONAL_ALLOWED_HEADERS='))).toBe(

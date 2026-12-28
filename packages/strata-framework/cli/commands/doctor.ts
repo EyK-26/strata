@@ -433,7 +433,7 @@ async function runDoctorChecks(
 	const schema = await health.schemaReport();
 
 	const fix =
-		'Apply the migrations and check the tenant isolation and health hook of defineApplication.';
+		'Apply the migrations and check the workspace isolation and health hook of defineApplication.';
 
 	if (schema.ok) {
 		checks.push(ok('schema'));

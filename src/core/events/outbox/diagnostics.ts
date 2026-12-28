@@ -7,7 +7,7 @@ const failures = {
 		message: 'Stored event payload is invalid or exceeds the configured bound.',
 		permanent: true,
 	},
-	tenant_unresolved: { message: 'The event tenant could not be resolved.', permanent: true },
+	workspace_unresolved: { message: 'The event workspace could not be resolved.', permanent: true },
 	lease_expired: { message: 'Outbox lease expired.', permanent: false },
 	lease_lost: { message: 'Outbox ownership lost.', permanent: false },
 	lease_renewal_failed: { message: 'Outbox lease renewal failed.', permanent: false },
@@ -32,7 +32,7 @@ function isDeliveryFailureCode(value: unknown): value is DeliveryFailureCode {
 class PermanentOutboxFailure extends Error {
 	readonly failure: DeliveryFailure;
 
-	constructor(code: 'invalid_event' | 'invalid_payload' | 'tenant_unresolved') {
+	constructor(code: 'invalid_event' | 'invalid_payload' | 'workspace_unresolved') {
 		const failure = deliveryFailure(code);
 
 		super(failure.message);

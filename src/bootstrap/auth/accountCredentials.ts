@@ -10,7 +10,7 @@ import {
 import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
 import { ValidationError } from '#core/errors/http';
 
-import { type createAccountAccess, establishedTenantId } from './accountAccess';
+import { type createAccountAccess, establishedWorkspaceId } from './accountAccess';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -23,7 +23,7 @@ import type {
 import { isPasswordProof } from './accountPassword';
 
 export function createAccountCredentials(
-	context: Pick<AccountFlowContext, 'roleAbilities' | 'session' | 'tokenTenant' | 'workspace'> &
+	context: Pick<AccountFlowContext, 'roleAbilities' | 'session' | 'tokenWorkspace' | 'workspace'> &
 		AccountQueries<'directory'> &
 		AccountSettings<'passwordConfirmation' | 'tokenExpiryDays' | 'tokenPepper'>,
 	{ apiToken: ApiToken }: Pick<AccountDirectoryDefinition['models'], 'apiToken'>,
@@ -39,7 +39,7 @@ export function createAccountCredentials(
 	/** The abilities a new token may carry, or null without an active workspace membership. */
 	async function tokenGrants(ports: AccountRequestPorts, record: AccountRecord) {
 		return context.workspace
-			? context.workspace.forIssuance(ports.database, ports.established.tenant.id, record)
+			? context.workspace.forIssuance(ports.database, ports.established.workspace.id, record)
 			: context.roleAbilities(record.role);
 	}
 
@@ -71,8 +71,8 @@ export function createAccountCredentials(
 		await identity.runAuthWrite(ports, record.id, async (child) => {
 			await child.database.model(ApiToken).create({
 				user_id: record.id,
-				...(context.tokenTenant
-					? { tenant_id: token.abilities.length ? establishedTenantId(child) : null }
+				...(context.tokenWorkspace
+					? { workspace_id: token.abilities.length ? establishedWorkspaceId(child) : null }
 					: {}),
 				name: token.name,
 				token_hash: hashApiToken(plain, pepper),
@@ -231,7 +231,7 @@ export function createAccountCredentials(
 								token: `token:${item.get('id')}`,
 								name: item.get('name'),
 								abilities: readApiToken(item)?.abilities ?? [],
-								...(context.tokenTenant ? { workspaceId: item.get('tenant_id') } : {}),
+								...(context.tokenWorkspace ? { workspaceId: item.get('workspace_id') } : {}),
 								lastUsedAt: item.get('last_used_at'),
 								expiresAt: item.get('expires_at'),
 							})),

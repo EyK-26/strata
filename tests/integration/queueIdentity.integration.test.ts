@@ -21,18 +21,18 @@ import { createApplication } from '../../src/core/runtime/application';
 import { defined } from '../helpers/defined';
 import { createIdentityQueue } from '../helpers/identityQueue';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
-import { isolateTablesSql } from '../helpers/tenantTables';
+import { isolateTablesSql } from '../helpers/workspaceTables';
 
 const enabled = !!process.env.REDIS_URL && !!process.env.MIGRATION_DATABASE_URL;
 
 const integration = enabled ? test : test.skip;
 
 integration(
-	'Redis Streams handoffs restore actor/tenant in fresh SQL ownership, deny wrong tenant/owner, retry idempotently',
+	'Redis Streams handoffs restore actor/workspace in fresh SQL ownership, deny wrong workspace/owner, retry idempotently',
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
-				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
 			);
 			await fixture.admin.unsafe(isolateTablesSql('queue_entries'));
 			await fixture.admin.unsafe(
@@ -72,7 +72,7 @@ integration(
 
 					const services = createSystemQueueServices(invoke, {
 						handoff,
-						resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }),
+						resolveWorkspace: async (id) => ({ id, slug: `workspace-${id}` }),
 					});
 
 					let handlerCalls = 0;
@@ -83,18 +83,18 @@ integration(
 
 					let first = true;
 
-					class Update extends Job<{ id: number; retry?: boolean; tenant?: number }> {
+					class Update extends Job<{ id: number; retry?: boolean; workspace?: number }> {
 						override readonly maxAttempts = 2;
 						override readonly backoffMs = 0;
 						async handle(
-							payload: { id: number; retry?: boolean; tenant?: number },
+							payload: { id: number; retry?: boolean; workspace?: number },
 							context?: JobContext,
 						) {
 							handlerCalls++;
 							assert.ok(context, 'Expected a job context');
 							logicalIds.push(context.jobId);
 							expect(context?.actor).toEqual({ kind: 'principal', claims: { id: 7 } });
-							expect(context?.tenant).toEqual({ id: 1, slug: 'tenant-1' });
+							expect(context?.workspace).toEqual({ id: 1, slug: 'workspace-1' });
 							expect(context.database).toBeUndefined();
 							expect(context.policy).toBeDefined();
 
@@ -104,7 +104,7 @@ integration(
 								throw new Error('principal required');
 							}
 
-							await defined(context.withTenantDatabase)(async (tx) => {
+							await defined(context.withWorkspaceDatabase)(async (tx) => {
 								const inserted = await tx.execute({
 									text: 'INSERT INTO queue_effects(job_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING job_id',
 									params: [context.jobId],
@@ -154,12 +154,12 @@ integration(
 							{
 								kind: 'request',
 								actor: { kind: 'principal', claims: { id: 7 } },
-								tenant: { id: 1 },
+								workspace: { id: 1 },
 							},
 							() => {
 								producer = createIdentityQueue(queue, registry, handoff, {
 									actor: { kind: 'principal', claims: { id: 7 } },
-									tenant: { id: 1 },
+									workspace: { id: 1 },
 								});
 							},
 						);
@@ -174,13 +174,13 @@ integration(
 							handoff: handoff.seal(
 								'update',
 								{ id: 1, retry: true },
-								{ actor: { kind: 'principal', claims: { id: 7 } }, tenant: { id: 1 } },
+								{ actor: { kind: 'principal', claims: { id: 7 } }, workspace: { id: 1 } },
 							),
 						});
 						expect(await worker.processNext()).toBe(true);
 						expect(handlerCalls).toBe(3);
 						await producer.dispatch(job, { id: 2 });
-						await producer.dispatch(job, { id: 3, tenant: 2 });
+						await producer.dispatch(job, { id: 3, workspace: 2 });
 						expect(await worker.processNext()).toBe(true);
 						expect(await worker.processNext()).toBe(true);
 						const beforeBad = handlerCalls;
@@ -189,7 +189,7 @@ integration(
 
 						const trustedIdentity = {
 							actor: { kind: 'principal' as const, claims: { id: 7 } },
-							tenant: { id: 1 },
+							workspace: { id: 1 },
 						};
 
 						const rawEnvelopes = [

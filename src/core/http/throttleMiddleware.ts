@@ -1,6 +1,6 @@
 import { currentAuthUser } from '../auth/authContext';
 import { HttpError } from '../errors/http';
-import { currentTenant, type TenantContext } from '../tenant/tenantContext';
+import { currentWorkspace, type WorkspaceContext } from '../workspace/workspaceContext';
 
 import { readClientIp, throttleAddressIdentity } from './clientIp';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
@@ -10,7 +10,7 @@ import { webErrorResponse } from './webErrorResponse';
 
 interface ThrottleQuotaContext {
 	readonly request: Request;
-	readonly tenant: TenantContext | null;
+	readonly workspace: WorkspaceContext | null;
 	readonly identity: string;
 	readonly routeTemplate: string;
 	readonly maxAttempts: number;
@@ -96,11 +96,11 @@ function redisThrottleKey(
 	request: Request,
 	prefix: string,
 	identity: string,
-	tenantId: number | null = currentTenant()?.id ?? null,
+	workspaceId: number | null = currentWorkspace()?.id ?? null,
 	namespace = 'strata',
 ): string {
 	const bucket = JSON.stringify([
-		tenantId,
+		workspaceId,
 		requestMethod(request),
 		currentRequestMeta().routeTemplate ?? '__unmatched__',
 		identity,
@@ -150,7 +150,7 @@ function resolveThrottleQuota(
 	const limit = options.quotaPolicy
 		? options.quotaPolicy({
 				request,
-				tenant: currentTenant(),
+				workspace: currentWorkspace(),
 				identity,
 				routeTemplate: currentRequestMeta().routeTemplate ?? '__unmatched__',
 				maxAttempts: options.maxAttempts,
@@ -234,7 +234,7 @@ function createThrottleAdmission(
 }
 
 /**
- * Shared across transports, methods and tenants, with separate address and account limits.
+ * Shared across transports, methods and workspaces, with separate address and account limits.
  * A purpose counts apart from the password. Passkeys cannot be guessed, so the `passkey` window
  * has no total per account: others' attempts on an address never stop its owner. Every other
  * purpose keeps the total, the second-factor code that follows a passkey included.

@@ -162,7 +162,6 @@ try {
 			name,
 			'--yes',
 			'--frontend=react',
-			'--tenancy=none',
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',

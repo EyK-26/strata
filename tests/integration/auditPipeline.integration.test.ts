@@ -12,9 +12,9 @@ import { createServiceToken } from '#core/contracts/token';
 import type { SqlStatement } from '#core/database/driverPorts';
 import type { DatabaseSession } from '#core/database/session';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
-import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
+import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { decide } from '../../packages/create-strata/src/decisions.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
@@ -39,9 +39,9 @@ const refusingDrop = whileTablesEmptySql({
 	statements: ['DROP TABLE audit_log'],
 });
 
-for (const tenancy of ['none', 'rls'] as const) {
+for (const workspaces of [false, true]) {
 	postgresAdminTest(
-		`generated ${tenancy} audit schema, writer and bounded exporter use real PostgreSQL`,
+		`generated audit schema, writer and bounded exporter use real PostgreSQL ${workspaces ? 'with' : 'without'} workspaces`,
 		async () => {
 			const restricted = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
@@ -74,17 +74,17 @@ for (const tenancy of ['none', 'rls'] as const) {
 				runtime.password = credentials.password;
 				const connection = { url: runtime.href, max: 1 };
 
-				const plan = decide({ frontend: 'api', tenancy });
+				const plan = decide({ frontend: 'api', workspaces });
 
 				const generated = createFrameworkSchemaMigration('0001_framework', {
-					rls: plan.rls,
+					rls: plan.workspaces,
 				});
 
 				operations = await createOperationsRole(database.url);
 				await withAdminConnection(connection, database.url, async (selected) => {
 					await generated.up(selected);
 					await createAccountSchemaMigration('0002_account_schema', {
-						rls: plan.rls,
+						rls: plan.workspaces,
 					}).up(selected);
 					// The starter creates 64-bit audit identifiers.
 					expect(
@@ -107,8 +107,8 @@ for (const tenancy of ['none', 'rls'] as const) {
 						role: decodeURIComponent(runtime.username),
 					});
 
-					if (tenancy === 'rls') {
-						await selected.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second')");
+					if (workspaces) {
+						await selected.unsafe("INSERT INTO workspaces(id,slug) VALUES(1,'first'),(2,'second')");
 					}
 				});
 
@@ -196,10 +196,10 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				ids.push(
 					await runWithAuthUser({ isActive: true, authVersion: 0, id: 2147483648 }, () =>
-						runWithTenant({ id: 1, slug: 'first' }, () =>
+						runWithWorkspace({ id: 1, slug: 'first' }, () =>
 							runWithRequestMeta({ ipAddress: '127.0.0.1', userAgent: 'Audit fixture' }, () =>
 								runWithTraceContext({ traceId: 'trace-one', spanId: 'span-one' }, () =>
-									native.tenant(1, (selected) =>
+									native.workspace(1, (selected) =>
 										writeAuditEvent(selected, {
 											action: 'task.created',
 											subjectType: 'task',
@@ -216,7 +216,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(ids[0]).toBe(2147483648);
 				for (let index = 1; index < 7; index++) {
 					ids.push(
-						await native.tenant(1, (selected) =>
+						await native.workspace(1, (selected) =>
 							writeAuditEvent(
 								selected,
 								{
@@ -224,27 +224,27 @@ for (const tenancy of ['none', 'rls'] as const) {
 									subjectType: 'task',
 									payload: { index },
 								},
-								{ tenantId: 1 },
+								{ workspaceId: 1 },
 							),
 						),
 					);
 				}
 
-				const otherId = await native.tenant(2, (selected) =>
+				const otherId = await native.workspace(2, (selected) =>
 					writeAuditEvent(
 						selected,
 						{
 							action: 'task.changed',
 							subjectType: 'task',
 						},
-						{ tenantId: 2 },
+						{ workspaceId: 2 },
 					),
 				);
 
-				const [first] = await native.tenant(1, (selected) =>
+				const [first] = await native.workspace(1, (selected) =>
 					selected.execute<{
 						user_id: string;
-						tenant_id: number;
+						workspace_id: number;
 						trace_id: string;
 						ip_address: string;
 						payload: object;
@@ -255,7 +255,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				expect(first).toMatchObject({
 					user_id: '2147483648',
-					tenant_id: 1,
+					workspace_id: 1,
 					trace_id: 'trace-one',
 					ip_address: '127.0.0.1',
 					payload: { name: 'first', password: '[REDACTED]' },
@@ -265,11 +265,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const rollback = new Error('rollback business and audit transaction');
 
 				await expect(
-					native.tenant(1, async (selected) => {
+					native.workspace(1, async (selected) => {
 						await writeAuditEvent(
 							selected,
 							{ action: 'rollback', subjectType: 'task' },
-							{ tenantId: 1 },
+							{ workspaceId: 1 },
 						);
 						throw rollback;
 					}),
@@ -282,11 +282,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				abortOnInsert = () => abortedWrite.abort(abortedReason);
 				await expect(
-					native.tenant(1, (selected) =>
+					native.workspace(1, (selected) =>
 						writeAuditEvent(
 							selected,
 							{ action: 'cancel.write', subjectType: 'task' },
-							{ tenantId: 1, signal: abortedWrite.signal },
+							{ workspaceId: 1, signal: abortedWrite.signal },
 						),
 					),
 				).rejects.toBe(abortedReason);
@@ -295,11 +295,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const beforeCancelled = statements.length;
 
 				await expect(
-					native.tenant(1, (selected) =>
+					native.workspace(1, (selected) =>
 						writeAuditEvent(
 							selected,
 							{ action: 'cancel.before', subjectType: 'task' },
-							{ tenantId: 1, signal: abortedWrite.signal },
+							{ workspaceId: 1, signal: abortedWrite.signal },
 						),
 					),
 				).rejects.toBe(abortedReason);
@@ -316,16 +316,16 @@ for (const tenancy of ['none', 'rls'] as const) {
 					{ action: 'valid', subjectType: 'task', payload: { value: 'x'.repeat(65537) } },
 				]) {
 					await expect(
-						native.tenant(1, (selected) => writeAuditEvent(selected, event, { tenantId: 1 })),
+						native.workspace(1, (selected) => writeAuditEvent(selected, event, { workspaceId: 1 })),
 					).rejects.toBeInstanceOf(TypeError);
 				}
 
 				await expect(
-					native.tenant(1, (selected) =>
+					native.workspace(1, (selected) =>
 						writeAuditEvent(
 							selected,
 							{ action: 'valid', subjectType: 'task' },
-							{ tenantId: 1, traceId: 'invalid\ntrace' },
+							{ workspaceId: 1, traceId: 'invalid\ntrace' },
 						),
 					),
 				).rejects.toBeInstanceOf(TypeError);
@@ -339,11 +339,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 				});
 				try {
 					await expect(
-						native.tenant(1, (selected) =>
+						native.workspace(1, (selected) =>
 							writeAuditEvent(
 								selected,
 								{ action: 'ignored', subjectType: 'task' },
-								{ tenantId: 1 },
+								{ workspaceId: 1 },
 							),
 						),
 					).rejects.toThrow('Audit event insertion returned no receipt.');
@@ -359,11 +359,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 				});
 				try {
 					await expect(
-						native.tenant(1, (selected) =>
+						native.workspace(1, (selected) =>
 							writeAuditEvent(
 								selected,
 								{ action: 'oversized.receipt', subjectType: 'task' },
-								{ tenantId: 1 },
+								{ workspaceId: 1 },
 							),
 						),
 					).rejects.toThrow('Audit event identifier cannot be represented as a safe integer.');
@@ -374,7 +374,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					});
 				}
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					const visible = await native.run((selected) =>
 						selected.execute({
 							text: 'SELECT id FROM audit_log',
@@ -384,18 +384,18 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 					expect(visible).toHaveLength(0);
 					await expect(
-						native.tenant(1, (selected) =>
+						native.workspace(1, (selected) =>
 							writeAuditEvent(
 								selected,
 								{
-									action: 'wrong.tenant',
+									action: 'wrong.workspace',
 									subjectType: 'task',
 								},
-								{ tenantId: 2 },
+								{ workspaceId: 2 },
 							),
 						),
 					).rejects.toThrow();
-					await acknowledgeAuditLogs((work) => native.tenant(1, work), [ids[0] ?? 0, otherId]);
+					await acknowledgeAuditLogs((work) => native.workspace(1, work), [ids[0] ?? 0, otherId]);
 					expect(await pending()).toBe(7);
 					const [other] = await runSql((selected) =>
 						selected.execute<{ exported_at: Date | null }>({
@@ -410,7 +410,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					);
 				}
 
-				if (tenancy === 'rls') {
+				if (workspaces) {
 					const runtimeRole = decodeURIComponent(runtime.username).replaceAll('"', '""');
 
 					const migrationRole = decodeURIComponent(new URL(database.url).username).replaceAll(
@@ -530,16 +530,16 @@ for (const tenancy of ['none', 'rls'] as const) {
 				// exports as exact decimal text and does not block the rows behind it.
 				await runSql((selected) =>
 					selected.execute({
-						text: "INSERT INTO audit_log (action, subject_type, user_id, subject_id, tenant_id) VALUES ('external.wide', 'task', 9007199254740993, 9223372036854775807, 1)",
+						text: "INSERT INTO audit_log (action, subject_type, user_id, subject_id, workspace_id) VALUES ('external.wide', 'task', 9007199254740993, 9223372036854775807, 1)",
 						params: [],
 					}),
 				);
 				for (let index = 0; index < 2; index++) {
-					await native.tenant(1, (selected) =>
+					await native.workspace(1, (selected) =>
 						writeAuditEvent(
 							selected,
 							{ action: 'after.wide', subjectType: 'task', subjectId: 7 },
-							{ tenantId: 1 },
+							{ workspaceId: 1 },
 						),
 					);
 				}
@@ -568,14 +568,14 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(await pending()).toBe(0);
 
 				for (let index = 0; index < 4; index++) {
-					await native.tenant(1, (selected) =>
+					await native.workspace(1, (selected) =>
 						writeAuditEvent(
 							selected,
 							{
 								action: 'cancel.pending',
 								subjectType: 'task',
 							},
-							{ tenantId: 1 },
+							{ workspaceId: 1 },
 						),
 					);
 				}
@@ -618,7 +618,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						);
 
 						expect(after?.value).toBe(before?.value);
-						for (const statement of auditLogStatements(tenancy === 'rls')) {
+						for (const statement of auditLogStatements(workspaces)) {
 							await transaction.unsafe(statement);
 						}
 

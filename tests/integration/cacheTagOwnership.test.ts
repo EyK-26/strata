@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { createCacheStore } from '#core/cache/createCacheStore';
 import type { CacheStore } from '#core/cache/store';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 /**
  * An entry's tags are the tags of the write that stored its value. A later write replaces
@@ -21,8 +21,8 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
-const inTenant = <T>(work: () => Promise<T>): Promise<T> =>
-	Promise.resolve(runWithTenant({ id: 5, slug: 'five' }, work));
+const inWorkspace = <T>(work: () => Promise<T>): Promise<T> =>
+	Promise.resolve(runWithWorkspace({ id: 5, slug: 'five' }, work));
 
 const outside = <T>(work: () => Promise<T>): Promise<T> => work();
 
@@ -35,15 +35,15 @@ for (const driver of ['array', 'redis'] as const) {
 	suite(`${driver} cache tag ownership`, () => {
 		async function usingStore(
 			run: (cache: CacheStore) => Promise<void>,
-			tenantScoped = true,
+			workspaceScoped = true,
 		): Promise<void> {
 			const cache = createCacheStore({
 				driver,
 				ttlMs: 60_000,
 				maxEntries: 100,
 				redisUrl,
-				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v6:`,
-				tenantScoped,
+				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v7:`,
+				workspaceScoped,
 			});
 
 			try {
@@ -58,8 +58,8 @@ for (const driver of ['array', 'redis'] as const) {
 		}
 
 		for (const [where, within] of [
-			['outside a tenant', outside],
-			['inside a tenant', inTenant],
+			['outside a workspace', outside],
+			['inside a workspace', inWorkspace],
 		] as const) {
 			test(`a write replaces the tags of the value it overwrites (${where})`, async () => {
 				await usingStore((cache) =>
@@ -128,8 +128,8 @@ for (const driver of ['array', 'redis'] as const) {
 				await cache.set('wide', 1, null, tags('t', 32));
 				await expect(cache.set('wide', 1, null, tags('t', 33))).rejects.toThrow(entryLimit);
 				await expect(
-					inTenant(() => cache.getOrSetTagged('wide', async () => 1, tags('t', 16))),
-				).rejects.toThrow('Tenant-scoped cache entries support at most 15 tags');
+					inWorkspace(() => cache.getOrSetTagged('wide', async () => 1, tags('t', 16))),
+				).rejects.toThrow('Workspace-scoped cache entries support at most 15 tags');
 			});
 
 			await usingStore(async (cache) => {
@@ -143,17 +143,17 @@ for (const driver of ['array', 'redis'] as const) {
 			}, false);
 		});
 
-		const keyLimit = 'Cache keys support at most 4064 UTF-8 bytes in a tenant-scoped cache.';
+		const keyLimit = 'Cache keys support at most 4064 UTF-8 bytes in a workspace-scoped cache.';
 
-		const tagLimit = 'Cache tags support at most 992 UTF-8 bytes in a tenant-scoped cache.';
+		const tagLimit = 'Cache tags support at most 992 UTF-8 bytes in a workspace-scoped cache.';
 
 		const malformed = 'Cache keys and tags must be well-formed Unicode (no lone surrogates).';
 
 		const loneSurrogate = '\u{1F600}'.slice(0, 1);
 
 		for (const [where, within] of [
-			['outside a tenant', outside],
-			['inside a tenant', inTenant],
+			['outside a workspace', outside],
+			['inside a workspace', inWorkspace],
 		] as const) {
 			test(`keys up to the documented limit are stored and flushed, longer ones refused (${where})`, async () => {
 				await usingStore((cache) =>

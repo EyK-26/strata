@@ -40,10 +40,9 @@ const ENV_KEYS = [
 	'APP_ENV',
 	'FRONTEND_MODE',
 	'AUTH_DEV_HEADERS',
-	'TENANCY_DRIVER',
 	'SESSION_SECRET',
 	'SCIM_BEARER_TOKEN',
-	'SCIM_TENANT_TOKENS',
+	'SCIM_WORKSPACE_TOKENS',
 	'TOKEN_HASH_PEPPER',
 	'KMS_ENCRYPTION_KEYRING',
 	'MAIL_DRIVER',
@@ -142,7 +141,7 @@ describe('starter security flows', () => {
 			'sec-sql',
 			'--frontend=react',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--scim',
 			'--yes',
 		]);
@@ -164,7 +163,7 @@ describe('starter security flows', () => {
 			'sec-boot',
 			'--frontend=react',
 			'--api-tokens',
-			'--tenancy=rls',
+			'--workspaces',
 			'--scim',
 			'--registration',
 			'--yes',
@@ -196,12 +195,11 @@ describe('starter security flows', () => {
 		process.env.OPERATIONS_DATABASE_URL = operationsUrl.href;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
-		process.env.TENANCY_DRIVER = 'rls';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
 		process.env.SCIM_BEARER_TOKEN = '';
-		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token,2:tenant-two-scim-token';
+		process.env.SCIM_WORKSPACE_TOKENS = '1:workspace-one-scim-token,2:workspace-two-scim-token';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 		process.env.APP_KEY_PREFIX = 'secboot';
@@ -258,10 +256,10 @@ describe('starter security flows', () => {
 
 				expect(
 					await database.execute({
-						text: 'SELECT tenant_id, status FROM workspace_memberships WHERE user_id = $1',
+						text: 'SELECT workspace_id, status FROM workspace_memberships WHERE user_id = $1',
 						params: [first.id],
 					}),
-				).toEqual([{ tenant_id: 1, status: 'active' }]);
+				).toEqual([{ workspace_id: 1, status: 'active' }]);
 				expect(await verifyPassword('FactoryPassword!123', stored?.get('password'))).toBe(true);
 				expect(stored?.toArray()).not.toHaveProperty('password');
 			});
@@ -269,7 +267,7 @@ describe('starter security flows', () => {
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.second-workspace' } },
 				async ({ database }: ExecutionPersistence) => {
 					await database.execute({
-						text: "INSERT INTO tenant(id,slug) VALUES(2,'other')",
+						text: "INSERT INTO workspaces(id,slug) VALUES(2,'other')",
 						params: [],
 					});
 				},
@@ -350,11 +348,11 @@ describe('starter security flows', () => {
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.registration-membership' } },
 				async ({ database }: ExecutionPersistence) => {
 					const rows = await database.execute({
-						text: 'SELECT m.tenant_id FROM users u LEFT JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
+						text: 'SELECT m.workspace_id FROM users u LEFT JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
 						params: ['public-account@example.test'],
 					});
 
-					expect(rows).toEqual([{ tenant_id: null }]);
+					expect(rows).toEqual([{ workspace_id: null }]);
 				},
 			);
 
@@ -368,9 +366,9 @@ describe('starter security flows', () => {
 			).toBe(401);
 			const scimUsers = `${origin}/scim/v2/Users`;
 
-			const workspaceOne = { authorization: 'Bearer tenant-one-scim-token' };
+			const workspaceOne = { authorization: 'Bearer workspace-one-scim-token' };
 
-			const workspaceTwo = { authorization: 'Bearer tenant-two-scim-token' };
+			const workspaceTwo = { authorization: 'Bearer workspace-two-scim-token' };
 
 			const provisioned = await fetch(scimUsers, {
 				method: 'POST',

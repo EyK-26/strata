@@ -252,7 +252,7 @@ try {
 			join(root, 'packages/create-strata/cli.ts'),
 			appName,
 			'--frontend=react',
-			'--tenancy=rls',
+			'--workspaces',
 			'--registration',
 			'--cache=redis',
 			'--queue=redis',
@@ -419,10 +419,10 @@ GRANT CONNECT ON DATABASE acceptance TO app_runtime, app_operations;
 			databaseName,
 			`
 GRANT USAGE ON SCHEMA public TO app_operations;
-GRANT SELECT (id, slug, status) ON tenant TO app_operations;
+GRANT SELECT (id, slug, status) ON workspaces TO app_operations;
 GRANT SELECT, INSERT, UPDATE, DELETE ON failed_job TO app_operations;
 GRANT USAGE ON failed_job_id_seq TO app_operations;
-INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
+INSERT INTO workspaces (slug) VALUES ('default') RETURNING id;
 `,
 		);
 

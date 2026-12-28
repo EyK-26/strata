@@ -1,4 +1,4 @@
-/** A member's role in an organization. */
-type OrganizationMemberRole = 'owner' | 'admin' | 'member';
+/** A member's role in a workspace. */
+type WorkspaceRole = 'owner' | 'admin' | 'member';
 
-export type { OrganizationMemberRole };
+export type { WorkspaceRole };

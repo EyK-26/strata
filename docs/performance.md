@@ -1,6 +1,6 @@
 # Performance
 
-Measure your own application on hardware like production. Strata gives no throughput promise: your queries, your database and your machine decide it.
+Measure your own application on hardware like production. Your queries, database and machine decide the throughput.
 
 ## Measure a route
 
@@ -32,7 +32,7 @@ test('listing products costs one query', async () => {
 });
 ```
 
-`DB.detectNPlusOne(work)` fails when one `SELECT` repeats, and `DB.withQueryMetrics` counts statements. Tests use the test database, see [testing](testing.md). `Product.query().explain({ analyze: true })` shows PostgreSQL's plan.
+`DB.detectNPlusOne(work)` fails when one `SELECT` repeats, and `DB.withQueryMetrics` counts statements. `Product.query().explain({ analyze: true })` shows PostgreSQL's plan.
 
 ## Common fixes
 

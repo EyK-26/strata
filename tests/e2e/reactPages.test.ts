@@ -48,7 +48,7 @@ async function migrationsIn(directory: string): Promise<void> {
 			`export default defineMigration({\n` +
 			`  name: '0002_projects',\n` +
 			`  up(schema) {\n` +
-			`    schema.createTenantTable('projects', (table) => {\n` +
+			`    schema.createWorkspaceTable('projects', (table) => {\n` +
 			`      table.id();\n` +
 			`      table.text('name');\n` +
 			`      table.text('cover').nullable();\n` +
@@ -121,7 +121,7 @@ beforeAll(async () => {
 			);
 
 			await fixture.admin.unsafe(
-				"INSERT INTO tenant (id, slug) VALUES (1, 'first') ON CONFLICT DO NOTHING",
+				"INSERT INTO workspaces (id, slug) VALUES (1, 'first') ON CONFLICT DO NOTHING",
 			);
 			admin = fixture.admin;
 			browser = await launchChromium();
@@ -145,7 +145,7 @@ async function seed(...names: string[]): Promise<void> {
 	await admin.unsafe('TRUNCATE projects RESTART IDENTITY');
 
 	for (const name of names) {
-		await admin.unsafe('INSERT INTO projects (name, tenant_id) VALUES ($1, 1)', [name]);
+		await admin.unsafe('INSERT INTO projects (name, workspace_id) VALUES ($1, 1)', [name]);
 	}
 }
 

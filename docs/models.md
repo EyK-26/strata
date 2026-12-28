@@ -56,7 +56,7 @@ export default {
 
 Run it with `bun strata article:demo` after a [migration](migrations.md) creates the table. With workspaces, use `withWorkspace("1", ...)` instead of `withDatabase`.
 
-Generate a model with `bun strata make:model Article -m --fields="title:string,body:text"`. `bun strata model:check` compares every model with its table, and `bun strata model:sync Article` rewrites the fields from the table. A [workspace table](workspaces.md#add-a-workspace-table)'s `tenant_id` needs no field.
+Generate a model with `bun strata make:model Article -m --fields="title:string,body:text"`. `bun strata model:check` compares every model with its table, and `bun strata model:sync Article` rewrites the fields from the table. A [workspace table](workspaces.md#add-a-workspace-table)'s `workspace_id` needs no field.
 
 ## Declaration
 

@@ -43,11 +43,11 @@ class RecordRunJob extends Job<{ id: number; fail?: boolean }> {
 }
 
 function queueApplication(
-	input: Pick<ApplicationInput, 'tenancy' | 'auth' | 'register' | 'logging'> = {},
+	input: Pick<ApplicationInput, 'workspaces' | 'auth' | 'register' | 'logging'> = {},
 ) {
 	return defineApplication({
 		name: 'queue-application',
-		tenancy: input.tenancy,
+		workspaces: input.workspaces,
 		auth: input.auth,
 		logging: input.logging,
 		register: {
@@ -67,12 +67,12 @@ function queueApplication(
 
 /** The same application with workspaces under row-level security, which needs accounts. */
 const rlsQueueApplication = queueApplication({
-	tenancy: 'rls',
+	workspaces: true,
 	auth: defineAuth({ model: User, mfa: false }),
 });
 
 /** A directory whose src/app.ts exports the application, for the `strata` commands. */
-async function createQueueApplicationRoot(tenancy?: 'rls') {
+async function createQueueApplicationRoot(workspaces?: true) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-queue-application-'));
 
 	const helper = JSON.stringify(import.meta.path);
@@ -80,7 +80,7 @@ async function createQueueApplicationRoot(tenancy?: 'rls') {
 	await mkdir(join(root, 'src'), { recursive: true });
 	await writeFile(
 		join(root, 'src/app.ts'),
-		tenancy === 'rls'
+		workspaces
 			? `import { rlsQueueApplication as app } from ${helper};\n\nexport default app;\n`
 			: `import { queueApplication } from ${helper};\n\nexport default queueApplication();\n`,
 	);

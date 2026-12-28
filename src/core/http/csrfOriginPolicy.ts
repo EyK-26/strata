@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 
 import { ForbiddenError } from '../errors/http';
-import { publicTenantAuthority } from '../tenant/publicTenantHost';
+import { publicWorkspaceAuthority } from '../workspace/publicWorkspaceHost';
 
 function parseAuthority(authority: string | null, protocol: string): string | null {
 	if (!authority || authority.endsWith(':') || /[\s\\/@?#%,*]/.test(authority)) {
@@ -92,7 +92,7 @@ function createCsrfOriginPolicy(value: unknown) {
 	};
 }
 
-/** The public origin of the host the request was sent to, as tenancy reads the host. */
+/** The public origin of the host the request was sent to, as the workspace lookup reads it. */
 interface RequestOrigins {
 	/** With APP_URL's port, as the links of a workspace are built: a proxy may pass on another. */
 	readonly linked: string;
@@ -104,7 +104,7 @@ interface RequestOrigins {
 function requestOrigins(appOrigin: string, request: Request): RequestOrigins | null {
 	const linked = new URL(appOrigin);
 
-	const sent = parseOrigin(`${linked.protocol}//${publicTenantAuthority(request)}`, false);
+	const sent = parseOrigin(`${linked.protocol}//${publicWorkspaceAuthority(request)}`, false);
 
 	if (sent === null) {
 		return null;

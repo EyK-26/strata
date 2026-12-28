@@ -20,10 +20,10 @@ import { withQueuePersistence } from '../helpers/queuePersistence';
 
 const identity = {
 	actor: { kind: 'principal' as const, claims: { id: 7, role: 'member' } },
-	tenant: { id: 11 },
+	workspace: { id: 11 },
 };
 
-const resolveTenant = async (id: number) => ({ id, slug: `tenant-${id}` });
+const resolveWorkspace = async (id: number) => ({ id, slug: `workspace-${id}` });
 
 const key = new Uint8Array(32).fill(71);
 
@@ -50,7 +50,7 @@ describe('authenticated queue identity handoff', () => {
 						return work(ports);
 					});
 				},
-				{ handoff, resolveTenant },
+				{ handoff, resolveWorkspace },
 			);
 
 			const registry = new JobRegistry();
@@ -66,7 +66,7 @@ describe('authenticated queue identity handoff', () => {
 				) {
 					expect(payload.value).toBe(3);
 					expect(context?.database).toBeUndefined();
-					expect(context?.withTenantDatabase).toBeUndefined();
+					expect(context?.withWorkspaceDatabase).toBeUndefined();
 					ids.push(defined(context).jobId);
 
 					if (++attempts === 1) {
@@ -88,7 +88,7 @@ describe('authenticated queue identity handoff', () => {
 			expect(new Set(ids).size).toBe(1);
 			expect(envelopes).toHaveLength(2);
 			for (const envelope of envelopes) {
-				expect({ actor: envelope.actor, tenant: envelope.tenant }).toEqual(identity);
+				expect({ actor: envelope.actor, workspace: envelope.workspace }).toEqual(identity);
 			}
 
 			expect(sessions[0]).not.toBe(sessions[1]);
@@ -143,13 +143,13 @@ describe('authenticated queue identity handoff', () => {
 				'null',
 				'[]',
 				'"handoff"',
-				JSON.stringify({ ...body, version: 1 }),
-				JSON.stringify({ ...body, version: 3 }),
+				JSON.stringify({ ...body, version: 2 }),
+				JSON.stringify({ ...body, version: 4 }),
 				JSON.stringify({ ...body, extra: true }),
 				JSON.stringify({ ...body, identity: { actor: { kind: 'principal', claims: [] } } }),
-				JSON.stringify({ ...body, identity: { ...identity, tenant: [] } }),
-				JSON.stringify({ ...body, identity: { ...identity, tenant: { id: '11', slug: 'x' } } }),
-				JSON.stringify({ ...body, identity: { ...identity, tenant: { slug: 'x' } } }),
+				JSON.stringify({ ...body, identity: { ...identity, workspace: [] } }),
+				JSON.stringify({ ...body, identity: { ...identity, workspace: { id: '11', slug: 'x' } } }),
+				JSON.stringify({ ...body, identity: { ...identity, workspace: { slug: 'x' } } }),
 				JSON.stringify({ ...body, identity: { ...identity, kind: 'request' } }),
 				JSON.stringify({ ...body, identity: { ...identity, scope: 'forbidden' } }),
 			].map((raw) => ({ ...good, handoff: signedRaw(raw) }));
@@ -160,7 +160,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{ handoff, resolveTenant },
+				{ handoff, resolveWorkspace },
 			);
 
 			for (const bad of [
@@ -193,7 +193,7 @@ describe('authenticated queue identity handoff', () => {
 				).toMatchObject(refused);
 			}
 
-			// A valid signature cannot make an expanded tenant a valid tenant reference.
+			// A valid signature cannot make an expanded workspace a valid workspace reference.
 			const expanded = {
 				...good,
 				handoff: signedRaw(
@@ -201,7 +201,7 @@ describe('authenticated queue identity handoff', () => {
 						...body,
 						identity: {
 							...identity,
-							tenant: { id: 11, slug: 'eleven', metadata: { plan: 'pro' } },
+							workspace: { id: 11, slug: 'eleven', metadata: { plan: 'pro' } },
 						},
 					}),
 				),
@@ -247,7 +247,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{ handoff, systemJobs: ['work'], resolveTenant },
+				{ handoff, systemJobs: ['work'], resolveWorkspace },
 			);
 
 			const registry = new JobRegistry();
@@ -337,7 +337,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{ handoff, resolveTenant },
+				{ handoff, resolveWorkspace },
 			);
 
 			const observed: object[] = [];
@@ -476,14 +476,14 @@ describe('authenticated queue identity handoff', () => {
 		expect(() => handoff.seal('work', {}, accessorIdentity)).toThrow('accessors');
 		expect(reads).toBe(0);
 		expect(() => handoff.seal('work', {}, { ...identity, kind: 'request' } as never)).toThrow(
-			'Queue identity must contain only actor and tenant data.',
+			'Queue identity must contain only actor and workspace data.',
 		);
 		expect(() =>
 			createSystemQueueServices(
 				async () => {
 					throw new Error('must not invoke');
 				},
-				{ handoff, systemJobs: [''], resolveTenant },
+				{ handoff, systemJobs: [''], resolveWorkspace },
 			),
 		).toThrow('explicit job names');
 		const token = handoff.seal('work', {}, identity);

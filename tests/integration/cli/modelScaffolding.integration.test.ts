@@ -40,22 +40,23 @@ describeScaffoldedApps('model scaffolding', (project) => {
 		await httpTests();
 
 		// Each workspace then has a host of its own, and the generated tests still pass.
-		if (project.profile.tenancy === 'rls') {
+		if (project.profile.workspaces) {
 			const path = join(project.app.directory, 'src/app.ts');
 
 			const source = await readFile(path, 'utf8');
 
-			const start = 'export default defineApplication({\n';
+			const hosted = source.replace('workspaces: true,', 'workspaces: { subdomains: true },');
 
-			expect(source).toContain(start);
-			await writeFile(path, source.replace(start, `${start}\ttenants: { subdomains: true },\n`));
+			expect(hosted).not.toBe(source);
+			await writeFile(path, hosted);
+			await typeCheck();
 			await httpTests();
 			await writeFile(path, source);
 		}
 	});
 
-	test('a tenant foreign key the schema check rejects is explained without --verbose', async () => {
-		if (project.profile.tenancy !== 'rls') {
+	test('a workspace foreign key the schema check rejects is explained without --verbose', async () => {
+		if (!project.profile.workspaces) {
 			return;
 		}
 
@@ -68,7 +69,7 @@ describeScaffoldedApps('model scaffolding', (project) => {
 export default defineMigration({
   name: "0200_unpaired",
   up(schema) {
-    schema.createTenantTable("unpaireds", (table) => {
+    schema.createWorkspaceTable("unpaireds", (table) => {
       table.id();
       table.foreignId("parent_id").nullable().constrained("unpaireds");
     });
@@ -83,7 +84,7 @@ export default defineMigration({
 
 		expect(refused.code).toBe(1);
 		expect(refused.stderr).toContain(
-			'foreign key between tenant tables must pair their tenant_id columns',
+			'foreign key between workspace tables must pair their workspace_id columns',
 		);
 		await rm(path);
 		await testSql(project.app.env.MIGRATION_DATABASE_URL, 'DROP TABLE IF EXISTS unpaireds');
@@ -106,7 +107,7 @@ export default defineMigration({
 		await succeed('migrate', '--test');
 		await httpTests();
 
-		if (project.profile.tenancy !== 'rls') {
+		if (!project.profile.workspaces) {
 			return;
 		}
 
@@ -114,14 +115,14 @@ export default defineMigration({
 		const sql = new SQL({ ...postgresUrlOptions(project.database.url), max: 1 });
 
 		try {
-			await sql.unsafe("INSERT INTO tenant (slug) VALUES ('home') ON CONFLICT DO NOTHING");
+			await sql.unsafe("INSERT INTO workspaces (slug) VALUES ('home') ON CONFLICT DO NOTHING");
 			await sql.unsafe(`WITH guest AS (
   INSERT INTO users (id, name, email, email_lookup, password)
   VALUES (900001, 'Guest', 'guest@example.test', 'guest-lookup', 'x')
   RETURNING id
 )
-INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-SELECT t.id, guest.id, 'member', 'active' FROM guest, tenant t WHERE t.slug = 'home' OR t.id = 1`);
+INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
+SELECT t.id, guest.id, 'member', 'active' FROM guest, workspaces t WHERE t.slug = 'home' OR t.id = 1`);
 		} finally {
 			await sql.close();
 		}
@@ -138,8 +139,8 @@ SELECT t.id, guest.id, 'member', 'active' FROM guest, tenant t WHERE t.slug = 'h
 SELECT v.id, 'Outsider', v.id || '@example.test', 'lookup-' || v.id, 'x'
 FROM (VALUES (900002), (900003)) v(id)`);
 			await outsiders.unsafe(
-				`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-SELECT id, 900002, 'member', 'active' FROM tenant WHERE slug = 'home'
+				`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
+SELECT id, 900002, 'member', 'active' FROM workspaces WHERE slug = 'home'
 UNION ALL SELECT 1, 900003, 'member', 'suspended'`,
 			);
 		} finally {
@@ -239,7 +240,7 @@ UNION ALL SELECT 1, 900003, 'member', 'suspended'`,
 	});
 
 	test('a reference to a string, uuid or bigint key migrates, checks and passes', async () => {
-		const rls = project.profile.tenancy === 'rls';
+		const rls = project.profile.workspaces;
 
 		const migrations = join(project.app.directory, 'src/db/migrations');
 

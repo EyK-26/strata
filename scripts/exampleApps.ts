@@ -8,7 +8,7 @@ const EXAMPLE_APPS: Readonly<Record<ExampleAppId, Flags>> = {
 	'strata-team': { cache: 'redis', queue: 'redis', metrics: true },
 	'strata-enterprise': {
 		'api-tokens': true,
-		tenancy: 'rls',
+		workspaces: true,
 		cache: 'redis',
 		queue: 'redis',
 		mail: 'smtp',

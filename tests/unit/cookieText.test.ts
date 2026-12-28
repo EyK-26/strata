@@ -70,7 +70,7 @@ function sessionStoreCookies(production: boolean): readonly string[] {
 		policy: {} as never,
 		secret,
 		production,
-		rls: false,
+		workspaces: false,
 		cookieName: 'shop_session',
 	});
 

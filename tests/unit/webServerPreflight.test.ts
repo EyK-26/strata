@@ -16,14 +16,13 @@ import { bunRoutes, serve } from '../helpers/openServer';
 
 import { createMockDependencies } from './testHelpers';
 
-const keys = ['CORS_ALLOWED_ORIGINS', 'CORS_ADDITIONAL_ALLOWED_HEADERS', 'TENANCY_DRIVER'];
+const keys = ['CORS_ALLOWED_ORIGINS', 'CORS_ADDITIONAL_ALLOWED_HEADERS'];
 
 const previous = keys.map((key) => process.env[key]);
 
 beforeEach(() => {
 	process.env.CORS_ALLOWED_ORIGINS = 'https://client.example';
 	process.env.CORS_ADDITIONAL_ALLOWED_HEADERS = 'Idempotency-Key';
-	process.env.TENANCY_DRIVER = 'none';
 });
 afterEach(() => {
 	keys.forEach((key, index) => {

@@ -5,9 +5,8 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const fixture = await createGeneratedSecurityApp('none', [
+const fixture = await createGeneratedSecurityApp(false, [
 	'--frontend=react',
-	'--tenancy=none',
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
@@ -19,7 +18,6 @@ const env = {
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
-	TENANCY_DRIVER: 'none',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',

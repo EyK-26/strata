@@ -284,7 +284,7 @@ function wallTime(time: string) {
 	return `${Number(time.slice(3))} ${Number(time.slice(0, 2))}`;
 }
 
-/** Calendar expressions usable with command, task and forEachTenant. */
+/** Calendar expressions usable with command, task and forEachWorkspace. */
 export const every = Object.freeze({
 	minutes(step: number) {
 		if (60 % bounded(step, 1, 59, 'minute interval') !== 0) {

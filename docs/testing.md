@@ -80,7 +80,7 @@ that is no member of the workspace), `verified`, `mfa`,
 `app.actingAs(user)` is a signed-in client. `actingAs(user, { abilities: ['products:list'] })`
 sends an API token with those abilities.
 
-With [`tenants.subdomains`](workspaces.md), the client of a user of another workspace sends to that
+With [`workspaces.subdomains`](workspaces.md), the client of a user of another workspace sends to that
 workspace's subdomain, and `app.visiting('acme')` is a guest there; it takes a slug, an id or what
 `app.workspace()` returns.
 

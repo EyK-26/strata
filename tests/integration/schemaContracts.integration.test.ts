@@ -32,30 +32,30 @@ databaseTest(
 			db = new SQL(postgresUrlOptions(target.href));
 			await Schema.run(db, (schema) => {
 				schema.create('orders', (table) => {
-					table.integer('tenant_id');
+					table.integer('workspace_id');
 					table.integer('id');
-					table.unique(['tenant_id', 'id'], 'order_identity');
+					table.unique(['workspace_id', 'id'], 'order_identity');
 				});
 				schema.create('payments', (table) => {
 					table.text('id').primary();
-					table.integer('tenant_id');
+					table.integer('workspace_id');
 					table.integer('order_id');
 					table.string('note', 500);
 					table.text('provider_key');
 					table.unique('provider_key', 'provider_identity');
-					table.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id'], {
+					table.foreignKey(['workspace_id', 'order_id'], 'orders', ['workspace_id', 'id'], {
 						name: 'payment_binding',
 					});
-					table.check('order_id > 0 AND tenant_id > 0', 'positive_identity');
+					table.check('order_id > 0 AND workspace_id > 0', 'positive_identity');
 				});
 			});
 			await db.unsafe('INSERT INTO orders VALUES (1,1),(2,2)');
 			const connection = db;
 
-			const insert = (id: string, tenant: number, order: number, note: string, key: string) =>
+			const insert = (id: string, workspace: number, order: number, note: string, key: string) =>
 				connection.unsafe('INSERT INTO payments VALUES ($1,$2,$3,$4,$5)', [
 					id,
-					tenant,
+					workspace,
 					order,
 					note,
 					key,
@@ -107,17 +107,17 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 async function createBindings(db: MigrationDatabase) {
 	await Schema.run(db, (schema) => {
 		schema.create('parent', (table) => {
-			table.integer('tenant_id');
+			table.integer('workspace_id');
 			table.integer('id');
-			table.unique(['tenant_id', 'id'], 'parent_identity');
+			table.unique(['workspace_id', 'id'], 'parent_identity');
 		});
 		schema.create('child', (table) => {
-			table.integer('tenant_id');
+			table.integer('workspace_id');
 			table.integer('parent_id');
 			table.string('provider_key', 100);
 			table.unique('provider_key', 'child_identity');
-			table.foreignKey(['tenant_id', 'parent_id'], 'parent', ['tenant_id', 'id']);
-			table.check('tenant_id > 0', 'positive_tenant');
+			table.foreignKey(['workspace_id', 'parent_id'], 'parent', ['workspace_id', 'id']);
+			table.check('workspace_id > 0', 'positive_workspace');
 			table.index('parent_id', { name: 'child_lookup' });
 		});
 	});
@@ -141,7 +141,7 @@ test('PostgreSQL enforces generated composite bindings, uniqueness, checks and i
 			);
 			await assert.rejects(
 				() => db.unsafe("INSERT INTO child VALUES (0,0,'other')"),
-				/positive_tenant/,
+				/positive_workspace/,
 			);
 			expect(
 				Array.from(

@@ -25,9 +25,9 @@ const bindings = createSqlOutboxBindings({
 		connection: 'operations',
 		invoke: (input, work) => createPersistenceInvocation(application, operationsToken)(input, work),
 	},
-	tenancy: 'rls',
+	workspaces: true,
 	leaseMs: 300,
-	resolveTenant: async () => ({ id: 101, slug: 'outbox', plan: 'free', region: 'eu' as const }),
+	resolveWorkspace: async () => ({ id: 101, slug: 'outbox', plan: 'free', region: 'eu' as const }),
 	listeners: [
 		{
 			name: 'effect',

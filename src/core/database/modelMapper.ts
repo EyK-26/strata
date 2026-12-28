@@ -143,7 +143,7 @@ class ModelMapper<R extends object, K extends keyof R & string, M extends Model<
 			from.app !== target.app ||
 			from.pool !== target.pool ||
 			sourceBinding.definition !== this.binding.definition ||
-			!isDeepStrictEqual(from.tenant, target.tenant)
+			!isDeepStrictEqual(from.workspace, target.workspace)
 		) {
 			throw new TypeError('Model binding authority mismatch.');
 		}

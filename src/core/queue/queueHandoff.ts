@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
-import type { ExecutionActor, TenantRef } from '../contracts/application';
+import type { ExecutionActor, WorkspaceRef } from '../contracts/application';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
 import type { QueueJobIdentityFields } from './jobEnvelope';
@@ -12,7 +12,7 @@ export type CaptureQueueIdentity = (name: string, payload: object) => string | u
 
 interface QueueIdentity {
 	readonly actor: ExecutionActor;
-	readonly tenant?: TenantRef;
+	readonly workspace?: WorkspaceRef;
 }
 
 interface QueueHandoff {
@@ -55,16 +55,16 @@ function snapshotIdentity(identity: unknown): QueueIdentity {
 		!data ||
 		typeof data !== 'object' ||
 		Array.isArray(data) ||
-		Object.keys(data).some((field) => field !== 'actor' && field !== 'tenant')
+		Object.keys(data).some((field) => field !== 'actor' && field !== 'workspace')
 	) {
-		throw new TypeError('Queue identity must contain only actor and tenant data.');
+		throw new TypeError('Queue identity must contain only actor and workspace data.');
 	}
 
 	const envelope = normalizeExecutionEnvelope({ kind: 'job', ...data });
 
 	return Object.freeze({
 		actor: envelope.actor,
-		...(envelope.tenant ? { tenant: envelope.tenant } : {}),
+		...(envelope.workspace ? { workspace: envelope.workspace } : {}),
 	});
 }
 
@@ -103,7 +103,7 @@ function createQueueHandoff(options: {
 
 			const body = Buffer.from(
 				JSON.stringify({
-					version: 2,
+					version: 3,
 					audience,
 					name,
 					payloadHash: payloadHash(payload),
@@ -156,7 +156,7 @@ function createQueueHandoff(options: {
 
 				if (
 					Object.keys(decoded).sort().join(',') !== 'audience,identity,name,payloadHash,version' ||
-					decoded.version !== 2 ||
+					decoded.version !== 3 ||
 					decoded.audience !== audience ||
 					decoded.name !== job.name ||
 					decoded.payloadHash !== payloadHash(job.payload)

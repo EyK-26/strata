@@ -9,7 +9,7 @@ import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createMfaSecretCodec } from '../../src/core/crypto/mfaSecret';
 import { generateTotp, generateTotpSecret } from '../../src/core/security/totp';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -22,13 +22,11 @@ const framework = (file: string) =>
 	JSON.stringify(resolve(import.meta.dir, '../../src/bootstrap', file));
 
 /** Billing and webhooks serve API tokens: the only credential an API-only application has. */
-test.each(['none', 'rls'] as const)(
-	'billing and webhook routes admit tokens by ability with tenancy %s',
-	(tenancy) =>
+test.each([false, true])(
+	'billing and webhook routes admit tokens by ability, workspaces %s',
+	(rls) =>
 		withPostgresProvisioningFixture(async (fixture) => {
 			const root = await mkdtemp(join(tmpdir(), 'strata-integration-tokens-'));
-
-			const rls = tenancy === 'rls';
 
 			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tokens_ops_');
 
@@ -100,7 +98,7 @@ test.each(['none', 'rls'] as const)(
 					composeApplication(
 						defineApplication({
 							name: 'test',
-							...(rls ? { tenancy: 'rls' as const } : {}),
+							...(rls ? { workspaces: true } : {}),
 							billing,
 							webhooks: true,
 							auth: defineAuth({
@@ -128,7 +126,7 @@ test.each(['none', 'rls'] as const)(
 
 				if (rls) {
 					await fixture.admin.unsafe(
-						"INSERT INTO tenant (id, slug) VALUES (1, 'default') ON CONFLICT DO NOTHING",
+						"INSERT INTO workspaces (id, slug) VALUES (1, 'default') ON CONFLICT DO NOTHING",
 					);
 				}
 
@@ -188,8 +186,8 @@ test.each(['none', 'rls'] as const)(
 
 						if (rls) {
 							await fixture.admin.unsafe(
-								`INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, ${account.id}, '${role}', 'active')
-									ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'`,
+								`INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES (1, ${account.id}, '${role}', 'active')
+									ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'`,
 							);
 						}
 					};

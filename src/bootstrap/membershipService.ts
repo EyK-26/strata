@@ -1,6 +1,6 @@
 import { roleAllows } from '#core/auth/accessControl';
 import type { AuthUser } from '#core/auth/authContext';
-import type { OrganizationMemberRole } from '#core/contracts/membership';
+import type { WorkspaceRole } from '#core/contracts/membership';
 import type { ExecutionPersistence, SelectedSession } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
@@ -11,7 +11,7 @@ import { readStored } from './auth/accountDirectory';
 import { inAccountScope, inWorkspaceScope } from './auth/accountScope';
 import type { MetadataPorts } from './persistenceContracts';
 
-type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
+type ActiveMembership = { workspace_id: number; role: WorkspaceRole };
 
 /** Read the account's live grants once, before business database access begins. */
 export function workspaceMetadata(
@@ -27,14 +27,14 @@ export function workspaceMetadata(
 
 			return ports.policy.run(ports.database, { kind: 'identifier', identifier: userId }, (db) =>
 				db.execute<ActiveMembership>({
-					text: `SELECT m.tenant_id AS organization_id, m.role
+					text: `SELECT m.workspace_id, m.role
 						FROM workspace_memberships m
 						WHERE m.user_id = $1 AND m.status = 'active'${
 							tokenId === undefined
 								? ''
 								: ` AND EXISTS (
 									SELECT 1 FROM api_tokens t
-									WHERE t.id = $2 AND t.user_id = m.user_id AND t.tenant_id = m.tenant_id
+									WHERE t.id = $2 AND t.user_id = m.user_id AND t.workspace_id = m.workspace_id
 										AND t.expires_at > NOW()
 								)`
 						}`,
@@ -45,20 +45,20 @@ export function workspaceMetadata(
 	};
 }
 
-/** Use inside a tenant transaction. The actor comes from the authenticated
+/** Use inside a workspace transaction. The actor comes from the authenticated
  * request or a trusted command/job envelope, never the action payload. */
 export async function requireWorkspaceRole(
 	db: TransactionSession,
 	actor: AuthUser,
-	minimum: OrganizationMemberRole = 'member',
+	minimum: WorkspaceRole = 'member',
 ) {
 	if (actor.isActive !== true) {
 		throw new ForbiddenError('Active account required.');
 	}
 
-	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
+	const [row] = await db.execute<{ role: WorkspaceRole }>({
 		text: `SELECT role FROM workspace_memberships
-			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
+			WHERE workspace_id = app_current_workspace_id() AND user_id = $1 AND status = 'active'
 			FOR SHARE`,
 		params: [actor.id],
 	});
@@ -87,7 +87,7 @@ export function accountId(value: unknown): number | undefined {
 async function activeMemberAccount(db: SelectedSession, userId: number): Promise<boolean> {
 	const accounts = await db.execute({
 		text: `SELECT 1 FROM workspace_memberships m JOIN users u ON u.id = m.user_id
-			WHERE m.tenant_id = app_current_tenant_id() AND m.user_id = $1 AND m.status = 'active'
+			WHERE m.workspace_id = app_current_workspace_id() AND m.user_id = $1 AND m.status = 'active'
 				AND u.is_active`,
 		params: [userId],
 	});
@@ -98,13 +98,13 @@ async function activeMemberAccount(db: SelectedSession, userId: number): Promise
 /** The membership that open registration through single sign-on leaves for the account to accept. */
 export async function addPendingMember(
 	db: SelectedSession,
-	tenantId: number,
+	workspaceId: number,
 	userId: number,
 ): Promise<void> {
-	await inWorkspaceScope(db, tenantId, () =>
+	await inWorkspaceScope(db, workspaceId, () =>
 		db.execute({
-			text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
-			params: [tenantId, userId],
+			text: "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
+			params: [workspaceId, userId],
 		}),
 	);
 }
@@ -113,7 +113,7 @@ export async function addPendingMember(
  * A `databaseRules()` rule for a column that references an account: the value must be the id of
  * an active account with an active membership of the current workspace. Every other value, a
  * malformed one included, gets the same message. Account ids are integers only, as
- * `workspace_memberships.user_id` is. For workspace (RLS) tenancy only, and it locks no row, so
+ * `workspace_memberships.user_id` is. Only in an application with workspaces, and it locks no row, so
  * a membership may end before the write it guards commits.
  */
 export function activeWorkspaceMember(text = 'The selected value does not exist.') {
@@ -305,13 +305,13 @@ async function purgeInvitations(db: TransactionSession) {
 	// Before the delete, or two invitations deadlock. It also keeps concurrent requests within the
 	// mail limit.
 	await db.execute({
-		text: `SELECT pg_advisory_xact_lock(hashtext('workspace_invitations'), app_current_tenant_id())`,
+		text: `SELECT pg_advisory_xact_lock(hashtext('workspace_invitations'), app_current_workspace_id())`,
 		params: [],
 	});
 
 	await db.execute({
 		text: `DELETE FROM workspace_invitations
-			WHERE tenant_id = app_current_tenant_id() AND expires_at <= clock_timestamp()
+			WHERE workspace_id = app_current_workspace_id() AND expires_at <= clock_timestamp()
 				AND (mailed_at IS NULL OR mailed_at <= clock_timestamp() - make_interval(secs => $1))`,
 		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
 	});
@@ -321,7 +321,7 @@ async function purgeInvitations(db: TransactionSession) {
 async function invitationMailDue(db: TransactionSession, emailLookup: string) {
 	const sent = await db.execute<{ email_lookup: string }>({
 		text: `SELECT email_lookup FROM workspace_invitations
-			WHERE tenant_id = app_current_tenant_id()
+			WHERE workspace_id = app_current_workspace_id()
 				AND mailed_at > clock_timestamp() - make_interval(secs => $1)`,
 		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
 	});
@@ -346,7 +346,7 @@ export async function delayInvitationMail(db: TransactionSession, emailLookup: s
 	await db.execute({
 		text: `UPDATE workspace_invitations
 			SET mailed_at = clock_timestamp() - make_interval(secs => $2)
-			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1`,
+			WHERE workspace_id = app_current_workspace_id() AND email_lookup = $1`,
 		params: [
 			emailLookup,
 			WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS - WORKSPACE_INVITATION_MAIL_RETRY_SECONDS,
@@ -381,7 +381,7 @@ export async function listWorkspaceInvitations(
 		expires_at: Date;
 	}>({
 		text: `SELECT id, email, role, created_at, expires_at FROM workspace_invitations
-			WHERE tenant_id = app_current_tenant_id() AND expires_at > clock_timestamp()
+			WHERE workspace_id = app_current_workspace_id() AND expires_at > clock_timestamp()
 				AND ($1::uuid IS NULL OR id > $1::uuid)
 			ORDER BY id LIMIT $2`,
 		params: [page.after ?? null, page.limit],
@@ -431,11 +431,11 @@ export async function changeWorkspaceMember(
 		// One row per address, so its id, and with it a mailed link, serves whatever is open.
 		const recorded = await db.execute<{ id: string }>({
 			text: `INSERT INTO workspace_invitations
-					(tenant_id, email_lookup, email, role, created_at, expires_at, mailed_at)
-				VALUES (app_current_tenant_id(), $1, $2, $3, clock_timestamp(),
+					(workspace_id, email_lookup, email, role, created_at, expires_at, mailed_at)
+				VALUES (app_current_workspace_id(), $1, $2, $3, clock_timestamp(),
 					clock_timestamp() + make_interval(days => $4),
 					CASE WHEN $6::boolean THEN clock_timestamp() END)
-				ON CONFLICT (tenant_id, email_lookup)
+				ON CONFLICT (workspace_id, email_lookup)
 				DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role,
 					created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at,
 					mailed_at = COALESCE(EXCLUDED.mailed_at, workspace_invitations.mailed_at)
@@ -472,7 +472,7 @@ export async function changeWorkspaceMember(
 
 		const revoked = await db.execute({
 			text: `UPDATE workspace_invitations SET expires_at = clock_timestamp()
-				WHERE tenant_id = app_current_tenant_id() AND ${column} = $1
+				WHERE workspace_id = app_current_workspace_id() AND ${column} = $1
 					AND (role = 'member' OR $2 = 'owner') AND expires_at > clock_timestamp()
 				RETURNING email_lookup`,
 			params: [value, role],
@@ -485,7 +485,7 @@ export async function changeWorkspaceMember(
 		throw new ForbiddenError('Workspace change is not permitted.');
 	}
 
-	const target = `tenant_id = app_current_tenant_id() AND user_id = $1
+	const target = `workspace_id = app_current_workspace_id() AND user_id = $1
 		AND (role = 'member' OR (role = 'admin' AND $2 = 'owner'))`;
 
 	let text: string;
@@ -523,11 +523,11 @@ export async function changeWorkspaceMember(
 
 				const removed = await db.execute({
 					text: `WITH removed AS (
-							DELETE FROM workspace_memberships WHERE ${target} RETURNING tenant_id, user_id
+							DELETE FROM workspace_memberships WHERE ${target} RETURNING workspace_id, user_id
 						)
-						INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
-						SELECT tenant_id, user_id, clock_timestamp() FROM removed
-						ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at
+						INSERT INTO workspace_removals (workspace_id, user_id, removed_at)
+						SELECT workspace_id, user_id, clock_timestamp() FROM removed
+						ON CONFLICT (workspace_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at
 						RETURNING user_id`,
 					params,
 				});
@@ -549,14 +549,14 @@ export type WorkspaceInvitationStanding = 'invited' | 'member' | 'none';
 /** The stored address of the open invitation of the workspace with this id or email lookup. */
 export async function findOpenInvitation(
 	db: SelectedSession,
-	tenantId: number,
+	workspaceId: number,
 	idOrLookup: string,
 ): Promise<string | undefined> {
 	const [row] = await db.execute<{ email: string }>({
 		text: `SELECT email FROM workspace_invitations
-			WHERE tenant_id = $1 AND (id::text = $2 OR email_lookup = $2)
+			WHERE workspace_id = $1 AND (id::text = $2 OR email_lookup = $2)
 				AND expires_at > clock_timestamp()`,
-		params: [tenantId, idOrLookup],
+		params: [workspaceId, idOrLookup],
 	});
 
 	return row?.email;
@@ -568,7 +568,7 @@ export interface WorkspaceMember {
 	readonly name: string;
 	/** Null when the current keys cannot read the stored address. */
 	readonly email: string | null;
-	readonly role: OrganizationMemberRole;
+	readonly role: WorkspaceRole;
 	readonly status: 'invited' | 'active' | 'suspended';
 	/** False for a deactivated account, which cannot sign in. */
 	readonly active: boolean;
@@ -599,14 +599,14 @@ async function readMembers(
 		id: number;
 		name: string;
 		email: string;
-		role: OrganizationMemberRole;
+		role: WorkspaceRole;
 		status: WorkspaceMember['status'];
 		active: boolean;
 	}>({
 		text: `SELECT u.id, u.name, u.email, m.role, m.status, u.is_active AS active
 			FROM (
 				SELECT user_id, role, status FROM workspace_memberships
-				WHERE tenant_id = app_current_tenant_id() AND ${selection}
+				WHERE workspace_id = app_current_workspace_id() AND ${selection}
 			) m JOIN users u ON u.id = m.user_id ORDER BY m.user_id`,
 		params,
 	});
@@ -656,23 +656,23 @@ export async function findWorkspaceMember(
 const STANDING_INVITATION = `i.expires_at > clock_timestamp()
 	AND NOT EXISTS (
 		SELECT 1 FROM workspace_removals r
-		WHERE r.tenant_id = i.tenant_id AND r.user_id = u.id AND r.removed_at >= i.created_at
+		WHERE r.workspace_id = i.workspace_id AND r.user_id = u.id AND r.removed_at >= i.created_at
 	)`;
 
 /** What accepting would find for this account, without changing anything. */
 export async function workspaceInvitationStanding(
 	db: SelectedSession,
 	userId: number,
-	tenantId: number,
+	workspaceId: number,
 ): Promise<WorkspaceInvitationStanding> {
 	const [row] = await db.execute<{ status: string | null; invited: boolean }>({
 		text: `SELECT (SELECT status FROM workspace_memberships
-					WHERE tenant_id = $2 AND user_id = $1) AS status,
+					WHERE workspace_id = $2 AND user_id = $1) AS status,
 				EXISTS (
 					SELECT 1 FROM workspace_invitations i JOIN users u ON u.email_lookup = i.email_lookup
-					WHERE u.id = $1 AND i.tenant_id = $2 AND ${STANDING_INVITATION}
+					WHERE u.id = $1 AND i.workspace_id = $2 AND ${STANDING_INVITATION}
 				) AS invited`,
-		params: [userId, tenantId],
+		params: [userId, workspaceId],
 	});
 
 	if (row?.status === 'active') {
@@ -687,7 +687,7 @@ export async function workspaceInvitationStanding(
 export async function acceptWorkspaceInvite(
 	db: SelectedSession,
 	user: AuthUser,
-	tenantId?: number,
+	workspaceId?: number,
 ) {
 	if (!user.emailVerifiedAt || user.isActive !== true) {
 		throw new ForbiddenError(
@@ -699,11 +699,11 @@ export async function acceptWorkspaceInvite(
 
 	if (!('afterCommit' in db)) {
 		return db.transaction((transaction): Promise<boolean> =>
-			acceptWorkspaceInvite(transaction, user, tenantId),
+			acceptWorkspaceInvite(transaction, user, workspaceId),
 		);
 	}
 
-	const params = [user.id, tenantId ?? null];
+	const params = [user.id, workspaceId ?? null];
 
 	// An invitation recorded for this account's own email, newer than any removal. One statement
 	// ends it and creates the membership, so a revocation either precedes both or finds
@@ -713,17 +713,17 @@ export async function acceptWorkspaceInvite(
 		text: `WITH consumed AS (
 				UPDATE workspace_invitations i SET expires_at = clock_timestamp() FROM users u
 				WHERE u.id = $1 AND u.email_lookup = i.email_lookup
-					AND i.tenant_id = COALESCE($2, app_current_tenant_id())
+					AND i.workspace_id = COALESCE($2, app_current_workspace_id())
 					AND ${STANDING_INVITATION}
 					AND NOT EXISTS (
 						SELECT 1 FROM workspace_memberships m
-						WHERE m.tenant_id = i.tenant_id AND m.user_id = u.id AND m.status <> 'invited'
+						WHERE m.workspace_id = i.workspace_id AND m.user_id = u.id AND m.status <> 'invited'
 					)
-				RETURNING i.tenant_id, i.role
+				RETURNING i.workspace_id, i.role
 			)
-			INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-			SELECT tenant_id, $1, role, 'active' FROM consumed
-			ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'
+			INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
+			SELECT workspace_id, $1, role, 'active' FROM consumed
+			ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'
 				WHERE workspace_memberships.status = 'invited'
 			RETURNING user_id`,
 		params,
@@ -734,7 +734,7 @@ export async function acceptWorkspaceInvite(
 		? invited
 		: await db.execute({
 				text: `UPDATE workspace_memberships SET status = 'active'
-					WHERE tenant_id = COALESCE($2, app_current_tenant_id()) AND user_id = $1
+					WHERE workspace_id = COALESCE($2, app_current_workspace_id()) AND user_id = $1
 						AND status = 'invited'
 					RETURNING user_id`,
 				params,
@@ -746,7 +746,7 @@ export async function acceptWorkspaceInvite(
 const MANAGE_WORKSPACE = 'workspace:manage';
 
 /** Explicit application grants, independent of the platform administrator role. */
-export type WorkspaceGrants = Readonly<Record<OrganizationMemberRole, readonly string[]>>;
+export type WorkspaceGrants = Readonly<Record<WorkspaceRole, readonly string[]>>;
 
 /**
  * The workspace grants of the application's modules, by role: the owners' include the
@@ -775,7 +775,7 @@ export function refuseModuleAdminGrants(
 		const listed = ineffective.abilities.map((ability) => `"${ability}"`).join(', ');
 
 		throw new TypeError(
-			`Module "${ineffective.module}" grants ${listed} to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).`,
+			`Module "${ineffective.module}" grants ${listed} to the platform admin role, but the application uses workspace roles, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).`,
 		);
 	}
 }
@@ -795,7 +795,7 @@ export function withModuleWorkspaceGrants(
 
 	if (!application) {
 		throw new TypeError(
-			'Modules grant workspace abilities, but there are no workspace roles to receive them: those need accounts and tenancy "rls". Select account models and guards, or remove abilities.workspace from the modules.',
+			'Modules grant workspace abilities, but there are no workspace roles to receive them: those need accounts and workspaces. Select account models and guards, or remove abilities.workspace from the modules.',
 		);
 	}
 
@@ -856,15 +856,15 @@ export function createWorkspacePolicy(
 
 	return Object.freeze({
 		credentialCeiling: () => [...ceiling],
-		abilities: (role: OrganizationMemberRole) => grants[role],
+		abilities: (role: WorkspaceRole) => grants[role],
 		async forIssuance(
 			database: import('#core/contracts/persistence').SelectedSession,
-			tenantId: number,
+			workspaceId: number,
 			account: import('#core/contracts/authUserDirectory').AuthUserRecord,
 		) {
-			const [membership] = await database.execute<{ role: OrganizationMemberRole }>({
-				text: "SELECT role FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
-				params: [tenantId, account.id],
+			const [membership] = await database.execute<{ role: WorkspaceRole }>({
+				text: "SELECT role FROM workspace_memberships WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
+				params: [workspaceId, account.id],
 			});
 
 			if (!membership) {

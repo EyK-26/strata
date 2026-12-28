@@ -47,14 +47,13 @@ const who = () => {
 
 function definition(
 	workspaceGrants?: { owner: string[]; admin: string[]; member: string[] },
-	tenants: object = { publicHost: async () => 1 },
+	workspaces: object = { publicHost: async () => 1 },
 	registration = true,
 	emailVerification = true,
 ) {
 	return defineApplication({
 		name: 'workspace-access',
 		frontend: 'react',
-		tenancy: 'rls',
 		webhooks: true,
 		auth: defineAuth({
 			model: User,
@@ -63,7 +62,7 @@ function definition(
 			emailVerification,
 			...(workspaceGrants ? { workspaceGrants } : {}),
 		} as never),
-		tenants,
+		workspaces,
 		routes: {
 			api: defineRoutes({
 				notes: get('/notes', who, { auth: 'required' }),
@@ -259,17 +258,17 @@ describe.each([
 
 		await administer(
 			app,
-			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+			"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
 			[elsewhere.id, people.outsider?.id],
 		);
 		// The outsider's token is one of the other workspace.
-		await administer(app, 'UPDATE api_tokens SET tenant_id = $1 WHERE user_id = $2', [
+		await administer(app, 'UPDATE api_tokens SET workspace_id = $1 WHERE user_id = $2', [
 			elsewhere.id,
 			people.outsider?.id,
 		]);
 		await administer(
 			app,
-			'DELETE FROM workspace_memberships WHERE tenant_id = 1 AND user_id = $1',
+			'DELETE FROM workspace_memberships WHERE workspace_id = 1 AND user_id = $1',
 			[people.outsider?.id],
 		);
 		await administer(
@@ -365,7 +364,7 @@ describe('without workspaceGrants', () => {
 		ok(accountCommands?.provisionInitialAdmin);
 
 		await accountCommands.provisionInitialAdmin(
-			{ email: 'owner@example.test', name: 'Owner', password, tenantId: 1, localMfa: true },
+			{ email: 'owner@example.test', name: 'Owner', password, workspaceId: 1, localMfa: true },
 			app.environment,
 		);
 
@@ -470,7 +469,7 @@ async function workspaceOf(app: TestHarness, slug: string, host?: string) {
 			const [row] = await administer<{ role: string; status: string; verified: boolean }>(
 				app,
 				`SELECT m.role, m.status, u.email_verified_at IS NOT NULL AS verified FROM users u
-				LEFT JOIN workspace_memberships m ON m.user_id = u.id AND m.tenant_id = $1
+				LEFT JOIN workspace_memberships m ON m.user_id = u.id AND m.workspace_id = $1
 				WHERE u.email = $2`,
 				[workspace.id, email],
 			);
@@ -624,13 +623,16 @@ describe.each([
 		).assertOk();
 
 		expect(
-			await administer(app, 'SELECT tenant_id FROM workspace_memberships WHERE user_id = $1', [
+			await administer(app, 'SELECT workspace_id FROM workspace_memberships WHERE user_id = $1', [
 				user.id,
 			]),
-		).toEqual([{ tenant_id: first.id }]);
+		).toEqual([{ workspace_id: first.id }]);
 		expect(
-			await administer(app, 'SELECT tenant_id FROM workspace_invitations WHERE expires_at > now()'),
-		).toEqual([{ tenant_id: second.id }]);
+			await administer(
+				app,
+				'SELECT workspace_id FROM workspace_invitations WHERE expires_at > now()',
+			),
+		).toEqual([{ workspace_id: second.id }]);
 	});
 
 	test('mails one address once for invitations made at once', async () => {
@@ -816,7 +818,7 @@ describe.each([
 			expect(
 				await reader.begin(async (tx) => {
 					await tx.unsafe(
-						"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', 'another', true)",
+						"SELECT set_config('app.workspace_id', $1, true), set_config('app.account_identifier', 'another', true)",
 						[String(other.id + 1000)],
 					);
 
@@ -840,7 +842,7 @@ describe.each([
 		const act = (identifier: string, ...statements: string[]) =>
 			asInvitee.begin(async (tx) => {
 				await tx.unsafe(
-					"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', $2, true)",
+					"SELECT set_config('app.workspace_id', $1, true), set_config('app.account_identifier', $2, true)",
 					[String(other.id + 1000), identifier],
 				);
 
@@ -856,7 +858,7 @@ describe.each([
 		const end = 'UPDATE workspace_invitations SET expires_at = now()';
 
 		const join = (role: string) =>
-			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 			VALUES (${other.id}, ${invitee.id}, '${role}', 'active')`;
 
 		try {
@@ -874,7 +876,7 @@ describe.each([
 
 			await administer(
 				app,
-				`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 				VALUES ($1, $2, 'member', 'invited')`,
 				[other.id, invitee.id],
 			);
@@ -1443,14 +1445,13 @@ describe('account links of an API-only application', () => {
 	const app = useApplication({
 		app: defineApplication({
 			name: 'workspace-access',
-			tenancy: 'rls',
 			auth: defineAuth({
 				model: User,
 				guards: ['api'],
 				registration: true,
 				emailVerification: true,
 			} as never),
-			tenants: { publicHost: async () => 1 },
+			workspaces: { publicHost: async () => 1 },
 			routes: {
 				api: defineRoutes({
 					verifyEmailPage: get('/auth/verify-email', toPage('/verify')),

@@ -100,7 +100,6 @@ async function main(): Promise<void> {
 		const flags = parseFlags([
 			'integrations-smoke',
 			'--frontend=react',
-			'--tenancy=none',
 			'--github',
 			'--oidc',
 			'--billing',
@@ -139,7 +138,6 @@ async function main(): Promise<void> {
 		Object.assign(process.env, isolatedRuntimeEnvironment(database.url));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';

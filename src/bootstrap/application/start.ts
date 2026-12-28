@@ -25,14 +25,14 @@ export interface Started extends Assembled {
 }
 
 /**
- * Every request of an application with tenancy needs a workspace, and production starts without
+ * Every request of an application with workspaces needs a workspace, and production starts without
  * one. The check only informs, so a database it cannot read is left to the readiness checks.
  */
 async function warnWithoutWorkspace(operations: PersistenceInvocation, logger: LogWriter) {
 	try {
 		const workspaces = await operations(
 			{ kind: 'command', actor: { kind: 'system', policy: 'http.workspaces' } },
-			({ database }) => database.execute({ text: 'SELECT id FROM tenant LIMIT 1', params: [] }),
+			({ database }) => database.execute({ text: 'SELECT id FROM workspaces LIMIT 1', params: [] }),
 		);
 
 		if (!workspaces.length) {
@@ -132,7 +132,7 @@ export async function startApplication(assembled: Assembled): Promise<Started> {
 
 	const handle = createApplicationContext({
 		logger,
-		tenancy: definition.tenancy,
+		workspaces: definition.workspaces,
 		operations: operationsDatabase?.token,
 		container: assembled.container,
 		assemble: http.assemble,

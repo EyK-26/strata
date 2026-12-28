@@ -1,7 +1,7 @@
 import { currentAuthUser } from '../auth/authContext';
 import { BadRequestError, HttpError, ValidationError } from '../errors/http';
 import { frameworkText } from '../language/language';
-import { currentTenant } from '../tenant/tenantContext';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
 	if (!request) {
@@ -14,9 +14,9 @@ function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
 
 	const authScope = user ? `u:${user.id}` : 'guest';
 
-	const tenantScope = `t:${currentTenant()?.id ?? 'none'}`;
+	const workspaceScope = `w:${currentWorkspace()?.id ?? 'none'}`;
 
-	return `${authScope}|${tenantScope}|${url.pathname}${url.search}`;
+	return `${authScope}|${workspaceScope}|${url.pathname}${url.search}`;
 }
 
 function getQueryParams(request?: Request): URLSearchParams {

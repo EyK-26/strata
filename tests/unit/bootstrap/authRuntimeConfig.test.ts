@@ -130,7 +130,7 @@ test('provider credentials are ignored until the provider is registered', () => 
 			environment: {
 				OIDC_CLIENT_SECRET: 'unused',
 				GITHUB_CLIENT_SECRET: 'unused',
-				SCIM_TENANT_TOKENS: 'invalid',
+				SCIM_WORKSPACE_TOKENS: 'invalid',
 				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 			},
 			production: false,
@@ -140,13 +140,13 @@ test('provider credentials are ignored until the provider is registered', () => 
 	);
 
 	expect(config.saml).toBeUndefined();
-	expect(config.scimTenantForToken('unused')).toBeNull();
+	expect(config.scimWorkspaceForToken('unused')).toBeNull();
 	expect(config.oauthEnabled).toBe(false);
 	expect(config.oidc.clientSecret).toBe('');
 	expect(config.github.clientSecret).toBe('');
 });
 
-test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and tenant options', () => {
+test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and workspace options', () => {
 	const environment = {
 		APP_URL: 'https://app.example.test/',
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
@@ -158,7 +158,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		SAML_SP_ENTITY_ID: 'acme',
 		SAML_ACS_URL: 'https://app.example.test/saml/acs',
 		SAML_IDP_ISSUER: 'idp',
-		SCIM_TENANT_TOKENS: '7:tenant-secret',
+		SCIM_WORKSPACE_TOKENS: '7:workspace-secret',
 		PASSWORD_CONFIRM_TIMEOUT: '90',
 		GITHUB_CLIENT_ID: 'github-id',
 		GITHUB_CLIENT_SECRET: 'github-secret',
@@ -182,11 +182,11 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 			oidc: true,
 			github: true,
 			scim: true,
-			tenantTable: true,
+			workspaces: true,
 		},
 	);
 
-	environment.SCIM_TENANT_TOKENS = '9:replacement';
+	environment.SCIM_WORKSPACE_TOKENS = '9:replacement';
 	expect(config.appUrl).toBe('https://app.example.test');
 	expect(config.sessionCookie).toEqual({
 		cookieName: 'acme_session',
@@ -198,28 +198,28 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 	expect(config.passwordConfirmation.ttlSeconds).toBe(90);
 	expect(config.passwordConfirmation.cookieName).toBe('__Host-acme_password_confirmed');
 	expect(config.saml?.spEntityId).toBe('acme');
-	expect(config.scimTenantForToken('tenant-secret')).toBe(7);
-	expect(config.scimTenantForToken('replacement')).toBeNull();
+	expect(config.scimWorkspaceForToken('workspace-secret')).toBe(7);
+	expect(config.scimWorkspaceForToken('replacement')).toBeNull();
 	expect(config.oidc.networkPolicy).toEqual({ production: true, allowPrivate: true });
 });
 
 test('without workspaces a directory token is for workspace 1', () => {
-	const tenantFor = (SCIM_TENANT_TOKENS: string) =>
+	const workspaceFor = (SCIM_WORKSPACE_TOKENS: string) =>
 		createAuthRuntimeConfig(
 			{
 				environment: {
-					SCIM_TENANT_TOKENS,
+					SCIM_WORKSPACE_TOKENS,
 					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 					SIGNED_URL_SECRET: 'fixture-owned-signing-key',
 				},
 				production: false,
 			},
 			{ ...features, scim: true },
-		).scimTenantForToken('directory');
+		).scimWorkspaceForToken('directory');
 
-	expect(tenantFor('1:directory')).toBe(1);
-	expect(() => tenantFor('1:directory,7:other')).toThrow(
-		'SCIM_TENANT_TOKENS names workspace 7, but without workspaces only workspace 1 exists.',
+	expect(workspaceFor('1:directory')).toBe(1);
+	expect(() => workspaceFor('1:directory,7:other')).toThrow(
+		'SCIM_WORKSPACE_TOKENS names workspace 7, but without workspaces only workspace 1 exists.',
 	);
 });
 
@@ -319,7 +319,7 @@ const enterpriseEnvironment = {
 
 function enterpriseRuntime(
 	environment: Record<string, string> = enterpriseEnvironment,
-	tenantTable = true,
+	workspaces = true,
 	selected: { readonly oidc?: boolean; readonly saml?: boolean } = {},
 ) {
 	return createAuthRuntimeConfig(
@@ -328,7 +328,7 @@ function enterpriseRuntime(
 			production: true,
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
-		{ ...features, cookie: true, oidc: true, saml: true, tenantTable, ...selected },
+		{ ...features, cookie: true, oidc: true, saml: true, workspaces, ...selected },
 	);
 }
 
@@ -354,7 +354,7 @@ test('required SSO does not depend on the boot mode', () => {
 				sessionSecret: 'session-secret-for-runtime-tests',
 				deferProviderSettings,
 			},
-			{ ...features, cookie: true, oidc: true, saml: true, tenantTable: true },
+			{ ...features, cookie: true, oidc: true, saml: true, workspaces: true },
 		);
 
 	const configured = { ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' };
@@ -368,7 +368,7 @@ test('required SSO does not depend on the boot mode', () => {
 	expect(runtime(bare, true).enterpriseSsoRequired(1)).toBe(true);
 });
 
-test('the flat settings are workspace 1, which an app without tenancy has', () => {
+test('the flat settings are workspace 1, which an app without workspaces has', () => {
 	const config = enterpriseRuntime(
 		{ ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' },
 		false,
@@ -528,7 +528,7 @@ test('workspace registry refuses missing connections and a flat required switch 
 	).toThrow('Workspace 1 requires at least one enabled');
 	expect(() =>
 		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }), false),
-	).toThrow('require workspace tenancy');
+	).toThrow('need an application with workspaces');
 	expect(() => enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }, {}))).toThrow(
 		'requires an enabled workspace SAML connection',
 	);
@@ -769,14 +769,14 @@ test('front-end links name a workspace only where there are workspaces', () => {
 
 	const links = { resetPassword: 'https://{workspace}.front.test/reset', verifyEmail: undefined };
 
-	const build = (tenantTable: boolean) =>
+	const build = (workspaces: boolean) =>
 		createAuthRuntimeConfig(
 			{ ...options, sessionSecret: 'x'.repeat(40) },
-			{ cookie: true, token: false, tenantTable, links },
+			{ cookie: true, token: false, workspaces, links },
 		);
 
 	expect(build(true).links).toEqual(links);
-	expect(() => build(false)).toThrow('which needs tenancy "rls"');
+	expect(() => build(false)).toThrow('which needs an application with workspaces');
 });
 
 test('front-end links may follow the environment the application starts with', () => {

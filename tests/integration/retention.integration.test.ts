@@ -48,7 +48,7 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 		const plan = decide(exampleAppFlags('strata-enterprise'));
 
 		const schema = createAccountSchemaMigration('0001_account_schema', {
-			rls: plan.rls,
+			rls: plan.workspaces,
 		});
 
 		await schema.up(admin);
@@ -94,12 +94,12 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 
 		const expired = new Date(tick.getTime() - 60_000);
 
-		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
+		await admin.unsafe("INSERT INTO workspaces(id,slug) VALUES (1,'one'),(2,'two')");
 		await admin.unsafe(
 			"INSERT INTO users (id,name,email,email_lookup,password) VALUES (1,'One','one@test','one@test','fixture'),(2,'Two','two@test','two@test','fixture')",
 		);
 		await admin.unsafe(
-			"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active')",
+			"INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active')",
 		);
 		await admin.unsafe(
 			"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) VALUES ('reset',1,'expired',$1),('verify',2,'active',NOW()+interval '1 day')",
@@ -110,15 +110,15 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) SELECT 1+seq%2,1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
+			"INSERT INTO api_tokens (user_id,workspace_id,name,token_hash,expires_at) SELECT 1+seq%2,1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) VALUES (1,1,'active','active',NOW()+interval '1 day'),(2,2,'permanent','permanent',NULL)",
+			"INSERT INTO api_tokens (user_id,workspace_id,name,token_hash,expires_at) VALUES (1,1,'active','active',NOW()+interval '1 day'),(2,2,'permanent','permanent',NULL)",
 		);
 
 		await admin.unsafe(
-			"INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace,auth_version,expires_at) VALUES ('unowned',NULL,'session','1',0,$1),('owned',1,'register','1',1,$1),('open',NULL,'token','1',0,NOW()+interval '1 day')",
+			"INSERT INTO auth_passkey_challenges (id,user_id,purpose,workspace_id,auth_version,expires_at) VALUES ('unowned',NULL,'session',1,0,$1),('owned',1,'register',1,1,$1),('open',NULL,'token',1,0,NOW()+interval '1 day')",
 			[expired],
 		);
 
@@ -192,7 +192,7 @@ test('generated credential pruning batches and retries native RLS deletes', asyn
 			await admin.unsafe(`DELETE FROM ${table}`);
 		}
 
-		await admin.unsafe('TRUNCATE users, tenant CASCADE');
+		await admin.unsafe('TRUNCATE users, workspaces CASCADE');
 
 		await schema.down(admin);
 		const remainingIndexes = (await readIndexes()).map(({ indexname }) => indexname);

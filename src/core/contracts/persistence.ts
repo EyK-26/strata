@@ -16,7 +16,7 @@ export type PersistenceInvocation = <T>(
 ) => Promise<T>;
 
 export type EstablishedDatabasePolicy =
-	| Readonly<{ kind: 'tenant'; tenantId: number }>
+	| Readonly<{ kind: 'workspace'; workspaceId: number }>
 	| Readonly<{ kind: 'identifier'; identifier: string | number }>;
 
 export interface ScopedPolicy {

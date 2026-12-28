@@ -46,7 +46,7 @@ seed:(run,{workspaceId})=>run({database:workspaceId??'base',environment:{APP_ENV
 };
 }`,
 	);
-	await writeFakeApplication(root, 'application.ts', `tenancy: "${rls ? 'rls' : 'none'}"`);
+	await writeFakeApplication(root, 'application.ts', `workspaces: ${rls}`);
 	await writeFile(
 		seed,
 		`export default function seed({environment}){return Bun.write(${JSON.stringify(trace)},environment.APP_ENV)}`,
@@ -96,9 +96,9 @@ test('a seed gets the workspace it is asked to run in', async () => {
 
 	const { app, trace } = fixtureApp;
 
-	await seed(app, 'Sales/demo', '--tenant=14');
+	await seed(app, 'Sales/demo', '--workspace=14');
 	expect(await trace()).toBe('14|disposed');
-	await expect(seed(app, 'Sales/demo', '--tenant=0')).rejects.toThrow('--tenant');
+	await expect(seed(app, 'Sales/demo', '--workspace=0')).rejects.toThrow('--workspace');
 });
 
 test('seed uses the application entry by default and rejects unsafe named paths', async () => {

@@ -18,7 +18,7 @@ import type { Application } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
-	CORE_PUBLIC_TENANCY_TOKEN,
+	CORE_WORKSPACE_SELECTION_TOKEN,
 	QUEUE_TOKEN,
 } from '#core/contracts/serviceTokens';
 import {
@@ -43,13 +43,13 @@ import {
 import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import type { FailedJobRecord } from '#core/queue/types';
-import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
+import { currentWorkspace, type WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import type { BootstrapOptions } from '../../src/bootstrap/application/boot';
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import type {
 	ApplicationInput,
-	ApplicationTenants,
+	ApplicationWorkspaces,
 } from '../../src/bootstrap/application/definition';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
@@ -86,7 +86,7 @@ const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
 
 const runtimeRoles = new Map<string, string>();
 
-const tenancyConnections = new WeakMap<
+const workspaceConnections = new WeakMap<
 	IsolatedPostgres,
 	{
 		connection: ReturnType<typeof isolatedConnection>;
@@ -114,7 +114,7 @@ async function restrictedRuntime(database: IsolatedPostgres) {
 }
 
 async function rlsConfiguration(database: IsolatedPostgres) {
-	const cached = tenancyConnections.get(database);
+	const cached = workspaceConnections.get(database);
 
 	if (cached) {
 		return cached;
@@ -127,7 +127,7 @@ async function rlsConfiguration(database: IsolatedPostgres) {
 	operationsRoles.push(operations);
 	const configuration = { ...runtime, operationsUrl: operations.url };
 
-	tenancyConnections.set(database, configuration);
+	workspaceConnections.set(database, configuration);
 
 	return configuration;
 }
@@ -222,7 +222,7 @@ afterEach(async () => {
 async function fixture(overrides: Partial<ApplicationInput> = {}, folder?: string) {
 	const database = await provision();
 
-	const rls = overrides.tenancy === 'rls' ? await rlsConfiguration(database) : undefined;
+	const rls = overrides.workspaces ? await rlsConfiguration(database) : undefined;
 
 	const root = folder ?? (await mkdtemp(join(tmpdir(), 'strata-app-definition-')));
 
@@ -234,7 +234,6 @@ async function fixture(overrides: Partial<ApplicationInput> = {}, folder?: strin
 		'OPERATIONS_DATABASE_URL',
 		'RLS_TEST_DATABASE_URL',
 		'FRONTEND_MODE',
-		'TENANCY_DRIVER',
 		'REDIS_URL',
 	]) {
 		delete process.env[key];
@@ -289,13 +288,13 @@ async function issueToken(
 
 	if (workspace) {
 		await owner.unsafe(
-			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, $3, 'active')",
+			"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, $3, 'active')",
 			[workspace.id, id, workspace.role],
 		);
 	}
 
 	await owner.unsafe(
-		`INSERT INTO api_tokens (user_id, name, token_hash, abilities, expires_at${workspace ? ', tenant_id' : ''})
+		`INSERT INTO api_tokens (user_id, name, token_hash, abilities, expires_at${workspace ? ', workspace_id' : ''})
 		VALUES ($1, 'fixture', $2, $3, NOW() + INTERVAL '1 hour'${workspace ? ', $4' : ''})`,
 		[
 			id,
@@ -309,8 +308,8 @@ async function issueToken(
 }
 
 /** Answers the workspace a request reached. */
-const TENANT_ROUTE = {
-	api: defineRoutes({ tenant: get('/tenant', ({ tenant }) => ({ tenant })) }),
+const WORKSPACE_ROUTE = {
+	api: defineRoutes({ workspace: get('/workspace', ({ workspace }) => ({ workspace })) }),
 };
 
 /** The environment in which a boot may replace services, with `database` as the test database. */
@@ -658,16 +657,15 @@ test('invalid deployment choices fail before the database is read', async () => 
 
 	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 
-	process.env.TENANCY_DRIVER = 'rls';
+	process.env.FRONTEND_MODE = 'react';
 	await expect(app.boot()).rejects.toThrow(
-		new TypeError('TENANCY_DRIVER="rls" does not match the application\'s schema tenancy "none".'),
+		new TypeError('FRONTEND_MODE="react" does not match the application\'s frontend "api".'),
 	);
 	// A value that is not a short name is never repeated.
-	process.env.TENANCY_DRIVER = 'postgres://admin:hunter2@db/app';
+	process.env.FRONTEND_MODE = 'postgres://admin:hunter2@db/app';
 	await expect(app.boot()).rejects.toThrow(
-		new TypeError('TENANCY_DRIVER does not match the application\'s schema tenancy "none".'),
+		new TypeError('FRONTEND_MODE does not match the application\'s frontend "api".'),
 	);
-	delete process.env.TENANCY_DRIVER;
 });
 
 test('explicit boot environments isolate concurrent apps and discard later input changes', async () => {
@@ -880,7 +878,7 @@ test('a staging boot names every missing setting and reads only the URLs it is g
 		APP_ENV: 'staging',
 		APP_URL: 'https://staging.example.test',
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'staging-fixture-session-secret-of-sufficient-length',
 	};
 
@@ -1402,21 +1400,21 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	await expect(fetch(new URL('/health', url))).rejects.toBeDefined();
 });
 
-test.each([undefined, 'rls'] as const)(
-	'an unready schema names its reason to an operator (%s)',
-	async (tenancy) => {
+test.each([undefined, true] as const)(
+	'an unready schema names its reason to an operator, workspaces %s',
+	async (workspaces) => {
 		let healthy = true;
 
 		const { app, database, root } = await fixture({
-			tenancy,
+			workspaces,
 			health: async () => healthy,
 		});
 
 		const admin = connect(database);
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			await admin.unsafe(
-				"CREATE TABLE tenant (id integer, slug text, status text NOT NULL DEFAULT 'active'); GRANT SELECT ON tenant TO PUBLIC",
+				"CREATE TABLE workspaces (id integer, slug text, status text NOT NULL DEFAULT 'active'); GRANT SELECT ON workspaces TO PUBLIC",
 			);
 		}
 
@@ -1425,7 +1423,7 @@ test.each([undefined, 'rls'] as const)(
 			const boot = await app.boot({
 				environment: {
 					...process.env,
-					RLS_UNISOLATED_TABLES: 'tenant,framework_migrations',
+					RLS_UNISOLATED_TABLES: 'workspaces,framework_migrations',
 				},
 				onConstructed: (owner) => {
 					owners.push(owner);
@@ -1445,13 +1443,13 @@ test.each([undefined, 'rls'] as const)(
 		});
 		healthy = true;
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			// A boot refuses an unisolated table, so it appears after this one.
 			const probes = await probesFor();
 
 			await admin.unsafe('CREATE TABLE loose (id integer)');
 			expect((await probes.schemaReport()).reason).toStartWith(
-				'Tenant isolation is incomplete: loose ',
+				'Workspace isolation is incomplete: loose ',
 			);
 			await admin.unsafe('DROP TABLE loose');
 		}
@@ -1491,7 +1489,9 @@ test('outbox worker acquires and releases its polling resource', async () => {
 		boot.invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'outbox-test' } },
 			({ database }) =>
-				database.transaction((tx) => boot.outbox.publish(tx, 'undeclared', {}, { tenantId: null })),
+				database.transaction((tx) =>
+					boot.outbox.publish(tx, 'undeclared', {}, { workspaceId: null }),
+				),
 		),
 	).rejects.toThrow();
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
@@ -1509,7 +1509,7 @@ const directoryBoot = (tokens = '1:fixture-directory-token') =>
 			APP_ENV: 'development',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
-			SCIM_TENANT_TOKENS: tokens,
+			SCIM_WORKSPACE_TOKENS: tokens,
 			SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 		},
 		migrate: false,
@@ -1543,7 +1543,7 @@ test('SCIM in an app without workspaces serves the directory of workspace 1 alon
 
 	await expect(
 		app.boot({ ...directoryBoot('1:fixture-directory-token,8:other-directory-token'), ...SERVING }),
-	).rejects.toThrow('SCIM_TENANT_TOKENS names workspace 8');
+	).rejects.toThrow('SCIM_WORKSPACE_TOKENS names workspace 8');
 
 	const boot = await app.boot({ ...directoryBoot(), ...SERVING });
 
@@ -1558,9 +1558,9 @@ test('SCIM in an app without workspaces serves the directory of workspace 1 alon
 	expect((await provisionAccount(url)).status).toBe(201);
 	expect(
 		await sql.unsafe(
-			'SELECT u.email_lookup, p.tenant_id FROM users u JOIN auth_scim_profiles p ON p.user_id = u.id',
+			'SELECT u.email_lookup, p.workspace_id FROM users u JOIN auth_scim_profiles p ON p.user_id = u.id',
 		),
-	).toEqual([{ email_lookup: 'provisioned@example.test', tenant_id: 1 }]);
+	).toEqual([{ email_lookup: 'provisioned@example.test', workspace_id: 1 }]);
 
 	// The profile goes with its account.
 	await sql.unsafe('DELETE FROM users');
@@ -1599,7 +1599,7 @@ test('without workspaces the events of a directory and of a workspace command ar
 					name: 'account.welcome',
 					event: 'account.created',
 					handle: ({ payload }) => {
-						delivered.push([payload, currentTenant()]);
+						delivered.push([payload, currentWorkspace()]);
 					},
 				}),
 			],
@@ -1654,15 +1654,14 @@ test('without workspaces the events of a directory and of a workspace command ar
 	).toEqual([]);
 });
 
-test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
-	const delivered: (TenantContext | null)[] = [];
+test('starter shares selected workspace metadata between SCIM and durable delivery', async () => {
+	const delivered: (WorkspaceContext | null)[] = [];
 
 	const resolved: number[] = [];
 
 	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
 
 	const { app, database } = await fixture({
-		tenancy: 'rls',
 		auth: defineAuth({ ...DIRECTORY_AUTH, model: User }),
 		register: {
 			listeners: [
@@ -1670,16 +1669,16 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 					name: 'fixture.deliver',
 					event: 'fixture.created',
 					async handle() {
-						delivered.push(currentTenant());
+						delivered.push(currentWorkspace());
 					},
 				},
 			],
 		},
-		tenants: {
+		workspaces: {
 			async resolve(database, id) {
 				resolved.push(id);
 				const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
-					text: 'SELECT id, slug, locale FROM tenant WHERE id = $1',
+					text: 'SELECT id, slug, locale FROM workspaces WHERE id = $1',
 					params: [id],
 				});
 
@@ -1692,11 +1691,11 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
 	const seed = connect(database);
 
-	await seed.unsafe('ALTER TABLE tenant ADD locale TEXT');
-	await seed.unsafe("INSERT INTO tenant (id, slug, locale) VALUES (7, 'fixture', 'fr')");
+	await seed.unsafe('ALTER TABLE workspaces ADD locale TEXT');
+	await seed.unsafe("INSERT INTO workspaces (id, slug, locale) VALUES (7, 'fixture', 'fr')");
 	const { role } = await rlsConfiguration(database);
 
-	await seed.unsafe(`REVOKE ALL ON tenant FROM ${role}`);
+	await seed.unsafe(`REVOKE ALL ON workspaces FROM ${role}`);
 
 	const environment = {
 		DATABASE_URL: process.env.DATABASE_URL,
@@ -1704,7 +1703,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		APP_ENV: 'development',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+		SCIM_WORKSPACE_TOKENS: '7:fixture-directory-token,8:missing-workspace-token',
 		SIGNED_URL_SECRET: process.env.SIGNED_URL_SECRET,
 	};
 
@@ -1731,14 +1730,18 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	expect(resolved).toEqual([7]);
 	expect((await fetch(url)).status).toBe(401);
 	expect(
-		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
+		(await fetch(url, { headers: { authorization: 'Bearer missing-workspace-token' } })).status,
 	).toBe(401);
 	expect(resolved).toEqual([7, 8]);
 	await boot.invoke(
-		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: expected.id } },
+		{
+			kind: 'command',
+			actor: { kind: 'system', policy: 'fixture' },
+			workspace: { id: expected.id },
+		},
 		({ database, policy }) =>
-			policy.run(database, { kind: 'tenant', tenantId: expected.id }, (tx) =>
-				boot.outbox.publish(tx, 'fixture.created', {}, { tenantId: expected.id }),
+			policy.run(database, { kind: 'workspace', workspaceId: expected.id }, (tx) =>
+				boot.outbox.publish(tx, 'fixture.created', {}, { workspaceId: expected.id }),
 			),
 	);
 	const worker = await app.boot({
@@ -1866,7 +1869,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	const id = await command.invoke(envelope, ({ database }) =>
 		database.transaction((tx) =>
-			command.outbox.publish(tx, 'fixture.created', {}, { tenantId: null }),
+			command.outbox.publish(tx, 'fixture.created', {}, { workspaceId: null }),
 		),
 	);
 
@@ -1941,22 +1944,21 @@ test('a Redis older than the supported minimum refuses every boot mode before mi
 /** Belongs to workspace 8. */
 const ACCOUNT = { email: 'member@example.test', password: 'Seeded!Password1' };
 
-const TENANTS = [1, 7, 8].map((id) => ({ tenant: { id, slug: `tenant-${id}` } }));
+const WORKSPACES = [1, 7, 8].map((id) => ({ workspace: { id, slug: `workspace-${id}` } }));
 
-async function startPublicTenantServer(
-	publicHost?: ApplicationTenants['publicHost'],
+async function startPublicWorkspaceServer(
+	publicHost?: ApplicationWorkspaces['publicHost'],
 	appUrl = 'https://app.example.test',
 ) {
 	const { app, database } = await fixture({
-		tenancy: 'rls',
-		tenants: { publicHost },
+		workspaces: { publicHost },
 		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
-		routes: TENANT_ROUTE,
+		routes: WORKSPACE_ROUTE,
 	});
 
 	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
 	await connect(database).unsafe(
-		"INSERT INTO tenant (id, slug) VALUES (1, 'tenant-1'), (7, 'tenant-7'), (8, 'tenant-8')",
+		"INSERT INTO workspaces (id, slug) VALUES (1, 'workspace-1'), (7, 'workspace-7'), (8, 'workspace-8')",
 	);
 	const seeding = await app.boot({ migrate: false });
 
@@ -1974,7 +1976,7 @@ async function startPublicTenantServer(
 		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 	});
 	delete process.env.CSRF_TARGET_ORIGIN;
 
@@ -1989,32 +1991,31 @@ async function startPublicTenantServer(
 	ok(server, 'Expected a native HTTP listener');
 
 	const request = (host: string, headers?: Record<string, string>, signal?: AbortSignal) =>
-		fetch(new URL('/api/v1/tenant', server.url), { headers: { host, ...headers }, signal });
+		fetch(new URL('/api/v1/workspace', server.url), { headers: { host, ...headers }, signal });
 
-	return { request, tenancy: context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN) };
+	return { request, selection: context.container.resolve(CORE_WORKSPACE_SELECTION_TOKEN) };
 }
 
-test('starter guest metadata resolves the tenant directory through operations', async () => {
-	const tenant = { id: 7, slug: 'catalog' };
+test('starter guest metadata resolves the workspace directory through operations', async () => {
+	const workspace = { id: 7, slug: 'catalog' };
 
 	const domains = new Map([
-		['catalog.example.test', tenant.id],
+		['catalog.example.test', workspace.id],
 		['missing.example.test', 8],
 	]);
 
 	const { app, database } = await fixture({
-		tenancy: 'rls',
 		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
-		tenants: { publicHost: async (host) => domains.get(host) ?? null },
-		routes: TENANT_ROUTE,
+		workspaces: { publicHost: async (host) => domains.get(host) ?? null },
+		routes: WORKSPACE_ROUTE,
 	});
 
 	const { role } = await rlsConfiguration(database);
 
 	await connect(database).unsafe(`
-		CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
-		INSERT INTO tenant VALUES (7, 'catalog');
-		REVOKE ALL ON tenant FROM ${role};
+		CREATE TABLE workspaces (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
+		INSERT INTO workspaces VALUES (7, 'catalog');
+		REVOKE ALL ON workspaces FROM ${role};
 	`);
 
 	const boot = await app.boot({
@@ -2026,12 +2027,12 @@ test('starter guest metadata resolves the tenant directory through operations', 
 		},
 	});
 
-	const url = new URL('/api/v1/tenant', defined(boot.server).url);
+	const url = new URL('/api/v1/workspace', defined(boot.server).url);
 
 	const response = await fetch(url, { headers: { host: 'catalog.example.test' } });
 
 	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual({ tenant });
+	expect(await response.json()).toEqual({ workspace });
 	expect((await fetch(url, { headers: { host: 'missing.example.test' } })).status).toBe(403);
 });
 
@@ -2040,22 +2041,21 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 	const owned = { one: await provision('b5_domains_one'), two: await provision('b5_domains_two') };
 
 	const { app } = await fixture({
-		tenancy: 'rls',
 		auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
-		routes: TENANT_ROUTE,
-		tenants: {
+		routes: WORKSPACE_ROUTE,
+		workspaces: {
 			async publicHost(hostname, { environment, invoke }) {
 				expect(Object.isFrozen(environment)).toBe(true);
 
 				return invoke(
 					{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
 					async ({ database }) => {
-						const [row] = await database.execute<{ tenant_id: number }>({
-							text: 'SELECT tenant_id FROM approved_domains WHERE hostname = $1',
+						const [row] = await database.execute<{ workspace_id: number }>({
+							text: 'SELECT workspace_id FROM approved_domains WHERE hostname = $1',
 							params: [hostname],
 						});
 
-						return row?.tenant_id ?? null;
+						return row?.workspace_id ?? null;
 					},
 				);
 			},
@@ -2074,7 +2074,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		const seed = connect(owned[name]);
 
 		await seed.unsafe(
-			'CREATE TABLE approved_domains (hostname TEXT PRIMARY KEY, tenant_id INTEGER)',
+			'CREATE TABLE approved_domains (hostname TEXT PRIMARY KEY, workspace_id INTEGER)',
 		);
 		await seed.unsafe('INSERT INTO approved_domains VALUES ($1, $2), ($3, $4)', [
 			'primary.example.test',
@@ -2083,12 +2083,12 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			9,
 		]);
 		await seed.unsafe(
-			"CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active')",
+			"CREATE TABLE workspaces (id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active')",
 		);
-		await seed.unsafe('INSERT INTO tenant SELECT id, $1 || id FROM unnest(ARRAY[7, 8, 9]) id', [
-			'tenant-',
+		await seed.unsafe('INSERT INTO workspaces SELECT id, $1 || id FROM unnest(ARRAY[7, 8, 9]) id', [
+			'workspace-',
 		]);
-		await seed.unsafe(`REVOKE ALL ON tenant FROM ${configured[name].role}`);
+		await seed.unsafe(`REVOKE ALL ON workspaces FROM ${configured[name].role}`);
 	}
 
 	const start = (name: 'one' | 'two', trustProxy: boolean) =>
@@ -2104,7 +2104,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
-				TENANT_DEV_HEADERS: 'false',
+				WORKSPACE_DEV_HEADERS: 'false',
 			},
 			server: { port: 0, hostname: '127.0.0.1' },
 			onConstructed(owner) {
@@ -2119,22 +2119,24 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		[second, 8, 8],
 	] as const) {
 		ok(boot.server);
-		const url = new URL('/api/v1/tenant', boot.server.url);
+		const url = new URL('/api/v1/workspace', boot.server.url);
 
-		const tenancy = boot.context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
+		const selection = boot.context.container.resolve(CORE_WORKSPACE_SELECTION_TOKEN);
 
-		expect(await tenancy.resolveTenantId('primary.example.test')).toBe(direct);
+		expect(await selection.resolveWorkspaceId('primary.example.test')).toBe(direct);
 		const response = await fetch(url, { headers: { host: 'PRIMARY.example.test.:443' } });
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ tenant: { id: direct, slug: `tenant-${direct}` } });
+		expect(await response.json()).toEqual({
+			workspace: { id: direct, slug: `workspace-${direct}` },
+		});
 		const proxy = await fetch(url, {
 			headers: { host: 'primary.example.test', 'x-forwarded-host': 'forwarded.example.test' },
 		});
 
 		expect(proxy.status).toBe(200);
 		expect(await proxy.json()).toEqual({
-			tenant: { id: forwarded, slug: `tenant-${forwarded}` },
+			workspace: { id: forwarded, slug: `workspace-${forwarded}` },
 		});
 		expect((await fetch(url, { headers: { host: 'unknown.example.test' } })).status).toBe(403);
 	}
@@ -2161,7 +2163,7 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		let lookupError: unknown;
 
-		const { request } = await startPublicTenantServer(async (_host, { invoke }) => {
+		const { request } = await startPublicWorkspaceServer(async (_host, { invoke }) => {
 			const signal = currentRequestMeta().request?.signal;
 
 			ok(signal, 'Expected a native request signal');
@@ -2236,29 +2238,29 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 );
 
 test('starter native HTTP defaults to the APP_URL host and ignores forwarding', async () => {
-	const { request } = await startPublicTenantServer();
+	const { request } = await startPublicWorkspaceServer();
 
 	const approved = await request('app.example.test', { 'x-forwarded-host': 'other.example.test' });
 
 	expect(approved.status).toBe(200);
-	expect(await approved.json()).toEqual(TENANTS[0]);
+	expect(await approved.json()).toEqual(WORKSPACES[0]);
 	expect(
 		(await request('other.example.test', { 'x-forwarded-host': 'app.example.test' })).status,
 	).toBe(403);
 });
 
-test('starter normalizes the configured canonical host in both public tenancy paths', async () => {
-	const { request, tenancy } = await startPublicTenantServer(
+test('starter normalizes the configured canonical host for both ways to select a workspace', async () => {
+	const { request, selection } = await startPublicWorkspaceServer(
 		undefined,
 		'https://APP.example.test.:8443',
 	);
 
-	expect(await tenancy.resolveTenantId('app.example.test')).toBe(1);
-	expect(await tenancy.resolveTenantId('other.example.test')).toBeNull();
+	expect(await selection.resolveWorkspaceId('app.example.test')).toBe(1);
+	expect(await selection.resolveWorkspaceId('other.example.test')).toBeNull();
 	const canonical = await request('app.example.test');
 
 	expect(canonical.status).toBe(200);
-	expect(await canonical.json()).toEqual(TENANTS[0]);
+	expect(await canonical.json()).toEqual(WORKSPACES[0]);
 	expect((await request('APP.example.test.:8443')).status).toBe(200);
 	expect((await request('other.example.test')).status).toBe(403);
 });
@@ -2276,18 +2278,18 @@ for (const trusted of [false, true]) {
 			process.env.TRUST_FORWARDED_HOST = 'true';
 		}
 
-		const { request, tenancy } = await startPublicTenantServer(
+		const { request, selection } = await startPublicWorkspaceServer(
 			async (host) => domains.get(host) ?? null,
 		);
 
-		const catalog = await request('CATALOG.example.test.:443', { 'x-tenant-id': '8' });
+		const catalog = await request('CATALOG.example.test.:443', { 'x-workspace-id': '8' });
 
 		expect(catalog.status).toBe(200);
-		expect(await catalog.json()).toEqual(TENANTS[1]);
+		expect(await catalog.json()).toEqual(WORKSPACES[1]);
 		const other = await request('other.example.test');
 
 		expect(other.status).toBe(200);
-		expect(await other.json()).toEqual(TENANTS[2]);
+		expect(await other.json()).toEqual(WORKSPACES[2]);
 		expect((await request('app.example.test')).status).toBe(403);
 		expect((await request('missing.example.test')).status).toBe(403);
 		const forwarded = await request('catalog.example.test', {
@@ -2296,7 +2298,7 @@ for (const trusted of [false, true]) {
 		});
 
 		expect(forwarded.status).toBe(200);
-		expect(await forwarded.json()).toEqual(TENANTS[trusted ? 2 : 1]);
+		expect(await forwarded.json()).toEqual(WORKSPACES[trusted ? 2 : 1]);
 		const authorization = {
 			authorization: `Basic ${btoa(`${ACCOUNT.email}:${ACCOUNT.password}`)}`,
 		};
@@ -2304,14 +2306,14 @@ for (const trusted of [false, true]) {
 		const account = await request('other.example.test', authorization);
 
 		expect(account.status).toBe(200);
-		expect(await account.json()).toEqual(TENANTS[2]);
+		expect(await account.json()).toEqual(WORKSPACES[2]);
 		// The host names the workspace; an account that is no member of it visits as a guest.
 		const visiting = await request('catalog.example.test', authorization);
 
-		expect(await visiting.json()).toEqual(TENANTS[1]);
+		expect(await visiting.json()).toEqual(WORKSPACES[1]);
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
-		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
-		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();
+		expect(await selection.resolveWorkspaceId('catalog.example.test')).toBe(7);
+		expect(await selection.resolveWorkspaceId('app.example.test')).toBeNull();
 	});
 }
 
@@ -2326,7 +2328,7 @@ test('production metrics without a scrape token advertise only the unavailable r
 		APP_URL: 'https://app.example.test',
 		DATABASE_URL: runtime.connection.url,
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'production-fixture-session-secret-of-sufficient-length',
 	};
 
@@ -2367,7 +2369,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 		// CI enables SCIM for the shared fixture; this app has no SCIM integration or token.
 		FEATURE_SCIM: 'false',
 		CSRF_TARGET_ORIGIN: 'https://app.example.test',
@@ -2444,10 +2446,10 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
 		process.env.APP_URL = 'http://changed.example';
-		const publicTenancy = defined(options.publicTenancy);
+		const workspaceSelection = defined(options.workspaceSelection);
 
-		expect(await publicTenancy.resolveTenantId('app.example.test')).toBe(1);
-		expect(await publicTenancy.resolveTenantId('changed.example')).toBeNull();
+		expect(await workspaceSelection.resolveWorkspaceId('app.example.test')).toBe(1);
+		expect(await workspaceSelection.resolveWorkspaceId('changed.example')).toBeNull();
 		const listener = process
 			.listeners('SIGTERM')
 			.find((item) => ![...defined(previous.get('SIGTERM'))].some((old) => old === item));
@@ -2741,7 +2743,7 @@ test.each([
 	await expect(app.boot({ migrate: true })).rejects.toThrow(message);
 });
 
-test("an RLS module's workspace grants reach the workspace roles they name, through route authorization", async () => {
+test("a module's workspace grants reach the workspace roles they name, through route authorization", async () => {
 	const tickets: AppModule = {
 		name: 'tickets',
 		abilities: { member: ['tickets:list'], workspace: { admin: ['tickets:audit'] } },
@@ -2758,8 +2760,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 	};
 
 	const { app, database } = await fixture({
-		tenancy: 'rls',
-		tenants: { publicHost: async () => 7 },
+		workspaces: { publicHost: async () => 7 },
 		register: { modules: [tickets] },
 		auth: defineAuth({
 			model: User,
@@ -2773,7 +2774,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 	await createAccountSchema(app, migrationEnvironment(database), { rls: true });
 	const native = connect(database);
 
-	await native.unsafe("INSERT INTO tenant (id, slug) VALUES (7, 'tenant')");
+	await native.unsafe("INSERT INTO workspaces (id, slug) VALUES (7, 'workspace')");
 	const boot = await app.boot({
 		mode: 'http',
 		migrate: false,
@@ -2798,7 +2799,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 		const visit = async (path: string) =>
 			(
 				await fetch(new URL(path, defined(boot.server).url), {
-					headers: { host: 'tenant.example.test', authorization: `Bearer ${token}` },
+					headers: { host: 'workspace.example.test', authorization: `Bearer ${token}` },
 				})
 			).status;
 
@@ -2813,38 +2814,38 @@ test.each([
 		undefined,
 		{ workspace: { admin: ['tickets:audit'] } },
 		undefined,
-		'Module "tickets" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
+		'Module "tickets" grants workspace abilities, but the application has no workspaces, and so no workspace roles.',
 	],
 	[
 		"a workspace ability the application's workspace grants hold",
-		'rls',
+		true,
 		{ workspace: { admin: ['workspace:manage'] } },
 		{ owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
 		'Ability "workspace:manage" is granted by a module and already by the application, through workspaceGrants or because owners and administrators always hold "workspace:manage"; declare it in one place.',
 	],
 	[
 		'a workspace grant for the member role',
-		'rls',
+		true,
 		{ workspace: { member: ['tickets:list'] } },
 		{ owner: [], admin: [], member: [] },
 		'workspace "member" is not admin or owner',
 	],
 	[
 		'a workspace wildcard',
-		'rls',
+		true,
 		{ workspace: { admin: ['*'] } },
 		{ owner: [], admin: [], member: [] },
 		'workspace.admin must list individual ability names',
 	],
 ] as const)(
 	'a boot refuses %s before any migration',
-	async (_label, tenancy, abilities, workspaceGrants, message) => {
+	async (_label, workspaces, abilities, workspaceGrants, message) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const { app } = await fixture({
-			...(tenancy
+			...(workspaces
 				? {
-						tenancy,
+						workspaces,
 						auth: defineAuth({
 							model: User,
 							guards: ['api'],
@@ -2861,7 +2862,7 @@ test.each([
 	},
 );
 
-test('a boot refuses workspaceGrants without tenancy before any migration', async () => {
+test('a boot refuses workspaceGrants without workspaces before any migration', async () => {
 	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 	const { app } = await fixture({
@@ -2875,7 +2876,7 @@ test('a boot refuses workspaceGrants without tenancy before any migration', asyn
 
 	unopenDatabases();
 	await expect(app.boot({ migrate: true })).rejects.toThrow(
-		'`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has.',
+		'`workspaceGrants` adds abilities to workspace roles, which an application without workspaces does not have.',
 	);
 });
 
@@ -2890,12 +2891,12 @@ test.each(
 			] as const,
 	),
 )(
-	"a boot in %s mode refuses a module's platform admin grant in an RLS application %s workspace grants",
+	"a boot in %s mode refuses a module's platform admin grant in an application with workspaces %s workspace grants",
 	async (mode, _label, workspaceGrants) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const { app } = await fixture({
-			tenancy: 'rls',
+			workspaces: true,
 			auth: defineAuth({ model: User, guards: ['api'], mfa: false, workspaceGrants }),
 			register: {
 				modules: [
@@ -2909,7 +2910,7 @@ test.each(
 		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
 		unopenDatabases();
 		await expect(app.boot({ mode, migrate: true })).rejects.toThrow(
-			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace roles, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
 		);
 	},
 );
@@ -3491,9 +3492,9 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
 		requestId: 'boot-log-request',
 		route: '/api/v1/log-probe',
-		tenantId: 1,
+		workspaceId: 1,
 	});
-	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
+	expect(JSON.parse(lines[1] ?? '{}').workspaceId).toBe(1);
 	expect(lines.join('')).not.toContain(querySecret);
 	expect(closed).toBe(1);
 });
@@ -3532,7 +3533,7 @@ test('account commands provision the first admin and rotate its email through a 
 	await createAccountTables(connect(database));
 
 	ok(accountCommands?.provisionInitialAdmin);
-	expect(accountCommands.tenantRequired).toBe(false);
+	expect(accountCommands.workspaceRequired).toBe(false);
 	await accountCommands.provisionInitialAdmin(
 		{ email: 'Owner@Example.TEST', name: 'Owner', password: 'Provision!Password123' },
 		{ ...process.env, KMS_ENCRYPTION_KEYRING: keyring('old') },

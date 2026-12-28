@@ -156,14 +156,14 @@ test('a record read in one workspace cannot be bound in another', async () => {
 
 			const held = await invoke((scoped) => scoped.model(Post).findOrFail(1), {
 				kind: 'command',
-				tenant: { id: 1 },
+				workspace: { id: 1 },
 			});
 
 			await invoke(
 				(scoped) => {
 					expect(() => scoped.model(Post).bind(held)).toThrow('authority mismatch');
 				},
-				{ kind: 'command', tenant: { id: 2 } },
+				{ kind: 'command', workspace: { id: 2 } },
 			);
 		},
 	);

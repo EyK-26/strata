@@ -9,9 +9,9 @@ import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 test('only an active account with an active membership of the workspace passes', async () => {
 	await withIsolatedBoundDatabase('workspace_member', { definition: {} }, async (database) => {
 		for (const text of [
-			'CREATE FUNCTION app_current_tenant_id() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$',
+			'CREATE FUNCTION app_current_workspace_id() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$',
 			'CREATE TABLE users(id integer PRIMARY KEY, is_active boolean)',
-			'CREATE TABLE workspace_memberships(tenant_id integer, user_id integer, role text, status text)',
+			'CREATE TABLE workspace_memberships(workspace_id integer, user_id integer, role text, status text)',
 			'INSERT INTO users VALUES (10, true), (11, true), (12, true), (13, false)',
 			"INSERT INTO workspace_memberships VALUES (1, 10, 'member', 'active'), (1, 11, 'member', 'suspended'), (2, 12, 'member', 'active'), (1, 13, 'member', 'active')",
 		]) {
@@ -52,9 +52,9 @@ test('only an active account with an active membership of the workspace passes',
 test('the rule puts the row-level-security identifier back', async () => {
 	await withIsolatedBoundDatabase('member_settings', { definition: {} }, async (database) => {
 		for (const text of [
-			'CREATE FUNCTION app_current_tenant_id() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$',
+			'CREATE FUNCTION app_current_workspace_id() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$',
 			'CREATE TABLE users(id integer PRIMARY KEY, is_active boolean)',
-			'CREATE TABLE workspace_memberships(tenant_id integer, user_id integer, role text, status text)',
+			'CREATE TABLE workspace_memberships(workspace_id integer, user_id integer, role text, status text)',
 			'INSERT INTO users VALUES (10, true)',
 			"INSERT INTO workspace_memberships VALUES (1, 10, 'member', 'active')",
 		]) {
@@ -63,7 +63,7 @@ test('the rule puts the row-level-security identifier back', async () => {
 
 		await database.transaction(async (transaction) => {
 			await transaction.execute({
-				text: "SELECT set_config('app.bypass_identifier', 'before', true)",
+				text: "SELECT set_config('app.account_identifier', 'before', true)",
 				params: [],
 			});
 
@@ -73,7 +73,7 @@ test('the rule puts the row-level-security identifier back', async () => {
 			}
 
 			const [setting] = await transaction.execute<{ value: string }>({
-				text: "SELECT current_setting('app.bypass_identifier', true) AS value",
+				text: "SELECT current_setting('app.account_identifier', true) AS value",
 				params: [],
 			});
 
@@ -102,7 +102,7 @@ test('row-level security shows the rule a member who also belongs to another wor
 					[...(await transaction.execute({ text, params: [] }))] as T[],
 			}),
 		);
-		await run("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
+		await run("INSERT INTO workspaces (id, slug) VALUES (1, 'one'), (2, 'two')");
 
 		for (const [id, workspaces, active] of users) {
 			await run(`INSERT INTO users (id, name, email, email_lookup, password, is_active)
@@ -122,7 +122,7 @@ test('row-level security shows the rule a member who also belongs to another wor
 			await database.transaction(async (transaction) => {
 				await transaction.execute({ text: `SET LOCAL ROLE ${role}`, params: [] });
 				await transaction.execute({
-					text: "SELECT set_config('app.tenant_id', '1', true)",
+					text: "SELECT set_config('app.workspace_id', '1', true)",
 					params: [],
 				});
 

@@ -7,7 +7,10 @@ import { sessionTtlSeconds } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
-import { createScimTokenResolver, parseScimTenantTokens } from '#core/security/scimTenantTokens';
+import {
+	createScimTokenResolver,
+	parseScimWorkspaceTokens,
+} from '#core/security/scimWorkspaceTokens';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { type AccountLinksSetting, resolveAccountLinks } from './accountLinks';
@@ -27,7 +30,7 @@ export interface AuthRuntimeOptions {
 }
 
 export interface AuthRuntimeFeatures {
-	readonly tenantTable?: boolean;
+	readonly workspaces?: boolean;
 	readonly cookie: boolean;
 	readonly token: boolean;
 	readonly github?: boolean;
@@ -88,13 +91,13 @@ export function createAuthRuntimeConfig(
 	const scim = features.scim === true;
 
 	const otherDirectory =
-		scim && !features.tenantTable
-			? [...parseScimTenantTokens(env.SCIM_TENANT_TOKENS).keys()].find((id) => id !== 1)
+		scim && !features.workspaces
+			? [...parseScimWorkspaceTokens(env.SCIM_WORKSPACE_TOKENS).keys()].find((id) => id !== 1)
 			: undefined;
 
 	if (otherDirectory !== undefined) {
 		throw new TypeError(
-			`SCIM_TENANT_TOKENS names workspace ${otherDirectory}, but without workspaces only workspace 1 exists.`,
+			`SCIM_WORKSPACE_TOKENS names workspace ${otherDirectory}, but without workspaces only workspace 1 exists.`,
 		);
 	}
 
@@ -109,7 +112,7 @@ export function createAuthRuntimeConfig(
 		appUrl,
 		oauth,
 		productionKeys,
-		features.tenantTable === true,
+		features.workspaces === true,
 		options.deferProviderSettings === true,
 	);
 
@@ -152,7 +155,7 @@ export function createAuthRuntimeConfig(
 		links: resolveAccountLinks(features.links, {
 			environment: env,
 			production,
-			workspaces: features.tenantTable === true,
+			workspaces: features.workspaces === true,
 		}),
 		github: Object.freeze({
 			clientId: github?.GITHUB_CLIENT_ID?.trim() ?? '',
@@ -162,7 +165,7 @@ export function createAuthRuntimeConfig(
 			userAgent: github?.APP_USER_AGENT?.trim() || appKeyPrefix(env),
 		}),
 		throttleNamespace: appKeyPrefix(env),
-		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,
+		scimWorkspaceForToken: scim ? createScimTokenResolver(env) : () => null,
 		tokenExpiryDays: features.token ? tokenExpiryDays : null,
 		signatureSecret,
 		oauth,

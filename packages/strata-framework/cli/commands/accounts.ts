@@ -22,7 +22,7 @@ async function provisionAdmin(
 	{ options, environment }: CommandInput,
 	input?: AsyncIterable<Uint8Array>,
 ): Promise<void> {
-	const { tenantRequired, provisionInitialAdmin } = await applicationAccounts(app);
+	const { workspaceRequired, provisionInitialAdmin } = await applicationAccounts(app);
 
 	// Refuse before reading any credential from stdin.
 	if (!provisionInitialAdmin) {
@@ -41,11 +41,11 @@ async function provisionAdmin(
 		{
 			email: String(options.email),
 			name: String(options.name),
-			tenant: options.tenant === undefined ? undefined : String(options.tenant),
+			workspace: options.workspace === undefined ? undefined : String(options.workspace),
 			localMfa,
 		},
 		{
-			tenantRequired,
+			workspaceRequired,
 			input,
 			provision: (admin) => provisionInitialAdmin(admin, environment),
 		},

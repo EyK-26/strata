@@ -31,7 +31,7 @@ interface EncryptionRotationOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	/** Boots the application in command mode. */
 	readonly boot: () => Promise<AccountCommandApp>;
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	readonly mfa: boolean;
 	readonly webhooks: boolean;
 }
@@ -356,7 +356,7 @@ async function reportStale(
 async function rotateEncryption({
 	environment,
 	boot,
-	rls,
+	workspaces,
 	mfa,
 	webhooks,
 }: EncryptionRotationOptions): Promise<number | undefined> {
@@ -365,7 +365,7 @@ async function rotateEncryption({
 	const app = await boot();
 
 	try {
-		const invoke = commandInvocation(app, rls, 'encryption rotation');
+		const invoke = commandInvocation(app, workspaces, 'encryption rotation');
 
 		const context = {
 			kind: 'command',
@@ -373,7 +373,7 @@ async function rotateEncryption({
 		} as const;
 
 		const stores = await invoke(context, ({ database }) =>
-			encryptedStores(database, { mfa, webhooks, rls }),
+			encryptedStores(database, { mfa, webhooks, workspaces }),
 		);
 
 		if (stores.length === 0) {

@@ -18,8 +18,8 @@ function normalizeEmail(email: string): string {
  */
 const MFA_PURPOSE = 'mfa';
 
-function webhookPurpose(tenantId: unknown): string {
-	return `webhook-${tenantId ?? 'app'}`;
+function webhookPurpose(workspaceId: unknown): string {
+	return `webhook-${workspaceId ?? 'app'}`;
 }
 
 export { hashLookupValue, MFA_PURPOSE, normalizeEmail, webhookPurpose };

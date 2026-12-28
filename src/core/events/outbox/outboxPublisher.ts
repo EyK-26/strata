@@ -9,15 +9,15 @@ import { DATABASE_NOW, identifier, ownField, positiveInteger, rejected, sql } fr
 import type { EventRow } from './types';
 
 type Publication = {
-	tenantId: number | null;
+	workspaceId: number | null;
 	id?: string;
 	version?: number;
 	traceparent: string | null;
 };
 
 type PublishOptions = Readonly<{
-	/** Optional assertion; the immutable transaction supplies the persisted tenant id. */
-	tenantId?: number | null;
+	/** Optional assertion; the immutable transaction supplies the persisted workspace id. */
+	workspaceId?: number | null;
 	id?: string;
 	version?: number;
 }>;
@@ -41,24 +41,24 @@ class OutboxPublisher {
 		try {
 			const origin = assertOwnedSession(this.context.owner, db, true);
 
-			const tenantId = origin.tenant?.id ?? null;
+			const workspaceId = origin.workspace?.id ?? null;
 
 			if (!options || typeof options !== 'object' || Array.isArray(options)) {
 				throw new TypeError('Invalid outbox declaration.');
 			}
 
-			if ('tenantId' in options) {
-				const declared = ownField(options, 'tenantId');
+			if ('workspaceId' in options) {
+				const declared = ownField(options, 'workspaceId');
 
-				const expected = declared === null ? null : positiveInteger(declared, 'tenantId');
+				const expected = declared === null ? null : positiveInteger(declared, 'workspaceId');
 
-				if (expected !== tenantId) {
-					throw new Error('Outbox publication tenant must match its immutable execution.');
+				if (expected !== workspaceId) {
+					throw new Error('Outbox publication workspace must match its immutable execution.');
 				}
 			}
 
 			const copied = {
-				tenantId,
+				workspaceId,
 				id: options.id,
 				version: options.version,
 				traceparent: currentTraceparent() ?? null,
@@ -99,19 +99,19 @@ class OutboxPublisher {
 			throw new Error('No durable listeners registered for this event.');
 		}
 
-		const tenantId = options.tenantId;
+		const workspaceId = options.workspaceId;
 
-		if (tenantId !== null) {
-			positiveInteger(tenantId, 'tenantId');
+		if (workspaceId !== null) {
+			positiveInteger(workspaceId, 'workspaceId');
 		}
 
 		const token = crypto.randomUUID();
 
 		await sql(
 			db,
-			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, traceparent, created_at, publication_token)
+			`INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, traceparent, created_at, publication_token)
       VALUES ($1, $2, $3, $4, $5, $6, ${DATABASE_NOW}, $7)${upsertSuffix(['id'], [])}`,
-			[id, name, version, tenantId, serialized, options.traceparent, token],
+			[id, name, version, workspaceId, serialized, options.traceparent, token],
 		);
 		const [existing] = await sql<EventRow>(db, `SELECT * FROM strata_outbox_event WHERE id = $1`, [
 			id,
@@ -121,7 +121,7 @@ class OutboxPublisher {
 			!existing ||
 			existing.name !== name ||
 			Number(existing.version) !== version ||
-			(existing.tenant_id === null ? null : Number(existing.tenant_id)) !== tenantId ||
+			(existing.workspace_id === null ? null : Number(existing.workspace_id)) !== workspaceId ||
 			existing.payload !== serialized
 		) {
 			throw new Error('Conflicting durable event ID.');

@@ -16,10 +16,7 @@ import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
 import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
-const tenancy = process.argv[2];
-
-assert.ok(tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc']);
+const fixture = await createGeneratedSecurityApp(true, ['--oidc']);
 
 await encryptAccountEmails(fixture.app);
 
@@ -275,7 +272,6 @@ try {
 		APP_URL: origin,
 		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
 		FRONTEND_MODE: 'react',
-		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
@@ -373,7 +369,7 @@ try {
 	}
 
 	await bootApplication();
-	const tenant = { id: 1, slug: 'default' };
+	const workspace = { id: 1, slug: 'default' };
 
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) => {
 		assert.ok(invoke);
@@ -381,18 +377,16 @@ try {
 		return invoke(
 			{
 				kind: 'command',
-				tenant: { id: tenant.id },
+				workspace: { id: workspace.id },
 				actor: { kind: 'system', policy: 'fixture.oidc-user' },
 			},
 			work,
 		);
 	};
 
-	const withTenant = <T>(work: (selected: TransactionSession) => Promise<T>) =>
+	const withWorkspace = <T>(work: (selected: TransactionSession) => Promise<T>) =>
 		run(({ database, policy }) =>
-			tenancy === 'rls'
-				? policy.run(database, { kind: 'tenant', tenantId: tenant.id }, work)
-				: database.transaction(work),
+			policy.run(database, { kind: 'workspace', workspaceId: workspace.id }, work),
 		);
 
 	const request = (url: string, cookie = '') =>
@@ -476,8 +470,8 @@ try {
 		assert.equal(user.platformRole, 'member');
 		assert.ok(user.workspace !== null && typeof user.workspace === 'object');
 		assert.ok('id' in user.workspace && 'slug' in user.workspace);
-		assert.equal(user.workspace.id, tenant.id);
-		assert.equal(user.workspace.slug, tenant.slug);
+		assert.equal(user.workspace.id, workspace.id);
+		assert.equal(user.workspace.slug, workspace.slug);
 		const replay = await request(issued.callback, issued.cookie);
 
 		await denied(replay, 400, 'Invalid OIDC response.');
@@ -499,13 +493,13 @@ try {
 	const { byEmail, emailLookupForQuery } = emailCipher(process.env);
 
 	const binding = enterpriseIdentityBinding(
-		tenant.id,
+		workspace.id,
 		'oidc',
 		JSON.stringify([issuer, 'q01-client', '']),
 		subject,
 	);
 
-	const [demo] = await withTenant((database) =>
+	const [demo] = await withWorkspace((database) =>
 		database.execute<{ id: number }>({
 			text: 'SELECT id FROM users WHERE email_lookup = $1',
 			params: [emailLookupForQuery('demo@example.com')],
@@ -520,7 +514,7 @@ try {
 			async (selected) => {
 				await selected.execute({
 					text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, $3, $4)',
-					params: [binding.bindingKey, binding.providerKey, tenant.id, demo.id],
+					params: [binding.bindingKey, binding.providerKey, workspace.id, demo.id],
 				});
 			},
 		),
@@ -541,7 +535,7 @@ try {
 	assert.notEqual(newId, demoId);
 	assert.equal(await login('new.q01@example.test'), newId);
 
-	await withTenant(async (selected) => {
+	await withWorkspace(async (selected) => {
 		const users = selected.model(User);
 
 		assert.equal(await users.where(byEmail('new.q01@example.test')).count(), 1);
@@ -847,5 +841,5 @@ try {
 }
 throwFailures(failures, 'OIDC acceptance and cleanup failed.');
 console.log(
-	`Packed ${tenancy} OIDC passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, subject binding/JIT, invalid claims, replay, state and feature gates.`,
+	`Packed OIDC with workspaces passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, subject binding/JIT, invalid claims, replay, state and feature gates.`,
 );

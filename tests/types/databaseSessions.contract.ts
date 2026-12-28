@@ -11,14 +11,12 @@ import type {
 /** Canonical public session surface; compiled, never executed. */
 import { DATABASE_SESSION_TOKEN, DATABASE_SESSION_TOKEN as RootToken } from '#core/database/tokens';
 import type { CommandScope } from '#core/runtime/application';
-import type { TenancyDriver } from '#core/tenant/tenancyConfig';
 
 export function databaseSessionContracts(
 	scope: CommandScope,
 	definition: DatabaseDefinition,
 	statement: SqlStatement,
 	options: TransactionOptions,
-	tenancies: TenancyDriver[],
 ) {
 	const token: ServiceToken<DatabaseSession> = RootToken;
 
@@ -57,8 +55,6 @@ export function databaseSessionContracts(
 		// @ts-expect-error Result rows are readonly.
 		selected.push({});
 	});
-	// @ts-expect-error A tenancy driver is one of the declared values.
-	tenancies.push('schema');
 	// @ts-expect-error SQL statements require an explicit immutable parameter array.
 	db.execute({ text: 'SELECT 1' });
 	// @ts-expect-error Session exposes no unsafe SQL/global routing facade.

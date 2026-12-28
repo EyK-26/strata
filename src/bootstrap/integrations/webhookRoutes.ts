@@ -83,11 +83,11 @@ export function webhookRoutes(
 	{
 		webhooks,
 		queue,
-		rls,
+		workspaces,
 	}: {
 		readonly webhooks: OutboundWebhooks;
 		readonly queue: QueueDispatcher;
-		readonly rls: boolean;
+		readonly workspaces: boolean;
 	},
 ): AppRouteMap {
 	const controller: Record<
@@ -128,7 +128,7 @@ export function webhookRoutes(
 		},
 	};
 
-	const policy = rls
+	const policy = workspaces
 		? ({ auth: 'required', ability: 'workspace:manage' } as const)
 		: ({ auth: 'required', admin: true } as const);
 

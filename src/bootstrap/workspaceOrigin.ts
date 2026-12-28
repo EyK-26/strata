@@ -1,18 +1,24 @@
 /** The origin a workspace's links lead to, for `services.signedUrl()` and the account mails. */
-import { normalizeTenantHostname, type PublicTenancyOptions } from '#core/tenant/publicTenantHost';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import {
+	normalizeWorkspaceHostname,
+	type WorkspaceSelection,
+} from '#core/workspace/publicWorkspaceHost';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import { isWorkspaceSlug } from './workspaceCommands';
 
 /** `requestHost` is the host of the current request, when it names this workspace. */
-type WorkspaceOrigin = (tenant: TenantContext, requestHost: string | undefined) => Promise<URL>;
+type WorkspaceOrigin = (
+	workspace: WorkspaceContext,
+	requestHost: string | undefined,
+) => Promise<URL>;
 
 /**
  * A link leads to a host that serves its workspace: the request's, else the first of the APP_URL
  * host (workspace 1, where its cookies are) and the workspace's subdomain that resolves to it.
  * Without one it is refused.
  */
-function createWorkspaceOrigin(appUrl: string, tenancy?: PublicTenancyOptions): WorkspaceOrigin {
+function createWorkspaceOrigin(appUrl: string, selection?: WorkspaceSelection): WorkspaceOrigin {
 	return async ({ id, slug }, requestHost) => {
 		const origin = new URL(appUrl);
 
@@ -24,12 +30,13 @@ function createWorkspaceOrigin(appUrl: string, tenancy?: PublicTenancyOptions): 
 
 		const domain = origin.hostname;
 
-		const subdomain = tenancy?.subdomains && isWorkspaceSlug(slug) ? `${slug}.${domain}` : null;
+		const subdomain = selection?.subdomains && isWorkspaceSlug(slug) ? `${slug}.${domain}` : null;
 
 		for (const host of [id === 1 ? domain : null, subdomain]) {
 			if (
 				host !== null &&
-				(!tenancy || (await tenancy.resolveTenantId(normalizeTenantHostname(host))) === id)
+				(!selection ||
+					(await selection.resolveWorkspaceId(normalizeWorkspaceHostname(host))) === id)
 			) {
 				origin.hostname = host;
 
@@ -37,13 +44,13 @@ function createWorkspaceOrigin(appUrl: string, tenancy?: PublicTenancyOptions): 
 			}
 		}
 
-		if (tenancy?.subdomains && !subdomain) {
+		if (selection?.subdomains && !subdomain) {
 			throw new Error(`Workspace ${id} has a slug that cannot name a subdomain.`);
 		}
 
 		throw new Error(
 			`No host is known to serve workspace ${id} outside its own requests: ${
-				subdomain ? `${subdomain} does not resolve to it.` : 'set tenants.subdomains.'
+				subdomain ? `${subdomain} does not resolve to it.` : 'set workspaces.subdomains.'
 			}`,
 		);
 	};

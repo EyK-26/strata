@@ -3,8 +3,8 @@ import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnersh
 import type { ServiceToken } from '#core/contracts/token';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
-import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
-import { tenantContext } from '#core/tenant/tenantContext';
+import { createScopedPolicy } from '#core/workspace/scopedDatabasePolicy';
+import { workspaceContext } from '#core/workspace/workspaceContext';
 
 import type { PersistenceInvocation } from './persistenceContracts';
 
@@ -14,7 +14,7 @@ export function createPersistenceInvocation(
 	session: ServiceToken<DatabaseSession> = DATABASE_SESSION_TOKEN,
 ): PersistenceInvocation {
 	return (envelope, work, options) =>
-		tenantContext.exit(() =>
+		workspaceContext.exit(() =>
 			application.run(
 				envelope,
 				(scope) => {

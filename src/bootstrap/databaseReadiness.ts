@@ -10,10 +10,10 @@ import {
 	POSTGRES_SERVER_VERSION_SQL,
 	type PostgresRuntimeGrants,
 	type PostgresServerVersionRow,
-	postgresTenantSchemaProblemsSql,
-} from '#core/tenant/enableTenantRls';
+	postgresWorkspaceSchemaProblemsSql,
+} from '#core/workspace/enableWorkspaceRls';
 
-import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
+import { sharedPostgresRelations, workspaceSchemaFailure } from './databaseProvisioning';
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -38,14 +38,13 @@ export function migrationInventoryCheck(migrations: readonly Pick<Migration, 'na
 	};
 }
 
-/** The live check and the grant transaction use the same schema rules. */
-export function createTenantSchemaCheck(env: Environment, runtimeGrants?: PostgresRuntimeGrants) {
-	if (env.TENANCY_DRIVER !== 'rls') {
-		return undefined;
-	}
-
+/** With workspaces: the live check and the grant transaction use the same schema rules. */
+export function createWorkspaceSchemaCheck(
+	env: Environment,
+	runtimeGrants?: PostgresRuntimeGrants,
+) {
 	const query = {
-		text: postgresTenantSchemaProblemsSql({
+		text: postgresWorkspaceSchemaProblemsSql({
 			runtimeGrants,
 			unisolatedTables: { exempt: sharedPostgresRelations(env) },
 		}),
@@ -59,7 +58,8 @@ export function createTenantSchemaCheck(env: Environment, runtimeGrants?: Postgr
 /** Declared app graph dependency keeps awaited native probes before transport admission. */
 export function createDatabaseReadinessBindings(
 	env: Environment,
-	inspectTenantSchema?: ReturnType<typeof createTenantSchemaCheck>,
+	/** Given for an application with workspaces, whose login is checked too. */
+	inspectWorkspaceSchema?: ReturnType<typeof createWorkspaceSchemaCheck>,
 ): readonly ServiceDeclaration[] {
 	const snapshot = Object.freeze({ ...env });
 
@@ -81,22 +81,25 @@ export function createDatabaseReadinessBindings(
 						);
 
 						assertSupportedPostgresVersion(version);
-						await assertRlsLiveDatabaseRole({ ...snapshot }, async () => {
-							const rows = await pool.execute<LivePostgresRole>(
-								{
-									text: POSTGRES_RUNTIME_ROLE_SQL,
-									params: [],
-								},
-								{ signal, cancel: signal },
-							);
 
-							return rows[0] ?? null;
-						});
+						if (inspectWorkspaceSchema) {
+							await assertRlsLiveDatabaseRole({ ...snapshot }, async () => {
+								const rows = await pool.execute<LivePostgresRole>(
+									{
+										text: POSTGRES_RUNTIME_ROLE_SQL,
+										params: [],
+									},
+									{ signal, cancel: signal },
+								);
 
-						const problems = await inspectTenantSchema?.(pool);
+								return rows[0] ?? null;
+							});
 
-						if (problems?.length) {
-							throw tenantSchemaFailure(problems);
+							const problems = await inspectWorkspaceSchema(pool);
+
+							if (problems.length) {
+								throw workspaceSchemaFailure(problems);
+							}
 						}
 
 						return { ok: true as const, value: true };

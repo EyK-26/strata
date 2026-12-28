@@ -18,9 +18,9 @@ import { defineApplication } from '../../src/bootstrap/application/definition';
 import { URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { type Context, defineRoutes, get, post, resource, view } from '../../src/bootstrap/routes';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
-import { runWithTenant } from '../../src/core/tenant/tenantContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '../../src/core/view/tokens';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
+import { runWithWorkspace } from '../../src/core/workspace/workspaceContext';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -310,19 +310,19 @@ test(
 					`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 			);
 
-			const rls = resolve(import.meta.dir, '../../src/core/tenant/tenantRlsPolicy.ts');
+			const rls = resolve(import.meta.dir, '../../src/core/workspace/workspaceRlsPolicy.ts');
 
 			await Bun.write(
 				join(root, 'src/db/migrations/0002_projects.ts'),
-				`import { enableTenantRlsSql } from ${JSON.stringify(rls)};\n` +
-					`const tenant = 'tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES tenant(id)';\n` +
+				`import { enableWorkspaceRlsSql } from ${JSON.stringify(rls)};\n` +
+					`const workspace = 'workspace_id INTEGER NOT NULL DEFAULT app_current_workspace_id() REFERENCES workspaces(id)';\n` +
 					`export default {\n` +
 					`  name: '0002_projects',\n` +
 					`  async up(db) {\n` +
-					`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, ' + tenant + ', UNIQUE (tenant_id, id))');\n` +
-					`    await db.unsafe('CREATE TABLE tasks (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, title TEXT NOT NULL, done BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), ' + tenant + ', FOREIGN KEY (tenant_id, project_id) REFERENCES projects(tenant_id, id))');\n` +
-					`    await db.unsafe('CREATE TABLE badges (id UUID PRIMARY KEY, name TEXT NOT NULL, ' + tenant + ')');\n` +
-					`    for (const table of ['projects', 'tasks', 'badges']) await db.unsafe(enableTenantRlsSql(table));\n` +
+					`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, ' + workspace + ', UNIQUE (workspace_id, id))');\n` +
+					`    await db.unsafe('CREATE TABLE tasks (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, title TEXT NOT NULL, done BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), ' + workspace + ', FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id))');\n` +
+					`    await db.unsafe('CREATE TABLE badges (id UUID PRIMARY KEY, name TEXT NOT NULL, ' + workspace + ')');\n` +
+					`    for (const table of ['projects', 'tasks', 'badges']) await db.unsafe(enableWorkspaceRlsSql(table));\n` +
 					`  },\n` +
 					`  async down() {},\n` +
 					`};\n`,
@@ -369,8 +369,7 @@ test(
 				defineApplication({
 					name: 'test',
 					frontend: 'react',
-					tenancy: 'rls',
-					tenants: { publicHost: async () => 1 },
+					workspaces: { publicHost: async () => 1 },
 					register: {
 						models: [User, Project, Task, Badge],
 						policies: [ProjectPolicy, TaskPolicy, BadgePolicy],
@@ -413,13 +412,13 @@ test(
 
 				try {
 					await fixture.admin.unsafe(
-						"INSERT INTO tenant (id, slug) VALUES (1, 'first') ON CONFLICT DO NOTHING",
+						"INSERT INTO workspaces (id, slug) VALUES (1, 'first') ON CONFLICT DO NOTHING",
 					);
 					await fixture.admin.unsafe(
 						`GRANT USAGE ON SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}`,
 					);
 					await fixture.admin.unsafe(
-						"INSERT INTO projects (id, name, tenant_id) VALUES (1, 'one', 1), (2, 'two', 1), (3, 'hidden', 1); INSERT INTO tasks (id, project_id, title, done, tenant_id) VALUES (1, 1, 'first', false, 1), (2, 2, 'other', false, 1), (3, 3, 'unseen', false, 1); SELECT setval('tasks_id_seq', 3)",
+						"INSERT INTO projects (id, name, workspace_id) VALUES (1, 'one', 1), (2, 'two', 1), (3, 'hidden', 1); INSERT INTO tasks (id, project_id, title, done, workspace_id) VALUES (1, 1, 'first', false, 1), (2, 2, 'other', false, 1), (3, 3, 'unseen', false, 1); SELECT setval('tasks_id_seq', 3)",
 					);
 
 					const call = (path: string, init?: RequestInit) =>
@@ -458,7 +457,7 @@ test(
 
 					await register('ada@example.test');
 					await fixture.admin.unsafe(
-						"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) SELECT 1, id, 'member', 'active' FROM users",
+						"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) SELECT 1, id, 'member', 'active' FROM users",
 					);
 
 					const signIn = await csrfFor('');
@@ -549,7 +548,7 @@ test(
 					const uuid = '123e4567-e89b-42d3-a456-426614174000';
 
 					await fixture.admin.unsafe(
-						`INSERT INTO badges (id, name, tenant_id) VALUES ('${uuid}', 'gold', 1)`,
+						`INSERT INTO badges (id, name, workspace_id) VALUES ('${uuid}', 'gold', 1)`,
 					);
 					expect(await (await call(`${api1}/badges/${uuid}`)).json()).toEqual({ name: 'gold' });
 
@@ -698,7 +697,7 @@ test(
 							expect(link).toBe('/api/v1/projects/1');
 							expect(booted.context.container.resolve(URL_TOKEN)('dashboard')).toBe('/dashboard');
 							linked.length = 0;
-							await runWithTenant({ id: 1, slug: 'default' }, () =>
+							await runWithWorkspace({ id: 1, slug: 'default' }, () =>
 								booted.queue.dispatch(new LinkJob(), {}),
 							);
 							expect(linked).toEqual(['http://localhost/dashboard']);

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { POSTGRES_SYSTEM_DATABASES } from '#core/tenant/enableTenantRls';
+import { POSTGRES_SYSTEM_DATABASES } from '#core/workspace/enableWorkspaceRls';
 
 const GENERATED_POSTGRES_APP_ROLE = 'strata_app';
 

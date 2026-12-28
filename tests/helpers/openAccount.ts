@@ -6,7 +6,7 @@ export async function openAccount(
 	id: number,
 ): Promise<void> {
 	await db.execute({
-		text: "SELECT set_config('app.bypass_identifier', $1, true)",
+		text: "SELECT set_config('app.account_identifier', $1, true)",
 		params: [String(id)],
 	});
 }

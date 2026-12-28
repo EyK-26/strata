@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { composeApplication } from '../../../src/bootstrap/application/compose';
 import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services.ts';
@@ -18,14 +18,14 @@ const runtimeUrl =
 const operationsUrl =
 	'postgresql://operations:operations-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
 
-function fixture(tenancy?: 'rls') {
+function fixture(workspaces?: true) {
 	const effects = { drivers: 0, construction: 0 };
 
 	const app = composeApplication(
 		{
 			name: 'test',
-			...(tenancy
-				? { tenancy, auth: defineAuth({ model: User, guards: ['api'], mfa: false }) }
+			...(workspaces
+				? { workspaces, auth: defineAuth({ model: User, guards: ['api'], mfa: false }) }
 				: {}),
 			mail: () => {
 				effects.drivers++;
@@ -51,7 +51,7 @@ function environment(APP_ENV: string) {
 		MAIL_FROM: 'noreply@example.test',
 		OTEL_SDK_DISABLED: 'true',
 		AUTH_DEV_HEADERS: 'false',
-		TENANT_DEV_HEADERS: 'false',
+		WORKSPACE_DEV_HEADERS: 'false',
 		TOKEN_HASH_PEPPER: 'p'.repeat(48),
 		SESSION_SECRET: 's'.repeat(48),
 		SIGNED_URL_SECRET: 'g'.repeat(48),
@@ -59,9 +59,9 @@ function environment(APP_ENV: string) {
 }
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
-	test(`every ${APP_ENV} RLS boot requires explicit operations before side effects`, async () => {
+	test(`every ${APP_ENV} boot with workspaces requires explicit operations before side effects`, async () => {
 		for (const mode of ['command', 'http', 'worker', 'outbox-worker'] as const) {
-			const { app, effects } = fixture('rls');
+			const { app, effects } = fixture(true);
 
 			await expect(
 				app.boot({
@@ -79,7 +79,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			).rejects.toThrow(
 				APP_ENV === 'production' || APP_ENV === 'staging'
 					? 'Missing required settings: OPERATIONS_DATABASE_URL'
-					: 'require an explicit OPERATIONS_DATABASE_URL',
+					: 'requires an explicit OPERATIONS_DATABASE_URL',
 			);
 			expect(effects).toEqual({ drivers: 0, construction: 0 });
 		}
@@ -94,25 +94,11 @@ test('a boot without workspaces refuses an operations URL before opening any pri
 			environment: { ...environment('test'), OPERATIONS_DATABASE_URL: operationsUrl },
 			migrate: true,
 		}),
-	).rejects.toThrow('only supported by RLS');
+	).rejects.toThrow('only supported in an application with workspaces');
 	expect(effects).toEqual({ drivers: 0, construction: 0 });
 });
 
-test('an unknown tenancy fails before delegated service authority', () => {
-	const invoke: PersistenceInvocation = async () => {
-		throw new Error('Rejected tenancy cannot invoke persistence.');
-	};
-
-	const operations: PersistenceInvocation = (...args) => invoke(...args);
-
-	for (const options of [{}, { operations }]) {
-		expect(() =>
-			applicationServices({ TENANCY_DRIVER: 'shared' }, invoke, tmpdir(), options),
-		).toThrow('TENANCY_DRIVER');
-	}
-});
-
-test('application services cannot fall back to main or accept privileged authority without RLS', () => {
+test('application services cannot fall back to main or accept privileged authority without workspaces', () => {
 	const invoke: PersistenceInvocation = async () => {
 		throw new Error('No persistence work is allowed during configuration.');
 	};
@@ -120,88 +106,75 @@ test('application services cannot fall back to main or accept privileged authori
 	const operations: PersistenceInvocation = (...args) => invoke(...args);
 
 	for (const options of [{}, { operations: invoke }]) {
-		expect(() => applicationServices({ TENANCY_DRIVER: 'rls' }, invoke, tmpdir(), options)).toThrow(
-			'require an isolated operations invocation',
-		);
+		expect(() =>
+			applicationServices({}, invoke, tmpdir(), { ...options, workspaces: true }),
+		).toThrow('requires an isolated operations invocation');
 	}
 
-	for (const TENANCY_DRIVER of ['none']) {
-		expect(() => applicationServices({ TENANCY_DRIVER }, invoke, tmpdir(), { operations })).toThrow(
-			'only supported by RLS',
-		);
-		expect(() =>
-			applicationServices(
-				{ TENANCY_DRIVER, OPERATIONS_DATABASE_URL: operationsUrl },
-				invoke,
-				tmpdir(),
-			),
-		).toThrow('only supported by RLS');
-	}
+	expect(() => applicationServices({}, invoke, tmpdir(), { operations })).toThrow(
+		'only supported in an application with workspaces',
+	);
+	expect(() =>
+		applicationServices({ OPERATIONS_DATABASE_URL: operationsUrl }, invoke, tmpdir()),
+	).toThrow('only supported in an application with workspaces');
 
 	expect(() =>
 		applicationServices(
 			{
 				APP_ENV: 'test',
-				TENANCY_DRIVER: 'rls',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				TOKEN_HASH_PEPPER: 'p'.repeat(48),
 			},
 			invoke,
 			tmpdir(),
-			{ operations },
+			{ operations, workspaces: true },
 		),
 	).not.toThrow();
 });
 
 test('the existing main-role guard rejects a remapped live login despite safe role flags', async () => {
 	await expect(
-		assertRlsLiveDatabaseRole(
-			{ TENANCY_DRIVER: 'rls', APP_DATABASE_URL: runtimeUrl },
-			async () => ({
-				rolname: 'other_runtime',
-				rolsuper: false,
-				rolbypassrls: false,
-				owns_rls_tables: false,
-				has_privileged_membership: false,
-			}),
-		),
+		assertRlsLiveDatabaseRole({ APP_DATABASE_URL: runtimeUrl }, async () => ({
+			rolname: 'other_runtime',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		})),
 	).rejects.toThrow('does not match its configured login');
 	await expect(
-		assertRlsLiveDatabaseRole(
-			{ TENANCY_DRIVER: 'rls', APP_DATABASE_URL: runtimeUrl },
-			async () => ({
-				rolname: 'runtime',
-				rolsuper: false,
-				rolbypassrls: false,
-				owns_rls_tables: false,
-				has_privileged_membership: false,
-			}),
-		),
+		assertRlsLiveDatabaseRole({ APP_DATABASE_URL: runtimeUrl }, async () => ({
+			rolname: 'runtime',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		})),
 	).resolves.toBeUndefined();
 });
 
-test('workspace queue identity captures the current tenant only for application jobs', async () => {
+test('workspace queue identity captures the current workspace only for application jobs', async () => {
 	const identity = workspaceQueueIdentity({
 		APP_ENV: 'test',
 		APP_KEY_PREFIX: 'receipts',
 		TOKEN_HASH_PEPPER: 'workspace-queue-pepper-fixture',
 	});
 
-	const tenant = { id: 8, slug: 'directory' };
+	const workspace = { id: 8, slug: 'directory' };
 
 	const job = { name: 'module.receipts', payload: { count: 3 } };
 
-	const handoff = await runWithTenant(tenant, () => identity.capture(job.name, job.payload));
+	const handoff = await runWithWorkspace(workspace, () => identity.capture(job.name, job.payload));
 
 	expect(identity.handoff.verify({ ...job, handoff })).toEqual({
 		actor: { kind: 'system', policy: 'queue.job' },
-		tenant: { id: tenant.id },
+		workspace: { id: workspace.id },
 	});
 	expect(
 		identity.handoff.verify({ ...job, handoff: identity.capture(job.name, job.payload) }),
 	).toEqual({ actor: { kind: 'system', policy: 'queue.job' } });
 	expect(
-		await runWithTenant(tenant, () => identity.capture(InvalidateCacheTagsJob.jobName, {})),
+		await runWithWorkspace(workspace, () => identity.capture(InvalidateCacheTagsJob.jobName, {})),
 	).toBeUndefined();
 });

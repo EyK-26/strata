@@ -1,15 +1,17 @@
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import { envFlagEnabled, isProductionEnv } from '#core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
-import { createScimTokenResolver, parseScimTenantTokens } from '#core/security/scimTenantTokens';
+import {
+	createScimTokenResolver,
+	parseScimWorkspaceTokens,
+} from '#core/security/scimWorkspaceTokens';
 import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
 	type LivePostgresRole,
 	postgresRoleWarnings,
 	postgresUrlUsername,
-} from '#core/tenant/enableTenantRls';
-import { isRlsTenancy } from '#core/tenant/tenancyConfig';
+} from '#core/workspace/enableWorkspaceRls';
 
 import type { AccountCapabilityFlags } from './auth/accounts';
 import { createEnterpriseConfig } from './auth/enterpriseConfig';
@@ -227,7 +229,7 @@ function assertScimProductionSecrets(
 ): void {
 	const scimToken = env.SCIM_BEARER_TOKEN?.trim();
 
-	const tokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
+	const tokens = parseScimWorkspaceTokens(env.SCIM_WORKSPACE_TOKENS);
 
 	// Refuses a workspace given two tokens.
 	createScimTokenResolver(env);
@@ -235,7 +237,7 @@ function assertScimProductionSecrets(
 	if (!scimToken && tokens.size === 0) {
 		if (required) {
 			throw new Error(
-				'Production startup blocked: set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on.',
+				'Production startup blocked: set SCIM_BEARER_TOKEN or SCIM_WORKSPACE_TOKENS while SCIM is on.',
 			);
 		}
 
@@ -257,11 +259,11 @@ function assertScimProductionSecrets(
 		);
 	}
 
-	// Each mapped token authenticates a tenant's provisioning on its own: same minimum.
-	for (const [tenantId, token] of tokens) {
+	// Each mapped token authenticates a workspace's provisioning on its own: same minimum.
+	for (const [workspaceId, token] of tokens) {
 		if (token.length < MIN_SECRET_LENGTH) {
 			throw new Error(
-				`Production startup blocked: the SCIM_TENANT_TOKENS token for tenant ${tenantId} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
+				`Production startup blocked: the SCIM_WORKSPACE_TOKENS token for workspace ${workspaceId} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
 			);
 		}
 	}
@@ -362,8 +364,8 @@ const FEATURE_CHECKS: readonly Check[] = [
 		}
 	},
 	(env) => {
-		if (envFlagEnabled(env.TENANT_DEV_HEADERS)) {
-			throw new Error('Production startup blocked: set TENANT_DEV_HEADERS=false.');
+		if (envFlagEnabled(env.WORKSPACE_DEV_HEADERS)) {
+			throw new Error('Production startup blocked: set WORKSPACE_DEV_HEADERS=false.');
 		}
 	},
 ];
@@ -407,10 +409,6 @@ function rlsRuntimeDatabaseUrl(
  * pg_roles check in assertRlsLiveDatabaseRole().
  */
 function assertRlsUsesAppDatabaseRole(env: Record<string, string | undefined>): void {
-	if (!isRlsTenancy(env)) {
-		return;
-	}
-
 	const runtime = rlsRuntimeDatabaseUrl(env);
 
 	if (!runtime) {
@@ -425,13 +423,13 @@ function assertRlsUsesAppDatabaseRole(env: Record<string, string | undefined>): 
 
 	if (user === '') {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: ${runtime.name} must include a NOBYPASSRLS role username.`,
+			`An application with workspaces cannot start: ${runtime.name} must include a NOBYPASSRLS role username.`,
 		);
 	}
 
 	if (RLS_BYPASS_DATABASE_USERS.has(user.toLowerCase())) {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: ${runtime.name} for TENANCY_DRIVER=rls must use a NOBYPASSRLS role, not ${user}. FORCE RLS does not apply to PostgreSQL superusers.`,
+			`An application with workspaces cannot start: ${runtime.name} must use a NOBYPASSRLS role, not ${user}. FORCE RLS does not apply to PostgreSQL superusers.`,
 		);
 	}
 }
@@ -440,6 +438,7 @@ function assertRlsUsesAppDatabaseRole(env: Record<string, string | undefined>): 
 function assertResolvedDatabaseSecrets(
 	env: Readonly<Record<string, string | undefined>>,
 	url: string,
+	workspaces: boolean,
 ): void {
 	if (isProductionEnv(env)) {
 		assertNoPlaceholderSecrets({
@@ -448,22 +447,20 @@ function assertResolvedDatabaseSecrets(
 		});
 	}
 
-	assertRlsUsesAppDatabaseRole({ ...env, APP_DATABASE_URL: url });
+	if (workspaces) {
+		assertRlsUsesAppDatabaseRole({ ...env, APP_DATABASE_URL: url });
+	}
 }
 
 /**
- * After the runtime pool opens, reject direct or indirect RLS bypass privileges for
- * TENANCY_DRIVER=rls, including local. Fail closed if the live query cannot run.
+ * After the runtime pool opens, reject direct or indirect RLS bypass privileges of
+ * an application with workspaces, including local. Fail closed if the live query cannot run.
  * MIGRATION_DATABASE_URL may stay a superuser.
  */
 async function assertRlsLiveDatabaseRole(
 	env: Record<string, string | undefined>,
 	inspect: LivePostgresRoleInspector,
 ): Promise<void> {
-	if (!isRlsTenancy(env)) {
-		return;
-	}
-
 	const runtime = rlsRuntimeDatabaseUrl(env);
 
 	if (!runtime || !isPostgresUrl(runtime.raw)) {
@@ -491,7 +488,7 @@ async function assertRlsLiveDatabaseRole(
 		};
 	} catch {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +
+			`An application with workspaces cannot start: could not inspect the live Postgres role for ${source} ` +
 				`(configured login ${JSON.stringify(expected)}).`,
 		);
 	}
@@ -499,7 +496,7 @@ async function assertRlsLiveDatabaseRole(
 
 	if (role.rolname !== expected) {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: the live Postgres role for ${source} ` +
+			`An application with workspaces cannot start: the live Postgres role for ${source} ` +
 				'does not match its configured login: ' +
 				`expected ${JSON.stringify(expected)}, received ${JSON.stringify(role.rolname)}.`,
 		);
@@ -618,7 +615,7 @@ type PreflightChecks = Readonly<{
 	customStorage?: boolean;
 	/** `false` for an application without accounts, which hashes no token. */
 	auth?: boolean;
-	requireOperations?: boolean;
+	workspaces: boolean;
 	/** What the auth configuration turns on; empty for an application without accounts. */
 	accounts: AccountCapabilityFlags;
 	/** The integrations `defineApplication` switches on. */
@@ -639,7 +636,7 @@ function assertSelectedSettings(
 	const required = [
 		{
 			name: 'OPERATIONS_DATABASE_URL',
-			required: controls.requireOperations === true && isRlsTenancy(env),
+			required: controls.workspaces,
 		},
 		{
 			name: 'REDIS_URL',
@@ -765,7 +762,7 @@ function assertProductionSecrets(
 					assertSessionSecret(checked);
 				}
 			},
-			assertRlsUsesAppDatabaseRole,
+			...(controls.workspaces ? [assertRlsUsesAppDatabaseRole] : []),
 		]),
 	];
 

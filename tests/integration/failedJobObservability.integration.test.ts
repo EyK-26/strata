@@ -588,7 +588,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		);
 		await admin.unsafe('DELETE FROM failed_job');
 	});
-	test('explicit platform outbox observation sees restricted tenant rows and remains read-only without leaking bypass', async () => {
+	test('explicit platform outbox observation sees restricted workspace rows and remains read-only without leaking bypass', async () => {
 		const owner = {
 			unsafe: <R>(text: string, params: readonly unknown[] = []) =>
 				admin.unsafe<R[]>(text, [...params]),
@@ -605,7 +605,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			`GRANT SELECT ON strata_outbox_event,strata_outbox_delivery TO "${role.role}";GRANT DELETE ON strata_outbox_delivery TO "${role.role}"`,
 		);
 		await admin.unsafe(
-			"INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
+			"INSERT INTO strata_outbox_event (id, name, version, workspace_id, payload, created_at, publication_token) VALUES('workspace-1','private',1,1,'private',1,'one'),('workspace-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('workspace-1','listener','pending',3,1),('workspace-2','listener','pending',3,1)",
 		);
 		const platform = createOwnedReadOnlyObservation(native.application, operationsSession);
 

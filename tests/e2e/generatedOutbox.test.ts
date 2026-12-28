@@ -19,7 +19,7 @@ export default defineDurableListener({
 	name: 'fixture.effect',
 	event: 'fixture.published',
 	async handle(event, { database, signal }) {
-		await database.model(Note).create({ body: 'effect:' + event.id, tenant_id: Number(event.tenantId) });
+		await database.model(Note).create({ body: 'effect:' + event.id, workspace_id: Number(event.workspaceId) });
 		await fetch(process.env.LISTENER_BARRIER + event.id, { method: 'POST', body: String(process.pid) });
 		signal.throwIfAborted();
 	},
@@ -35,11 +35,11 @@ const app = await bootApplication(definition, { migrate: false, mode: 'command' 
 
 try {
 	await app.invoke(
-		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: 1 } },
+		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, workspace: { id: 1 } },
 		({ database, policy }) =>
-			policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
-				await selected.model(Note).create({ body: 'producer:' + id, tenant_id: 1 });
-				await app.outbox.publish(selected, 'fixture.published', {}, { id, tenantId: 1 });
+			policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (selected) => {
+				await selected.model(Note).create({ body: 'producer:' + id, workspace_id: 1 });
+				await app.outbox.publish(selected, 'fixture.published', {}, { id, workspaceId: 1 });
 			}),
 	);
 	console.log(JSON.stringify({ outbox: Object.keys(app.outbox), frozen: Object.isFrozen(app.outbox) }));
@@ -52,9 +52,9 @@ const PUBLISHER_CONTRACT = `import type { BootstrappedApp } from '@getstrata/fra
 import type { Database, TransactionSession } from '@getstrata/framework/database';
 
 export function publisherContract(app: BootstrappedApp, tx: TransactionSession, db: Database): void {
-	void app.outbox.publish(tx, 'fixture.published', {}, { tenantId: 1 });
+	void app.outbox.publish(tx, 'fixture.published', {}, { workspaceId: 1 });
 	// @ts-expect-error Publishing requires a transaction.
-	void app.outbox.publish(db, 'fixture.published', {}, { tenantId: 1 });
+	void app.outbox.publish(db, 'fixture.published', {}, { workspaceId: 1 });
 	// @ts-expect-error Only a worker takes deliveries.
 	void app.outbox.work({ signal: new AbortController().signal });
 	// @ts-expect-error Only an operator's command retries a delivery.
@@ -175,7 +175,7 @@ const completed = (worker: WorkerProcess, id: string) =>
 const notes = async (id: string) =>
 	(
 		await sql`SELECT split_part(body, ':', 1) AS kind FROM notes
-			WHERE tenant_id = 1 AND body LIKE ${`%:${id}`} ORDER BY body DESC`
+			WHERE workspace_id = 1 AND body LIKE ${`%:${id}`} ORDER BY body DESC`
 	).map(({ kind }: { kind: string }) => kind);
 
 async function command(args: string[], extra: Record<string, string> = {}): Promise<string> {
@@ -224,7 +224,7 @@ async function kill({ child }: WorkerProcess): Promise<void> {
 }
 
 beforeAll(async () => {
-	fixture = await createGeneratedSecurityApp('rls', [
+	fixture = await createGeneratedSecurityApp(true, [
 		'--frontend=api',
 		'--cache=array',
 		'--queue=sync',
@@ -247,7 +247,7 @@ beforeAll(async () => {
 	const source = join(fixture.app, 'src');
 
 	await copyFile(join(fixture.app, '.env.example'), join(fixture.app, '.env'));
-	await installQualificationNotes(fixture.app, 'rls');
+	await installQualificationNotes(fixture.app, true);
 	await mkdir(join(source, 'listeners'), { recursive: true });
 	await writeFile(join(source, 'listeners/installedOutbox.ts'), LISTENER);
 	await writeFile(join(source, 'publish.ts'), PUBLISH);

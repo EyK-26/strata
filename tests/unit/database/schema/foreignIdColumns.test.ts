@@ -52,12 +52,12 @@ test('delete actions require a foreign key reference first', () => {
 	);
 });
 
-test('tenant-scoped foreign ids compile to a composite key on the tenant column', () => {
+test('workspace-scoped foreign ids compile to a composite key on the workspace column', () => {
 	const table = new Blueprint('comments', 'create');
 
-	table.integer('tenant_id');
-	table.foreignId('task_id').constrainedToTenant().cascadeOnDelete();
-	table.foreignId('reply_to_id').nullable().constrainedToTenant('comments').nullOnDelete();
+	table.integer('workspace_id');
+	table.foreignId('task_id').constrainedToWorkspace().cascadeOnDelete();
+	table.foreignId('reply_to_id').nullable().constrainedToWorkspace('comments').nullOnDelete();
 
 	const [statement] = compileBlueprint(table);
 
@@ -66,24 +66,24 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	expect(statement).toContain('"reply_to_id" INTEGER NULL,');
 	expect(statement).not.toContain('REFERENCES "task"("id")');
 	expect(statement).toContain(
-		'FOREIGN KEY ("tenant_id", "task_id") REFERENCES "task"("tenant_id", "id") ON DELETE CASCADE',
+		'FOREIGN KEY ("workspace_id", "task_id") REFERENCES "task"("workspace_id", "id") ON DELETE CASCADE',
 	);
-	// SET NULL clears only the reference: the row keeps its tenant.
+	// SET NULL clears only the reference: the row keeps its workspace.
 	expect(statement).toContain(
-		'FOREIGN KEY ("tenant_id", "reply_to_id") REFERENCES "comments"("tenant_id", "id") ON DELETE SET NULL ("reply_to_id")',
+		'FOREIGN KEY ("workspace_id", "reply_to_id") REFERENCES "comments"("workspace_id", "id") ON DELETE SET NULL ("reply_to_id")',
 	);
 
 	const alter = new Blueprint('comments', 'alter');
 
-	alter.foreignId('task_id').constrainedToTenant('tasks');
+	alter.foreignId('task_id').constrainedToWorkspace('tasks');
 	expect(compileBlueprint(alter)).toEqual([
 		'ALTER TABLE "comments"\nADD COLUMN "task_id" INTEGER NOT NULL',
-		'ALTER TABLE "comments" ADD FOREIGN KEY ("tenant_id", "task_id") REFERENCES "tasks"("tenant_id", "id")',
+		'ALTER TABLE "comments" ADD FOREIGN KEY ("workspace_id", "task_id") REFERENCES "tasks"("workspace_id", "id")',
 	]);
-	expect(() => alter.foreignId('tenant_id').constrainedToTenant('tasks')).toThrow(
-		'A tenant-scoped foreign key needs a column besides tenant_id.',
+	expect(() => alter.foreignId('workspace_id').constrainedToWorkspace('tasks')).toThrow(
+		'A workspace-scoped foreign key needs a column besides workspace_id.',
 	);
-	expect(() => alter.foreignId('task').constrainedToTenant()).toThrow(
+	expect(() => alter.foreignId('task').constrainedToWorkspace()).toThrow(
 		'Cannot infer referenced table from column task',
 	);
 });

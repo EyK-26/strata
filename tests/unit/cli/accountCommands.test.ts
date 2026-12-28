@@ -31,7 +31,7 @@ test('workspace creation and MFA recovery pass validated arguments to the applic
 const calls = [];
 export { calls };
 export const accountCommands = {
-	tenantRequired: true,
+	workspaceRequired: true,
 	async createWorkspace(slug, environment, owner) {
 		calls.push(['workspace', slug, Object.isFrozen(environment), ...(owner ? [owner] : [])]);
 		return { id: 17, slug };
@@ -84,21 +84,26 @@ export const accountCommands = {
 	));
 
 test('unavailable account operations refuse explicitly', () =>
-	withinApplication('export const accountCommands = { tenantRequired: false };', async (root) => {
-		const output = captureConsole();
+	withinApplication(
+		'export const accountCommands = { workspaceRequired: false };',
+		async (root) => {
+			const output = captureConsole();
 
-		try {
-			const run = (...argv: string[]) => runCli(argv, { cwd: root });
+			try {
+				const run = (...argv: string[]) => runCli(argv, { cwd: root });
 
-			expect(await run('workspace:create', 'north-shop')).toBe(1);
-			expect(output.errors.at(-1)).toBe('This application does not configure workspace accounts.');
-			expect(await run('auth:reset-mfa', 'operator@example.test')).toBe(1);
-			expect(output.errors.at(-1)).toBe('This application does not configure MFA recovery.');
-			expect(output.logs).toEqual([]);
-		} finally {
-			output.restore();
-		}
-	}));
+				expect(await run('workspace:create', 'north-shop')).toBe(1);
+				expect(output.errors.at(-1)).toBe(
+					'This application does not configure workspace accounts.',
+				);
+				expect(await run('auth:reset-mfa', 'operator@example.test')).toBe(1);
+				expect(output.errors.at(-1)).toBe('This application does not configure MFA recovery.');
+				expect(output.logs).toEqual([]);
+			} finally {
+				output.restore();
+			}
+		},
+	));
 
 test('local MFA provisioning checks the environment before reading stdin', () =>
 	withinApplication(
@@ -106,9 +111,9 @@ test('local MFA provisioning checks the environment before reading stdin', () =>
 const calls = [];
 export { calls };
 export const accountCommands = {
-	tenantRequired: true,
-	async provisionInitialAdmin({ email, tenantId, localMfa }, environment) {
-		calls.push({ email, tenantId, localMfa, appEnv: environment.APP_ENV, frozen: Object.isFrozen(environment) });
+	workspaceRequired: true,
+	async provisionInitialAdmin({ email, workspaceId, localMfa }, environment) {
+		calls.push({ email, workspaceId, localMfa, appEnv: environment.APP_ENV, frozen: Object.isFrozen(environment) });
 		return { otpauth: 'otpauth://totp/Fixture' };
 	},
 };
@@ -130,7 +135,7 @@ export const accountCommands = {
 				'operator@example.test',
 				'--name',
 				'Operator',
-				'--tenant',
+				'--workspace',
 				'17',
 				'--password-stdin',
 				'--local-mfa',
@@ -160,7 +165,7 @@ export const accountCommands = {
 				expect(calls).toEqual([
 					{
 						email: 'operator@example.test',
-						tenantId: 17,
+						workspaceId: 17,
 						localMfa: true,
 						appEnv: 'test',
 						frozen: true,

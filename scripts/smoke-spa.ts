@@ -74,7 +74,7 @@ async function main(): Promise<void> {
 	let database: IsolatedPostgres | undefined;
 
 	try {
-		const flags = parseFlags(['react-smoke', '--frontend=react', '--tenancy=none', '--yes']);
+		const flags = parseFlags(['react-smoke', '--frontend=react', '--yes']);
 
 		const app = join(root, 'react-smoke');
 
@@ -102,7 +102,6 @@ async function main(): Promise<void> {
 		process.env.APP_URL = 'http://127.0.0.1:3000';
 		process.env.FRONTEND_MODE = 'react';
 		process.env.AUTH_DEV_HEADERS = 'true';
-		process.env.TENANCY_DRIVER = 'none';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';

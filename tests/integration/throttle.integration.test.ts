@@ -16,7 +16,7 @@ import { redisThrottleKey } from '#core/http/throttleMiddleware';
 import type { JobContext } from '#core/queue/job';
 import { rateLimited } from '#core/queue/job';
 import { JOB_THROTTLE_TOKEN } from '#core/queue/jobMiddleware';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import {
 	assertCredentialReservations,
@@ -172,7 +172,7 @@ describeRedis('atomic distributed throttles', () => {
 		}
 	});
 
-	test('application quotas remain tenant-isolated across three Redis clients', async () => {
+	test('application quotas remain workspace-isolated across three Redis clients', async () => {
 		const clients = [
 			new RedisClient(redisUrl),
 			new RedisClient(redisUrl),
@@ -197,14 +197,14 @@ describeRedis('atomic distributed throttles', () => {
 					keyPrefix: prefix,
 					maxAttempts: 1,
 					decaySeconds: 60,
-					quotaPolicy: ({ tenant, maxAttempts }) =>
-						tenant?.metadata?.entitlement === 'campus' ? 7 : maxAttempts,
+					quotaPolicy: ({ workspace, maxAttempts }) =>
+						workspace?.metadata?.entitlement === 'campus' ? 7 : maxAttempts,
 				}),
 			);
 
 			const responses = await Promise.all(
 				['campus', 'unknown'].map((entitlement, index) =>
-					runWithTenant({ id: index + 1, slug: entitlement, metadata: { entitlement } }, () =>
+					runWithWorkspace({ id: index + 1, slug: entitlement, metadata: { entitlement } }, () =>
 						runWithRequestMeta(meta, async () => {
 							keys.push(redisThrottleKey(request, prefix, meta.ipAddress));
 
@@ -255,7 +255,7 @@ describeRedis('atomic distributed throttles', () => {
 });
 
 describeRedis('SCIM atomic ownership', () => {
-	test('three clients share SCIM admission with TTL repair and isolated tenant/route buckets', async () => {
+	test('three clients share SCIM admission with TTL repair and isolated workspace/route buckets', async () => {
 		const clients = [
 			new RedisClient(redisUrl),
 			new RedisClient(redisUrl),
@@ -282,14 +282,14 @@ describeRedis('SCIM atomic ownership', () => {
 				namespace: prefix,
 				maxAttempts: 7,
 				decaySeconds: 60,
-				// Explicit trusted adapter: the test establishes each tenant scope before admission.
-				resolveTenant: (token) =>
-					token === 'private-scim-key' ? (currentTenant()?.id ?? null) : null,
+				// Explicit trusted adapter: the test establishes each workspace scope before admission.
+				resolveWorkspace: (token) =>
+					token === 'private-scim-key' ? (currentWorkspace()?.id ?? null) : null,
 			}),
 		);
 
 		try {
-			await runWithTenant({ id: 1, slug: 'one' }, () =>
+			await runWithWorkspace({ id: 1, slug: 'one' }, () =>
 				runWithRequestMeta(meta, async () => {
 					const { identity } = resolveScimIdentity(request, () => 1);
 
@@ -317,7 +317,7 @@ describeRedis('SCIM atomic ownership', () => {
 				[2, meta.routeTemplate],
 				[1, '/scim/v2/Groups/:id'],
 			] as const) {
-				await runWithTenant({ id, slug: 'other' }, () =>
+				await runWithWorkspace({ id, slug: 'other' }, () =>
 					runWithRequestMeta({ ...meta, routeTemplate }, async () => {
 						keys.push(
 							redisThrottleKey(

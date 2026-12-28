@@ -2,8 +2,8 @@ import type { ExecutionOptions } from '../../contracts/application';
 import { createDeferredServices, type ServiceResolver } from '../../contracts/token';
 import { assertNoOwnedTransaction, assertOwnedSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
-import { resolveTenant } from '../../tenant/resolveTenant';
-import type { TenantContext } from '../../tenant/tenantContext';
+import { resolveWorkspace } from '../../workspace/resolveWorkspace';
+import type { WorkspaceContext } from '../../workspace/workspaceContext';
 
 import { identifier, positiveInteger, retryable } from './support';
 import { ownerBrand } from './types';
@@ -19,22 +19,22 @@ class OutboxContext {
 	readonly maxAttempts: number;
 	readonly retryDelayMs: number;
 	readonly maxPayloadBytes: number;
-	readonly tenantResolver: (
+	readonly workspaceResolver: (
 		selected: TransactionSession,
 		id: number,
-	) => Promise<TenantContext | null>;
-	/** Publications and tenant-scoped listeners. */
+	) => Promise<WorkspaceContext | null>;
+	/** Publications and workspace-scoped listeners. */
 	readonly owner: SqlOutboxOwner;
 	readonly operationsOwner: SqlOutboxOwner | undefined;
 	/** Leases, system listeners and operator commands: the operations owner when configured. */
 	readonly coordinator: SqlOutboxOwner;
-	readonly tenancy: 'none' | 'rls';
+	readonly workspaces: boolean;
 	/** What listeners receive as `services`. */
 	readonly services: ServiceResolver;
 
 	constructor(options: SqlOutboxOptions) {
-		if (!['none', 'rls'].includes(options.tenancy)) {
-			throw new TypeError('Outbox tenancy must be none or rls.');
+		if (typeof options.workspaces !== 'boolean') {
+			throw new TypeError('Outbox workspaces must be true or false.');
 		}
 
 		const owners = options.operationsOwner
@@ -52,19 +52,19 @@ class OutboxContext {
 			}
 		}
 
-		if (options.tenancy === 'rls' && !options.operationsOwner) {
-			throw new TypeError('RLS outbox requires a distinct operations connection.');
+		if (options.workspaces && !options.operationsOwner) {
+			throw new TypeError('An outbox with workspaces requires a distinct operations connection.');
 		}
 
 		this.owner = options.owner;
 		this.operationsOwner = options.operationsOwner;
 		this.coordinator = options.operationsOwner ?? options.owner;
-		this.tenancy = options.tenancy;
+		this.workspaces = options.workspaces;
 		this.leaseMs = positiveInteger(options.leaseMs ?? 60_000, 'leaseMs');
 		this.maxAttempts = positiveInteger(options.maxAttempts ?? 5, 'maxAttempts');
 		this.retryDelayMs = positiveInteger(options.retryDelayMs ?? 1_000, 'retryDelayMs');
 		this.maxPayloadBytes = positiveInteger(options.maxPayloadBytes ?? 65_536, 'maxPayloadBytes');
-		this.tenantResolver = options.resolveTenant ?? resolveTenant;
+		this.workspaceResolver = options.resolveWorkspace ?? resolveWorkspace;
 		this.services =
 			options.services ??
 			createDeferredServices(

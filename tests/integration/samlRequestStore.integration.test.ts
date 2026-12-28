@@ -18,7 +18,7 @@ test('PostgreSQL SAML requests share scoped, atomic consumption and expire with 
 				const plan = decide({ saml: true });
 
 				const migration = createAccountSchemaMigration('0001_account_schema', {
-					rls: plan.rls,
+					rls: plan.workspaces,
 				});
 
 				await database.transaction(async (selected) => {

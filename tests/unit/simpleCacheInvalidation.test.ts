@@ -100,7 +100,7 @@ test('retired completion cannot replace a newer fill or remove its coalescing ow
 
 test('a tag invalidated after fill admission cannot attach to that older fill', async () => {
 	const cache = new CacheRepository(
-		createCacheStore({ driver: 'array', ttlMs: 60_000, tenantScoped: false }),
+		createCacheStore({ driver: 'array', ttlMs: 60_000, workspaceScoped: false }),
 	);
 
 	const old = deferred<number>();
@@ -135,7 +135,7 @@ test('a tag invalidated after fill admission cannot attach to that older fill', 
 
 test('tag invalidation history is retained while an unrelated fill is active', async () => {
 	const cache = new CacheRepository(
-		createCacheStore({ driver: 'array', ttlMs: 60_000, tenantScoped: false }),
+		createCacheStore({ driver: 'array', ttlMs: 60_000, workspaceScoped: false }),
 	);
 
 	const old = deferred<number>();

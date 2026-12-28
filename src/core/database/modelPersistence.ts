@@ -509,7 +509,7 @@ function replicateModel<TEntity extends object, PrimaryKey extends keyof TEntity
 		table.primaryKey,
 		'created_at',
 		'updated_at',
-		'tenant_id',
+		'workspace_id',
 		resolveSoftDeleteColumn(table),
 		...(facade.$hidden ?? []),
 		...hidden,

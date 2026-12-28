@@ -9,13 +9,13 @@ import { withBoundDatabase } from '../helpers/boundTableHarness';
 const url = process.env.APP_DATABASE_URL ?? '';
 
 const setting: SqlStatement = {
-	text: "SELECT set_config('app.tenant_id', $1, true)",
+	text: "SELECT set_config('app.workspace_id', $1, true)",
 	params: ['7'],
 };
 
 // Fails when executed, after PostgreSQL accepted the BEGIN sent with it.
 const failing: SqlStatement = {
-	text: "SELECT set_config('app.tenant_id', ($1::int)::text, true)",
+	text: "SELECT set_config('app.workspace_id', ($1::int)::text, true)",
 	params: ['seven'],
 };
 
@@ -30,8 +30,8 @@ async function onOneConnection(work: (database: DatabaseSession) => Promise<void
 }
 
 async function read(tx: DatabaseSession | TransactionSession) {
-	const [row] = await tx.execute<{ tenant: string | null; transaction: string | null }>({
-		text: `SELECT current_setting('app.tenant_id', true) AS tenant,
+	const [row] = await tx.execute<{ workspace: string | null; transaction: string | null }>({
+		text: `SELECT current_setting('app.workspace_id', true) AS workspace,
       pg_current_xact_id_if_assigned()::text AS transaction`,
 		params: [],
 	});
@@ -54,8 +54,8 @@ describe('a transaction opened with its first statement', () => {
 			for (let round = 0; round < 3; round++) {
 				const inside = await transactionOpenedWith(database, setting, read);
 
-				expect(inside?.tenant).toBe('7');
-				expect((await read(database))?.tenant ?? '').toBe('');
+				expect(inside?.workspace).toBe('7');
+				expect((await read(database))?.workspace ?? '').toBe('');
 			}
 		}));
 
@@ -68,7 +68,7 @@ describe('a transaction opened with its first statement', () => {
 					throw failure;
 				}),
 			).rejects.toBe(failure);
-			expect((await read(database))?.tenant ?? '').toBe('');
+			expect((await read(database))?.workspace ?? '').toBe('');
 		}));
 
 	test('fails like a first statement the callback executes, and never runs the work', () =>
@@ -90,7 +90,7 @@ describe('a transaction opened with its first statement', () => {
 			expect(actual.message).toBe(expected.message);
 			const next = await transactionOpenedWith(database, setting, read);
 
-			expect(next?.tenant).toBe('7');
+			expect(next?.workspace).toBe('7');
 		}));
 
 	test('refuses transaction control before anything is sent', () =>
@@ -98,6 +98,6 @@ describe('a transaction opened with its first statement', () => {
 			await expect(
 				transactionOpenedWith(database, { text: 'COMMIT', params: [] }, () => {}),
 			).rejects.toThrow(/transaction/i);
-			expect((await read(database))?.tenant ?? '').toBe('');
+			expect((await read(database))?.workspace ?? '').toBe('');
 		}));
 });

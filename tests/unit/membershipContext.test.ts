@@ -1,20 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-	currentOrgRole,
-	hasMinimumOrgRole,
+	currentWorkspaceRole,
+	hasMinimumWorkspaceRole,
 	isWorkspaceAdmin,
 	runWithMembershipSnapshot,
 } from '#core/auth/membershipContext';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 
 describe('membershipContext', () => {
 	test('a workspace administrator is an owner or admin of the current workspace with MFA', async () => {
 		const memberships = [
-			{ organization_id: 5, role: 'admin' as const },
-			{ organization_id: 6, role: 'member' as const },
+			{ workspace_id: 5, role: 'admin' as const },
+			{ workspace_id: 6, role: 'member' as const },
 		];
 
 		const administrator = {
@@ -28,7 +28,7 @@ describe('membershipContext', () => {
 
 		await runWithMembershipSnapshot(memberships, async () => {
 			const inWorkspace = (id: number, user: Parameters<typeof isWorkspaceAdmin>[0]) =>
-				runWithTenant({ id, slug: 'test' }, () => isWorkspaceAdmin(user));
+				runWithWorkspace({ id, slug: 'test' }, () => isWorkspaceAdmin(user));
 
 			expect(await inWorkspace(5, administrator)).toBe(true);
 			expect(await inWorkspace(6, administrator)).toBe(false);
@@ -41,8 +41,8 @@ describe('membershipContext', () => {
 });
 
 test('membership snapshots restore nested snapshots and isolates overlapping requests', async () => {
-	const run = (organizationId: number, role: 'owner' | 'admin' | 'member') => {
-		const snapshot = Object.freeze([{ organization_id: organizationId, role }]);
+	const run = (workspaceId: number, role: 'owner' | 'admin' | 'member') => {
+		const snapshot = Object.freeze([{ workspace_id: workspaceId, role }]);
 
 		return (next: () => Promise<Response>) => runWithMembershipSnapshot(snapshot, next);
 	};
@@ -62,26 +62,26 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 	const failure = new Error('nested membership handler failed');
 
 	const first = outer(async () => {
-		expect(currentOrgRole(11)).toBe('owner');
+		expect(currentWorkspaceRole(11)).toBe('owner');
 		const nested = await inner(async () => {
-			expect(currentOrgRole(22)).toBe('admin');
-			expect(currentOrgRole(11)).toBeNull();
+			expect(currentWorkspaceRole(22)).toBe('admin');
+			expect(currentWorkspaceRole(11)).toBeNull();
 			innerEntered.resolve();
 			await bounded(competingEntered.promise);
-			expect(currentOrgRole(22)).toBe('admin');
-			expect(currentOrgRole(33)).toBeNull();
+			expect(currentWorkspaceRole(22)).toBe('admin');
+			expect(currentWorkspaceRole(33)).toBeNull();
 
 			return new Response('nested');
 		});
 
 		expect(await nested.text()).toBe('nested');
-		expect(currentOrgRole(11)).toBe('owner');
+		expect(currentWorkspaceRole(11)).toBe('owner');
 		await expect(
 			inner(async () => {
 				throw failure;
 			}),
 		).rejects.toBe(failure);
-		expect(currentOrgRole(11)).toBe('owner');
+		expect(currentWorkspaceRole(11)).toBe('owner');
 		outerRestored.resolve();
 
 		return new Response('outer');
@@ -89,12 +89,12 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 
 	const second = competing(async () => {
 		await bounded(innerEntered.promise);
-		expect(currentOrgRole(33)).toBe('member');
-		expect(hasMinimumOrgRole(33, 'admin')).toBe(false);
+		expect(currentWorkspaceRole(33)).toBe('member');
+		expect(hasMinimumWorkspaceRole(33, 'admin')).toBe(false);
 		competingEntered.resolve();
 		await bounded(outerRestored.promise);
-		expect(currentOrgRole(33)).toBe('member');
-		expect(currentOrgRole(22)).toBeNull();
+		expect(currentWorkspaceRole(33)).toBe('member');
+		expect(currentWorkspaceRole(22)).toBeNull();
 
 		return new Response('competing');
 	});
@@ -105,5 +105,5 @@ test('membership snapshots restore nested snapshots and isolates overlapping req
 		'outer',
 		'competing',
 	]);
-	expect(currentOrgRole(11)).toBeNull();
+	expect(currentWorkspaceRole(11)).toBeNull();
 });

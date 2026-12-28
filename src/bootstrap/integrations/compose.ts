@@ -44,7 +44,7 @@ function isPlans(value: unknown): boolean {
 
 export function composeIntegrations(
 	{ billing = false, webhooks = false }: IntegrationSelection,
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 ) {
 	if (
 		typeof billing !== 'boolean' &&
@@ -60,8 +60,6 @@ export function composeIntegrations(
 	if (typeof webhooks !== 'boolean') {
 		throw bootRefusal('defineApplication: "webhooks" must be true or false.');
 	}
-
-	const rls = tenancy === 'rls';
 
 	const onEvent = typeof billing === 'object' ? billing.onEvent : undefined;
 
@@ -92,7 +90,7 @@ export function composeIntegrations(
 							{
 								name: 'billing routes',
 								routes: billingRoutes(kernel, {
-									rls,
+									workspaces,
 									plans,
 									onEvent,
 									billing: dependencies.container.resolve(BILLING_TOKEN),
@@ -106,7 +104,7 @@ export function composeIntegrations(
 							{
 								name: 'webhook routes',
 								routes: webhookRoutes(kernel, {
-									rls,
+									workspaces,
 									webhooks: dependencies.container.resolve(APPLICATION_WEBHOOKS),
 									queue: dependencies.container.resolve(QUEUE_TOKEN),
 								}),

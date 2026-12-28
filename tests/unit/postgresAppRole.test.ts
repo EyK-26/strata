@@ -18,13 +18,13 @@ import {
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	type PostgresSql,
-	postgresTenantSchemaProblemsSql,
 	postgresUrlPassword,
 	postgresUrlUsername,
+	postgresWorkspaceSchemaProblemsSql,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
 	resolvePostgresAdminUrl,
-} from '../../src/core/tenant/postgresAppRole.ts';
+} from '../../src/core/workspace/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 /** The URLs provisioning tries, in order, each once. */
@@ -148,10 +148,10 @@ function fakeSql(
 }
 
 describe('postgresAppRole', () => {
-	test('shared relation names cannot contain the tenant schema block delimiter', () => {
+	test('shared relation names cannot contain the workspace schema block delimiter', () => {
 		expect(() =>
-			postgresTenantSchemaProblemsSql({
-				unisolatedTables: { exempt: ['fixture$strata_tenant_schema$relation'] },
+			postgresWorkspaceSchemaProblemsSql({
+				unisolatedTables: { exempt: ['fixture$strata_workspace_schema$relation'] },
 			}),
 		).toThrow('Invalid shared relation name.');
 	});
@@ -437,11 +437,11 @@ describe('postgresAppRole', () => {
 
 	test('every RLS grant batch validates managed and manually shared relations', () => {
 		expect(postgresAppRoleGrantSql({ database: 'db', rls: true })).toContain(
-			'$strata_tenant_schema$',
+			'$strata_workspace_schema$',
 		);
 		expect(
 			postgresAppRoleGrantSql({ database: 'db', rls: false, unisolatedTables: { exempt: [] } }),
-		).not.toContain('$strata_tenant_schema$');
+		).not.toContain('$strata_workspace_schema$');
 
 		const options = {
 			runtimeGrants: { event_ids: { privileges: ['INSERT'] as const, shared: true } },
@@ -450,11 +450,11 @@ describe('postgresAppRole', () => {
 
 		const checked = postgresAppRoleGrantSql({ database: 'db', rls: true, ...options });
 
-		expect(checked.indexOf('$strata_tenant_schema$')).toBeGreaterThan(
+		expect(checked.indexOf('$strata_workspace_schema$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);
 
-		const audit = postgresTenantSchemaProblemsSql(options);
+		const audit = postgresWorkspaceSchemaProblemsSql(options);
 
 		expect(audit).toContain(
 			"'auth_saml_assertions', 'auth_saml_requests', 'framework_migrations', 'event_ids', 'shared_lookup', 'o''r'",
@@ -469,7 +469,7 @@ describe('postgresAppRole', () => {
 		const framework = postgresAppRoleGrantSql({ database: 'db', rls: true });
 
 		expect(framework).toContain("WHEN 'framework_migrations' THEN 'SELECT'");
-		expect(framework).toContain("WHEN 'tenant' THEN NULL");
+		expect(framework).toContain("WHEN 'workspaces' THEN NULL");
 
 		// Starter tables are the application's to declare.
 		for (const table of ['users', 'subscription', 'webhooks', 'stripe_webhook_event']) {
@@ -517,7 +517,7 @@ describe('postgresAppRole', () => {
 		expect(() => render({ x$strata_runtime_grants$: null })).toThrow(
 			'Refusing runtime grant table name',
 		);
-		expect(() => render({ x$strata_tenant_schema$: null })).toThrow(
+		expect(() => render({ x$strata_workspace_schema$: null })).toThrow(
 			'Refusing runtime grant table name',
 		);
 		expect(() => render({ ['t'.repeat(64)]: null })).toThrow('63 bytes');

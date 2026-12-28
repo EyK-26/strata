@@ -20,8 +20,8 @@ export interface ForeignKeyOptions {
 	referencesTable: string;
 	referencesColumn: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
-	/** The key pairs `tenant_id` on both tables. */
-	withTenant?: boolean;
+	/** The key pairs `workspace_id` on both tables. */
+	withWorkspace?: boolean;
 }
 
 class ColumnDefinition {
@@ -121,21 +121,21 @@ class ForeignIdColumnDefinition extends ColumnDefinition {
 	}
 
 	/**
-	 * A tenant-scoped foreign key: (tenant_id, this column) references the parent's
-	 * (tenant_id, id), so a row can only point at a parent of its own tenant. PostgreSQL checks
-	 * and cascades foreign keys without row-level security; a single-column key lets one tenant
-	 * link to, probe for and cascade-delete another tenant's rows. The parent needs
-	 * `UNIQUE (tenant_id, id)` (`table.unique(['tenant_id', 'id'])`).
+	 * A workspace-scoped foreign key: (workspace_id, this column) references the parent's
+	 * (workspace_id, id), so a row can only point at a parent of its own workspace. PostgreSQL checks
+	 * and cascades foreign keys without row-level security; a single-column key lets one workspace
+	 * link to, probe for and cascade-delete another workspace's rows. The parent needs
+	 * `UNIQUE (workspace_id, id)` (`table.unique(['workspace_id', 'id'])`).
 	 */
-	constrainedToTenant(table?: string): this {
-		if (this.name === 'tenant_id') {
-			throw new Error('A tenant-scoped foreign key needs a column besides tenant_id.');
+	constrainedToWorkspace(table?: string): this {
+		if (this.name === 'workspace_id') {
+			throw new Error('A workspace-scoped foreign key needs a column besides workspace_id.');
 		}
 
 		this.foreignKey = {
 			referencesTable: table ?? inferReferencedTable(this.name),
 			referencesColumn: 'id',
-			withTenant: true,
+			withWorkspace: true,
 		};
 
 		return this;

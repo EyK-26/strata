@@ -28,7 +28,7 @@ describe('createCacheStore', () => {
 		);
 	});
 
-	test('a tenant-scoped store refuses an empty lock name', async () => {
+	test('a workspace-scoped store refuses an empty lock name', async () => {
 		const store = createCacheStore({ driver: 'array', ttlMs: 1_000 });
 
 		await expect(store.lock('', 1_000, async () => 1)).rejects.toThrow('nonempty lock name');
@@ -56,7 +56,7 @@ describe('createCacheStore', () => {
 			ttlMs: 1_000,
 			maxEntries: 10,
 			redisUrl,
-			namespace: `cache-factory-${crypto.randomUUID()}:cache:v6:`,
+			namespace: `cache-factory-${crypto.randomUUID()}:cache:v7:`,
 		});
 
 		try {

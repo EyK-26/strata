@@ -38,7 +38,7 @@ class ScopedRecord extends defineModel({
 	static $guarded = [];
 	static $timestamps = false;
 
-	#label = 'tenant scoped';
+	#label = 'workspace scoped';
 
 	label() {
 		return this.#label;
@@ -72,7 +72,7 @@ test('table queries have independent plans and retain their original session', a
 });
 
 test('model subclasses keep native private state across independent bindings', async () => {
-	const connections = [2, 3, 1].map((id) => new RecordingConnection({ id, scope: 'tenant' }));
+	const connections = [2, 3, 1].map((id) => new RecordingConnection({ id, scope: 'workspace' }));
 
 	const rows = await Promise.all(
 		connections.map((connection) =>
@@ -90,7 +90,7 @@ test('model subclasses keep native private state across independent bindings', a
 					const row = await bound.query().first();
 
 					expect(row).toBeInstanceOf(ScopedRecord);
-					expect(row?.label()).toBe('tenant scoped');
+					expect(row?.label()).toBe('workspace scoped');
 					expect(database.model(ScopedRecord)).toBe(bound);
 
 					return row;
@@ -137,7 +137,7 @@ test('after-commit effects retain transaction ownership', async () => {
 					const bound = transaction.model(Created);
 
 					expect(bound).not.toBe(original);
-					await bound.create({ id: 1, scope: 'tenant' });
+					await bound.create({ id: 1, scope: 'workspace' });
 					expect((await bound.all()).map((row) => row.id)).toEqual([1]);
 					expect(received).toEqual([]);
 					throw new Error('Roll back rebound model write');
@@ -146,10 +146,10 @@ test('after-commit effects retain transaction ownership', async () => {
 			expect(await original.all()).toEqual([]);
 			expect(received).toEqual([]);
 			await database.transaction(async (transaction) => {
-				await transaction.model(Created).create({ id: 2, scope: 'tenant' });
+				await transaction.model(Created).create({ id: 2, scope: 'workspace' });
 				expect(received).toEqual([]);
 			});
-			expect(received).toEqual([{ id: 2, scope: 'tenant' }]);
+			expect(received).toEqual([{ id: 2, scope: 'workspace' }]);
 			expect((await original.all()).map((row) => row.id)).toEqual([2]);
 			expect(database.model(Created)).toBe(original);
 		},

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { createMemoryThrottleMiddleware } from '../helpers/memoryThrottle';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -200,7 +200,7 @@ describe('bounded middleware admission', () => {
 		middleware.dispose();
 	});
 
-	test('registered templates, method, tenant and verified token identities determine local buckets', async () => {
+	test('registered templates, method, workspace and verified token identities determine local buckets', async () => {
 		const middleware = createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60 });
 
 		const next = async () => new Response('ok');
@@ -212,7 +212,7 @@ describe('bounded middleware admission', () => {
 			path = 'a',
 			routeTemplate = '/items/:id',
 		) =>
-			runWithTenant({ id, slug: 'tenant' }, () =>
+			runWithWorkspace({ id, slug: 'workspace' }, () =>
 				runWithAuthUser(
 					{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: token },
 					() =>

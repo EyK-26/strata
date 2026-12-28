@@ -177,16 +177,16 @@ function hasDependency(root: string, name: string): boolean {
 }
 
 /**
- * A definition can read its tenancy from the environment, and this process has only one. The
- * application's own schema says which one its tables were made for.
+ * A definition can decide on workspaces from the environment, and this process has only one. The
+ * application's own schema says whether its tables were made for them.
  */
-function assertTenancyOfSchema(schemas: string, rls: boolean): void {
+function assertWorkspacesOfSchema(schemas: string, workspaces: boolean): void {
 	const [, written] =
 		/createFrameworkSchemaMigration\([^)]*\brls\s*:\s*(true|false)/.exec(schemas) ?? [];
 
-	if (written !== undefined && written !== String(rls)) {
+	if (written !== undefined && written !== String(workspaces)) {
 		throw new Error(
-			`${APPLICATION} ${rls ? 'has' : 'does not have'} tenancy "rls" in this environment, but the tables in ${MIGRATIONS} were written ${written === 'true' ? 'with' : 'without'} it. Run this with the environment the application runs with.`,
+			`${APPLICATION} ${workspaces ? 'has' : 'does not have'} workspaces in this environment, but the tables in ${MIGRATIONS} were written ${written === 'true' ? 'with' : 'without'} them. Run this with the environment the application runs with.`,
 		);
 	}
 }
@@ -195,7 +195,7 @@ function assertTenancyOfSchema(schemas: string, rls: boolean): void {
 function migrationFor(
 	root: string,
 	{ migration }: Capability,
-	rls: boolean,
+	workspaces: boolean,
 ): { file: string; content: string } | undefined {
 	if (!migration || !existsSync(join(root, MIGRATIONS))) {
 		return;
@@ -207,7 +207,7 @@ function migrationFor(
 		.map((file) => withoutComments(source(root, `${MIGRATIONS}/${file}`) ?? ''))
 		.join('\n');
 
-	assertTenancyOfSchema(schemas, rls);
+	assertWorkspacesOfSchema(schemas, workspaces);
 
 	if (schemas.includes(`${migration.factory}(`)) {
 		return;
@@ -219,7 +219,7 @@ function migrationFor(
 
 	return {
 		file: `${MIGRATIONS}/${file}.ts`,
-		content: renderCapabilityMigration(migration, file, { rls }),
+		content: renderCapabilityMigration(migration, file, { rls: workspaces }),
 	};
 }
 
@@ -281,7 +281,7 @@ async function installCapability(
 	assertSupported(choices, entry);
 	assertReadable(root);
 
-	const migration = migrationFor(root, entry, choices.rls);
+	const migration = migrationFor(root, entry, choices.workspaces);
 
 	const state = readFlag(config, call, flag.property, flag.item);
 

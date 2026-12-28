@@ -14,7 +14,7 @@ export async function measurePersistence({ app, measure }: Context) {
 	const scope = {
 		kind: 'command',
 		actor: { kind: 'system', policy: 'shop.bench-persistence' },
-		tenant: { id: 1 },
+		workspace: { id: 1 },
 	} as const;
 	async function stage(name: string, work: (i: number) => Promise<void>, sqlCalls: number) {
 		await work(0);
@@ -27,13 +27,13 @@ export async function measurePersistence({ app, measure }: Context) {
 		await DB.run(database, () =>
 			stage('root-transaction', async () => assert.equal(await DB.transaction(() => 17), 17), 2),
 		);
-		await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (tx) => {
+		await policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (tx) => {
 			await stage('nested-savepoint', async () => assert.equal(await DB.transaction(() => 17), 17), 2);
 			await stage('primary-key', async (i) => {
 				const id = i + 1;
 				const product = await Product.find(id);
 				assert.equal(product?.get('id'), id);
-				assert.equal(product?.get('tenant_id'), 1);
+				assert.equal(product?.get('workspace_id'), 1);
 			}, 1);
 			const operationsPerSample = 250;
 			const selection = await stage('model-selection', async () => {

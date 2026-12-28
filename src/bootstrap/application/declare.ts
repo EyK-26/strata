@@ -6,7 +6,7 @@ import type { ServiceDeclaration } from '#core/contracts/services';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import type { DurableListener } from '#core/events/outbox/index';
 
-import { createTenantRunner } from '../auth/mailDispatcher';
+import { createWorkspaceRunner } from '../auth/mailDispatcher';
 import type { AppModule } from '../contracts';
 import { type JobManifestEntry, partitionListeners, type ScheduleDefinition } from '../discovery';
 import { applicationCredentialAdmission } from '../httpThrottles';
@@ -79,9 +79,9 @@ export async function declare(configured: Configured): Promise<Declared> {
 			deferProviderSettings: configured.mode !== 'http',
 			authEvents: configured.authEvents,
 			credentialAdmission: applicationCredentialAdmission(services, configured.responsePolicy),
-			resolveTenant: configured.requestTenant,
+			resolveWorkspace: configured.requestWorkspace,
 			dispatchAccountMail: configured.accountMail,
-			runInTenant: createTenantRunner(persistence.run),
+			runInWorkspace: createWorkspaceRunner(persistence.run),
 			mail: { send: (message) => services.resolve(MAIL_TOKEN).send(message) },
 			workspaceOrigin: configured.workspaceOrigin,
 		}),

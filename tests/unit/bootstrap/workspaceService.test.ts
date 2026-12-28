@@ -10,9 +10,9 @@ const account = { id: 7, isActive: true, authVersion: 1 };
 const verified = { ...account, emailVerifiedAt: new Date('2026-01-01T00:00:00Z') };
 
 const settings = {
-	rls: true,
+	workspaces: true,
 	appUrl: 'https://app.example.test:8443/start',
-	tenancy: { subdomains: true, resolveTenantId: async (): Promise<number | null> => null },
+	selection: { subdomains: true, resolveWorkspaceId: async (): Promise<number | null> => null },
 	emailVerification: true,
 	storedColumns: () => ({
 		revealName: (stored: string) => stored,
@@ -65,16 +65,16 @@ describe('services.workspaces', () => {
 	test('without subdomains the application names the host', async () => {
 		const { created } = await create(12, {
 			slug: 'www',
-			options: { ...settings, tenancy: undefined },
+			options: { ...settings, selection: undefined },
 		});
 
 		expect(created.url).toBeUndefined();
 	});
 
-	test('reading members needs tenancy "rls", accounts and a workspace to run in', async () => {
-		await expect(createWorkspaceService({ ...settings, rls: false }).members()).rejects.toThrow(
-			'needs tenancy "rls"',
-		);
+	test('reading members needs workspaces, accounts and a workspace to run in', async () => {
+		await expect(
+			createWorkspaceService({ ...settings, workspaces: false }).members(),
+		).rejects.toThrow('needs an application with workspaces');
 		await expect(
 			createWorkspaceService({ ...settings, storedColumns: undefined }).members(),
 		).rejects.toThrow('needs accounts');
@@ -94,8 +94,8 @@ describe('services.workspaces', () => {
 			await expect(create(12, { slug })).rejects.toMatchObject({ status: 422 });
 		}
 
-		await expect(create(12, { options: { ...settings, rls: false } })).rejects.toThrow(
-			'needs tenancy "rls"',
+		await expect(create(12, { options: { ...settings, workspaces: false } })).rejects.toThrow(
+			'needs an application with workspaces',
 		);
 	});
 
@@ -108,9 +108,9 @@ describe('services.workspaces', () => {
 
 		const mapped = {
 			...settings,
-			tenancy: {
+			selection: {
 				subdomains: true,
-				resolveTenantId: async (host: string) => {
+				resolveWorkspaceId: async (host: string) => {
 					asked.push(host);
 
 					return 2;

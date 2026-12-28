@@ -107,9 +107,9 @@ test('a declaration the table cannot honour is refused', () => {
 
 	expect(() => encrypted({ search: true } as never)).toThrow('Unknown encrypted() option');
 	expect(() => keyring.lookup('a', 'bad purpose')).toThrow('Invalid field encryption purpose');
-	expect(() => encryptedStores({} as never, { mfa: false, webhooks: false, rls: false })).toThrow(
-		'Unattached database session',
-	);
+	expect(() =>
+		encryptedStores({} as never, { mfa: false, webhooks: false, workspaces: false }),
+	).toThrow('Unattached database session');
 });
 
 test('a lookup column is computed, so a write that names it is refused', () => {

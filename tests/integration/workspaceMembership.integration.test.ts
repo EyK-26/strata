@@ -10,7 +10,7 @@ import {
 	workspaceMetadata,
 } from '#bootstrap/membershipService';
 import { authenticatedAuth, AuthManager } from '#core/auth/guard';
-import { currentOrgRole } from '#core/auth/membershipContext';
+import { currentWorkspaceRole } from '#core/auth/membershipContext';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -32,19 +32,19 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			await app.run(async (database) => {
 				const sql = sessionSql(database);
 
-				await sql.unsafe(`CREATE FUNCTION app_current_tenant_id() RETURNS integer
-					LANGUAGE sql AS $$ SELECT current_setting('app.tenant_id')::integer $$`);
+				await sql.unsafe(`CREATE FUNCTION app_current_workspace_id() RETURNS integer
+					LANGUAGE sql AS $$ SELECT current_setting('app.workspace_id')::integer $$`);
 				await sql.unsafe(`CREATE TABLE workspace_memberships (
-					tenant_id int, user_id int, role text, status text, PRIMARY KEY (tenant_id, user_id))`);
+					workspace_id int, user_id int, role text, status text, PRIMARY KEY (workspace_id, user_id))`);
 				await sql.unsafe(`CREATE TABLE api_tokens (
-					id int, user_id int, tenant_id int, expires_at timestamptz)`);
+					id int, user_id int, workspace_id int, expires_at timestamptz)`);
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
-				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
+				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), workspace_id int, email_lookup text,
 					email text, role text, created_at timestamptz, expires_at timestamptz, mailed_at timestamptz,
-					PRIMARY KEY (tenant_id, email_lookup))`);
-				await sql.unsafe(`CREATE TABLE workspace_removals (tenant_id int, user_id int,
-					removed_at timestamptz, PRIMARY KEY (tenant_id, user_id))`);
+					PRIMARY KEY (workspace_id, email_lookup))`);
+				await sql.unsafe(`CREATE TABLE workspace_removals (workspace_id int, user_id int,
+					removed_at timestamptz, PRIMARY KEY (workspace_id, user_id))`);
 				await sql.unsafe(`INSERT INTO workspace_memberships VALUES
 					(1, 1, 'owner', 'active'), (2, 2, 'owner', 'active')`);
 				await sql.unsafe("INSERT INTO api_tokens VALUES (7, 1, 2, NOW() + INTERVAL '1 hour')");
@@ -105,10 +105,10 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 
 			const visit = (host: string, token = false, assured = true, header?: string) => {
 				const run = createHttpPersistence(invoke, {
-					tenancy: 'rls',
+					workspaces: true,
 					production: true,
-					allowTenantDevHeaders: false,
-					publicTenancy: { resolveTenantId: async (name) => (name === 'one.test' ? 1 : 2) },
+					allowWorkspaceDevHeaders: false,
+					workspaceSelection: { resolveWorkspaceId: async (name) => (name === 'one.test' ? 1 : 2) },
 					metadata: (ports) => ({
 						...workspaceMetadata(ports, (role) =>
 							role === 'member' ? ['read'] : ['read', 'edit'],
@@ -126,12 +126,12 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 								},
 								token ? 'bearer' : 'session',
 							),
-						tenant: async (id) => ({ id, slug: String(id) }),
+						workspace: async (id) => ({ id, slug: String(id) }),
 					}),
 				});
 
 				const target = new Request(`https://${host}/`, {
-					headers: header ? { 'x-tenant-id': header } : {},
+					headers: header ? { 'x-workspace-id': header } : {},
 				});
 
 				return run(
@@ -139,12 +139,15 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 					openingRoute(async (request, ports) => {
 						const user = await ports.auth.requireUser(request);
 
-						const { tenant, memberships } = ports.established;
+						const { workspace, memberships } = ports.established;
 
 						expect(memberships).toHaveLength(1);
 						expect(user.role).toBe('member');
 
-						return Response.json({ role: currentOrgRole(tenant.id), abilities: user.abilities });
+						return Response.json({
+							role: currentWorkspaceRole(workspace.id),
+							abilities: user.abilities,
+						});
 					}),
 					memberRoute,
 				);
@@ -171,8 +174,8 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				abilities: ['read', 'edit'],
 			});
 			await expect(visit(other)).rejects.toThrow('not a member of this workspace yet');
-			await expect(visit('one.test', false, true, '2')).rejects.toThrow('Tenant header');
-			await app.tenant(2, async (db) => {
+			await expect(visit('one.test', false, true, '2')).rejects.toThrow('Workspace header');
+			await app.workspace(2, async (db) => {
 				const invite = (extra: object) =>
 					changeWorkspaceMember(
 						db,
@@ -248,7 +251,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				expect(await invite({})).toBe(false);
 			});
 			await expect(visit(other)).rejects.toThrow('not a member of this workspace yet');
-			await app.tenant(2, async (db) => {
+			await app.workspace(2, async (db) => {
 				await expect(
 					acceptWorkspaceInvite(db, { isActive: true, authVersion: 0, id: 1 }),
 				).rejects.toThrow('Verify');
@@ -257,7 +260,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			});
 			expect(await (await visit(other)).json()).toEqual({ role: 'member', abilities: ['read'] });
 			await expect(visit('one.test', true)).rejects.toThrow('API token does not give access');
-			await app.tenant(2, async (db) => {
+			await app.workspace(2, async (db) => {
 				// Every administrator manages the workspace, but only an owner changes roles.
 				const actAs = (role: string) =>
 					sessionSql(db).unsafe('UPDATE workspace_memberships SET role = $1 WHERE user_id = $2', [
@@ -280,13 +283,13 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				role: 'admin',
 				abilities: ['edit'],
 			});
-			await app.tenant(2, async (db) => {
+			await app.workspace(2, async (db) => {
 				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'member' });
 			});
 			expect(await (await visit(other, true)).json()).toEqual({ role: 'member', abilities: [] });
 			// A pool has no commit hooks: the change opens its own transaction.
 			const pool = {
-				transaction: <T>(work: Parameters<typeof app.tenant<T>>[1]) => app.tenant(2, work),
+				transaction: <T>(work: Parameters<typeof app.workspace<T>>[1]) => app.workspace(2, work),
 			};
 
 			expect(
@@ -297,7 +300,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			).toBe(false);
 
 			for (const action of ['suspend', 'resume', 'remove'] as const) {
-				await app.tenant(2, (db) => changeWorkspaceMember(db, owner, { action, userId: 1 }));
+				await app.workspace(2, (db) => changeWorkspaceMember(db, owner, { action, userId: 1 }));
 
 				if (action === 'resume') {
 					expect((await visit(other)).status).toBe(200);
@@ -305,7 +308,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				}
 
 				await expect(visit(other)).rejects.toThrow('not a member of this workspace yet');
-				await expect(app.tenant(2, (db) => requireWorkspaceRole(db, actor))).rejects.toThrow(
+				await expect(app.workspace(2, (db) => requireWorkspaceRole(db, actor))).rejects.toThrow(
 					'Active workspace role required',
 				);
 			}
@@ -329,17 +332,17 @@ test('a revoked invitation never becomes a membership, however the accept interl
 			await app.run(async (database) => {
 				const sql = sessionSql(database);
 
-				await sql.unsafe(`CREATE FUNCTION app_current_tenant_id() RETURNS integer
-					LANGUAGE sql AS $$ SELECT current_setting('app.tenant_id')::integer $$`);
+				await sql.unsafe(`CREATE FUNCTION app_current_workspace_id() RETURNS integer
+					LANGUAGE sql AS $$ SELECT current_setting('app.workspace_id')::integer $$`);
 				await sql.unsafe(`CREATE TABLE workspace_memberships (
-					tenant_id int, user_id int, role text, status text, PRIMARY KEY (tenant_id, user_id))`);
+					workspace_id int, user_id int, role text, status text, PRIMARY KEY (workspace_id, user_id))`);
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
-				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
+				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), workspace_id int, email_lookup text,
 					email text, role text, created_at timestamptz, expires_at timestamptz, mailed_at timestamptz,
-					PRIMARY KEY (tenant_id, email_lookup))`);
-				await sql.unsafe(`CREATE TABLE workspace_removals (tenant_id int, user_id int,
-					removed_at timestamptz, PRIMARY KEY (tenant_id, user_id))`);
+					PRIMARY KEY (workspace_id, email_lookup))`);
+				await sql.unsafe(`CREATE TABLE workspace_removals (workspace_id int, user_id int,
+					removed_at timestamptz, PRIMARY KEY (workspace_id, user_id))`);
 				await sql.unsafe("INSERT INTO workspace_memberships VALUES (1, 9, 'owner', 'active')");
 			});
 
@@ -354,13 +357,13 @@ test('a revoked invitation never becomes a membership, however the accept interl
 			const invitee = { id: 1, isActive: true, authVersion: 0, emailVerifiedAt: new Date() };
 
 			const reset = () =>
-				app.tenant(1, async (db) => {
+				app.workspace(1, async (db) => {
 					const sql = sessionSql(db);
 
 					await sql.unsafe('DELETE FROM workspace_memberships WHERE user_id = 1');
 					await sql.unsafe('DELETE FROM workspace_invitations');
 					await sql.unsafe(`INSERT INTO workspace_invitations
-						(tenant_id, email_lookup, email, role, created_at, expires_at) VALUES (1, 'one@example.test',
+						(workspace_id, email_lookup, email, role, created_at, expires_at) VALUES (1, 'one@example.test',
 						'one@example.test', 'member', now(), now() + interval '1 day')`);
 				});
 
@@ -394,7 +397,7 @@ test('a revoked invitation never becomes a membership, however the accept interl
 
 			// Revoking by an id that names no invitation of this workspace answers false.
 			const [elsewhere] = await observer.unsafe(`INSERT INTO workspace_invitations
-				(tenant_id, email_lookup, email, role, created_at, expires_at) VALUES (2, 'two@example.test',
+				(workspace_id, email_lookup, email, role, created_at, expires_at) VALUES (2, 'two@example.test',
 				'two@example.test', 'member', now(), now() + interval '1 day') RETURNING id`);
 
 			for (const invitationId of [
@@ -403,23 +406,23 @@ test('a revoked invitation never becomes a membership, however the accept interl
 				String(elsewhere.id),
 			]) {
 				expect(
-					await app.tenant(1, (db) =>
+					await app.workspace(1, (db) =>
 						changeWorkspaceMember(db, owner, { action: 'revoke', invitationId }),
 					),
 				).toBeFalse();
 			}
 
 			expect(
-				await observer.unsafe('SELECT 1 FROM workspace_invitations WHERE tenant_id = 2'),
+				await observer.unsafe('SELECT 1 FROM workspace_invitations WHERE workspace_id = 2'),
 			).toHaveLength(1);
 
 			// The revocation holds its update open while the accept starts, then commits.
 			await reset();
 			let accepting: Promise<boolean> | undefined;
 
-			await app.tenant(1, async (db) => {
+			await app.workspace(1, async (db) => {
 				expect(await revoke(db)).toBe(true);
-				accepting = app.tenant(1, (other) => acceptWorkspaceInvite(other, invitee));
+				accepting = app.workspace(1, (other) => acceptWorkspaceInvite(other, invitee));
 				await settledOrBlocked(accepting);
 			});
 			expect(await accepting).toBe(false);
@@ -429,9 +432,9 @@ test('a revoked invitation never becomes a membership, however the accept interl
 			await reset();
 			let revoking: Promise<unknown> | undefined;
 
-			await app.tenant(1, async (db) => {
+			await app.workspace(1, async (db) => {
 				expect(await acceptWorkspaceInvite(db, invitee)).toBe(true);
-				revoking = app.tenant(1, (other) => revoke(other));
+				revoking = app.workspace(1, (other) => revoke(other));
 				await settledOrBlocked(revoking);
 			});
 			expect(await revoking).toBe(false);

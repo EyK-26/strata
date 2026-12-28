@@ -174,9 +174,9 @@ test('generated observer, provider and command exports are usable', async () => 
 	});
 });
 
-test('the task scaffold runs with an invocation-scoped scheduler session in an RLS app', () =>
+test('the task scaffold runs with an invocation-scoped scheduler session in an app with workspaces', () =>
 	inApp(async (root) => {
-		await Bun.write(join(root, 'src/app.ts'), 'export default { tenancy: "rls" };');
+		await Bun.write(join(root, 'src/app.ts'), 'export default { workspaces: true };');
 		await make('task', 'Reports/DailyReport');
 
 		const { registerDailyReport } = await import(join(root, 'src/schedule/Reports/DailyReport.ts'));
@@ -184,7 +184,11 @@ test('the task scaffold runs with an invocation-scoped scheduler session in an R
 		const executions: unknown[] = [];
 
 		const registration = {
-			forEachTenant(expression: string, name: string, perform: (context: object) => Promise<void>) {
+			forEachWorkspace(
+				expression: string,
+				name: string,
+				perform: (context: object) => Promise<void>,
+			) {
 				executions.push([expression, name]);
 
 				return perform({
@@ -205,7 +209,7 @@ test('the task scaffold runs with an invocation-scoped scheduler session in an R
 		]);
 	}));
 
-test('a generated RLS command validates workspace identity and uses the selected database', () =>
+test('a generated command with workspaces validates workspace identity and uses the selected database', () =>
 	inApp(async (root) => {
 		await writeFile(
 			join(root, 'app.ts'),
@@ -213,7 +217,7 @@ test('a generated RLS command validates workspace identity and uses the selected
 import { createCommandScope } from ${JSON.stringify(join(import.meta.dir, '../../../src/bootstrap/commandScope.ts'))};
 export const calls=[];
 const selected={execute(query){calls.push(query)}};
-const database={execute(){throw new Error('expected a selected tenant database')}};
+const database={execute(){throw new Error('expected a selected workspace database')}};
 const policy={run(connection,selection,work){
 if(connection!==database)throw new Error('wrong database');
 calls.push(selection);
@@ -223,13 +227,13 @@ export const services={};
 export async function boot(){
 const invoke=(selection,work)=>{calls.push(selection);return work({database,policy})};
 const operations=async(_selection,work)=>work({database:{execute:async()=>[{id:3,slug:'fixture'}]}});
-const commandScope=createCommandScope({environment:{},invoke,operations,resolveTenant:async(id)=>({id,slug:'fixture'})});
+const commandScope=createCommandScope({environment:{},invoke,operations,resolveWorkspace:async(id)=>({id,slug:'fixture'})});
 return {services,commandScope,context:{async dispose(){calls.push('disposed')}},invoke};
 }
 `,
 		);
 		// Before anything is imported from this root: Bun reads its tsconfig once.
-		await writeFakeApplication(root, 'app.ts', 'tenancy: "rls"');
+		await writeFakeApplication(root, 'app.ts', 'workspaces: true');
 		await make('command', 'Reports/RefreshCatalog');
 
 		const { default: command } = await import(
@@ -257,8 +261,8 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 
 		await run('17');
 		expect(calls).toEqual([
-			{ kind: 'command', tenant: { id: 17 } },
-			{ kind: 'tenant', tenantId: 17 },
+			{ kind: 'command', workspace: { id: 17 } },
+			{ kind: 'workspace', workspaceId: 17 },
 			{ text: 'SELECT 1', params: [] },
 			'disposed',
 		]);
@@ -285,7 +289,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 			},
 			{ args: {}, options: {}, environment: {} },
 		);
-		expect(calls).toContainEqual({ kind: 'tenant', tenantId: 3 });
+		expect(calls).toContainEqual({ kind: 'workspace', workspaceId: 3 });
 		let given: unknown;
 
 		await runApplicationCommand(

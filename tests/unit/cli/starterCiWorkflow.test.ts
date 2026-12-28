@@ -62,7 +62,7 @@ for (const rls of [false, true]) {
 	test(`the GitHub workflow migrates and tests the .env.example test databases (rls=${rls})`, async () => {
 		const app = await generate([
 			'ci-app',
-			`--tenancy=${rls ? 'rls' : 'none'}`,
+			...(rls ? ['--workspaces'] : []),
 			'--ci',
 			'github',
 			'--yes',

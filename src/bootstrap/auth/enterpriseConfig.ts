@@ -274,7 +274,7 @@ export function createEnterpriseConfig(
 	appUrl: string,
 	oauth: { readonly secret: string; readonly production: boolean },
 	production: boolean,
-	tenantTable: boolean,
+	workspaces: boolean,
 	deferMissing = false,
 ) {
 	const oidcEnabled = features.oidc === true;
@@ -342,7 +342,7 @@ export function createEnterpriseConfig(
 		!mapped &&
 		((oidcEnabled && !flatOidc) || (features.saml === true && !readSaml));
 
-	const workspaces = new Map<number, EnterpriseConnections>();
+	const connectionsByWorkspace = new Map<number, EnterpriseConnections>();
 
 	const hosts = new Map<string, number>();
 
@@ -401,8 +401,10 @@ export function createEnterpriseConfig(
 	for (const [workspaceId, settingsForWorkspace] of settings) {
 		const { oidc: oidcEnv, saml: samlEnv, sessionMaxAgeSeconds } = settingsForWorkspace;
 
-		if (!tenantTable && workspaceId !== 1) {
-			throw new TypeError('Additional enterprise SSO workspaces require workspace tenancy.');
+		if (!workspaces && workspaceId !== 1) {
+			throw new TypeError(
+				'Additional enterprise SSO workspaces need an application with workspaces.',
+			);
 		}
 
 		const oidcOptions =
@@ -460,7 +462,7 @@ export function createEnterpriseConfig(
 			);
 		}
 
-		workspaces.set(
+		connectionsByWorkspace.set(
 			workspaceId,
 			Object.freeze({
 				required: settingsForWorkspace.required === true,
@@ -489,11 +491,15 @@ export function createEnterpriseConfig(
 	}
 
 	// As for SAML: a selected provider that no workspace maps would answer nobody.
-	if (mapped && oidcEnabled && ![...workspaces.values()].some((workspace) => workspace.oidc)) {
+	if (
+		mapped &&
+		oidcEnabled &&
+		![...connectionsByWorkspace.values()].some((workspace) => workspace.oidc)
+	) {
 		throw new TypeError('OIDC sign-in requires an enabled workspace OIDC connection.');
 	}
 
-	if (readSaml && ![...workspaces.values()].some((workspace) => workspace.saml)) {
+	if (readSaml && ![...connectionsByWorkspace.values()].some((workspace) => workspace.saml)) {
 		throw new TypeError('SAML sign-in requires an enabled workspace SAML connection.');
 	}
 
@@ -502,7 +508,7 @@ export function createEnterpriseConfig(
 		workspaceId: number,
 		mechanism: M,
 	): EnterpriseConnections[M] {
-		const selected = workspaces.get(workspaceId)?.[mechanism];
+		const selected = connectionsByWorkspace.get(workspaceId)?.[mechanism];
 
 		return selected?.host === requestHost(request) ? selected : undefined;
 	}
@@ -511,10 +517,11 @@ export function createEnterpriseConfig(
 		oidc,
 		saml,
 		samlEnabled: Boolean(readSaml),
-		enterpriseSsoRequired: (workspaceId: number) => workspaces.get(workspaceId)?.required === true,
+		enterpriseSsoRequired: (workspaceId: number) =>
+			connectionsByWorkspace.get(workspaceId)?.required === true,
 		/** What linking an identity needs of a workspace's connection; undefined without one. */
 		enterpriseLinkTarget(workspaceId: number, mechanism: EnterpriseMechanism) {
-			const connections = workspaces.get(workspaceId);
+			const connections = connectionsByWorkspace.get(workspaceId);
 
 			const scope = connections?.[mechanism]?.identityScope;
 

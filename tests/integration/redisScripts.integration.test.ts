@@ -60,7 +60,7 @@ const users: readonly ScriptUser[] = [
 				redisUrl: url,
 				ttlMs: 60_000,
 				namespace: `${key}:`,
-				tenantScoped: false,
+				workspaceScoped: false,
 			});
 
 			return {

@@ -10,8 +10,8 @@ import { type QueueJobEnvelope, snapshotQueueJobEnvelope } from './jobEnvelope';
 import { readJobLimits } from './jobLimits';
 import { runJobHandler } from './jobMiddleware';
 import type { JobRegistry } from './jobRegistry';
-import { QueueJobTenantError } from './jobTenantError';
 import { runWithinTimeLimit } from './jobTimeLimit';
+import { QueueJobWorkspaceError } from './jobWorkspaceError';
 import type { QueueRetryPolicy } from './queueConfig';
 import { QueueHandoffError } from './queueHandoff';
 import type { QueueQuarantineReason } from './queueQuarantine';
@@ -25,8 +25,8 @@ export function insideQueueJob(): boolean {
 }
 
 /**
- * Run one attempt. A job with `tenantScope = 'database'` runs inside its verified tenant's
- * database scope and sees only `tenantDatabase`, never the unscoped `database`.
+ * Run one attempt. A job with `workspaceScope = 'database'` runs inside its verified workspace's
+ * database scope and sees only `workspaceDatabase`, never the unscoped `database`.
  */
 function handleAttempt(
 	job: Job,
@@ -34,30 +34,34 @@ function handleAttempt(
 	context: JobContext,
 	execution: ExecutionContext | undefined,
 ): Promise<void> {
-	if (job.tenantScope !== 'database') {
+	if (job.workspaceScope !== 'database') {
 		return runJobHandler(job, envelope.name, envelope.payload, context, (scope) =>
 			job.handle(envelope.payload, scope, execution),
 		);
 	}
 
-	const { withTenantDatabase, tenant, ...rest } = context;
+	const { withWorkspaceDatabase, workspace, ...rest } = context;
 
-	if (!tenant) {
+	if (!workspace) {
 		throw new Error(
-			`Job "${envelope.name}" runs in its tenant's database scope but was dispatched without a tenant.`,
+			`Job "${envelope.name}" runs in its workspace's database scope but was dispatched without a workspace.`,
 		);
 	}
 
-	if (!withTenantDatabase) {
+	if (!withWorkspaceDatabase) {
 		throw new Error(
-			`Job "${envelope.name}" runs in its tenant's database scope and needs an application queue.`,
+			`Job "${envelope.name}" runs in its workspace's database scope and needs an application queue.`,
 		);
 	}
 
 	return runJobHandler(job, envelope.name, envelope.payload, context, ({ signal }) =>
-		withTenantDatabase(async (tenantDatabase) => {
+		withWorkspaceDatabase(async (workspaceDatabase) => {
 			signal.throwIfAborted();
-			await job.handle(envelope.payload, { ...rest, tenant, tenantDatabase, signal }, execution);
+			await job.handle(
+				envelope.payload,
+				{ ...rest, workspace, workspaceDatabase, signal },
+				execution,
+			);
 			signal.throwIfAborted();
 		}),
 	);
@@ -157,7 +161,7 @@ async function runQueueAttempt(
 	signal.throwIfAborted();
 	try {
 		// An unknown job still goes through admission first: its identity is verified (an
-		// invalid handoff is quarantined, never recorded) and its tenant resolved.
+		// invalid handoff is quarantined, never recorded) and its workspace resolved.
 		await services.runAttempt(
 			envelope,
 			{
@@ -214,12 +218,12 @@ async function runQueueAttempt(
 				return { kind: 'refused', quarantine: 'QUEUE_HANDOFF_INVALID', error };
 			}
 
-			if (!(error instanceof QueueJobTenantError)) {
+			if (!(error instanceof QueueJobWorkspaceError)) {
 				throw error;
 			}
 
 			// The job was never constructed: the queue's own policy applies.
-			stage = 'tenant';
+			stage = 'workspace';
 			retries = error.permanent ? undefined : retryPolicy;
 		} else if (handlerFailure?.error === error) {
 			stage = 'handler';

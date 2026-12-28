@@ -21,21 +21,21 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 const name = `write_probe_${crypto.randomUUID().replaceAll('-', '')}`;
 
-const table = defineTable<{ id: number; tenant_id: number; stock: number }, 'id'>({
+const table = defineTable<{ id: number; workspace_id: number; stock: number }, 'id'>({
 	name,
 	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'stock'],
+	columns: ['id', 'workspace_id', 'stock'],
 });
 
 const tableDefinition = table;
 
 const softTable = defineTable<
-	{ id: number; tenant_id: number; stock: number; deleted_at: Date | null },
+	{ id: number; workspace_id: number; stock: number; deleted_at: Date | null },
 	'id'
 >({
 	name,
 	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'stock', 'deleted_at'],
+	columns: ['id', 'workspace_id', 'stock', 'deleted_at'],
 	softDeletes: true,
 });
 
@@ -67,11 +67,11 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 		assert.ok(role, 'Expected the current pg_roles row');
 		expect(role.rolsuper || role.rolbypassrls).toBe(false);
 		await owner.unsafe(
-			`CREATE TABLE ${name} (id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,tenant_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY tenant_scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT,UPDATE,DELETE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
+			`CREATE TABLE ${name} (id INTEGER NOT NULL,workspace_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,workspace_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY workspace_scope ON ${name} USING (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer) WITH CHECK (workspace_id=NULLIF(current_setting('app.workspace_id',true),'')::integer); GRANT SELECT,UPDATE,DELETE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
 		);
 	});
 	beforeEach(async () => {
-		await owner.unsafe(`UPDATE ${name} SET stock=tenant_id*10`);
+		await owner.unsafe(`UPDATE ${name} SET stock=workspace_id*10`);
 	});
 	afterAll(async () => {
 		try {
@@ -82,7 +82,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 		}
 	});
 	const scope = <T>(id: number, work: (selected: ReturnType<typeof ports>) => Promise<T>) =>
-		native.tenant(id, (transaction) => work(ports(transaction)));
+		native.workspace(id, (transaction) => work(ports(transaction)));
 
 	test('competing conditional buyers admit one writer and enforce RLS', async () => {
 		const counts = await Promise.all([
@@ -96,7 +96,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 
 		expect(counts.sort()).toEqual([0, 1]);
 		await scope(1, async ({ tableQuery }) => {
-			expect(await tableQuery.clone().where({ tenant_id: 2 }).update({ stock: 0 })).toBe(0);
+			expect(await tableQuery.clone().where({ workspace_id: 2 }).update({ stock: 0 })).toBe(0);
 			expect(await tableQuery.clone().where({ id: 1, stock: 9 }).update({ stock: 8 })).toBe(1);
 		});
 		await scope(2, async ({ tableQuery }) =>
@@ -128,7 +128,7 @@ describe('conditional writes on an isolated database', () => {
 		});
 		await native.run((database) =>
 			database.execute({
-				text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMPTZ NULL)`,
+				text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMPTZ NULL)`,
 				params: [],
 			}),
 		);
@@ -137,7 +137,7 @@ describe('conditional writes on an isolated database', () => {
 		native.run(async (database) => {
 			await database.execute({ text: `DELETE FROM ${name}`, params: [] });
 			await database.execute({
-				text: `INSERT INTO ${name} (id,tenant_id,stock) VALUES(1,1,10),(2,2,20)`,
+				text: `INSERT INTO ${name} (id,workspace_id,stock) VALUES(1,1,10),(2,2,20)`,
 				params: [],
 			});
 		}),

@@ -47,7 +47,7 @@ const record: Middleware = async (_request, next) => {
 
 async function store(title: string) {
 	steps.push(`handler ${title}`);
-	const note = await Note.create({ tenant_id: 1, title });
+	const note = await Note.create({ workspace_id: 1, title });
 
 	return Response.json({ title: note.get('title') }, { status: 201 });
 }

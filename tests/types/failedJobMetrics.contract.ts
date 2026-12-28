@@ -30,6 +30,6 @@ export async function failedJobMetricsContract(
 	// @ts-expect-error Never configure implicit string deadlines.
 	createFailedJobMetricsCollector({ observeReadOnly, timeoutMs: '1000' });
 	// @ts-expect-error No caller-controlled labels/payloads enter the snapshot.
-	renderFailedJobMetrics({ ...snapshot, tenantId: 'private' });
+	renderFailedJobMetrics({ ...snapshot, workspaceId: 'private' });
 	void text;
 }

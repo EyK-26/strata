@@ -20,7 +20,7 @@ async function assertModuleCachedJson(
 		assert.match(first.headers.get('content-type') ?? '', /application\/json/);
 		assert.deepEqual(await first.json(), { loads: 1 });
 		assert.equal(first.headers.get('cache-control'), 'private, must-revalidate');
-		for (const vary of ['authorization', 'x-tenant-id']) {
+		for (const vary of ['authorization', 'x-workspace-id']) {
 			assert.ok(first.headers.get('vary')?.toLowerCase().includes(vary));
 		}
 

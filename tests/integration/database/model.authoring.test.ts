@@ -214,7 +214,7 @@ describe('class model authoring', () => {
 		);
 	});
 
-	test('static queries follow the tenant transaction and stay out of identifier work', async () => {
+	test('static queries follow the workspace transaction and stay out of identifier work', async () => {
 		await withIsolatedBoundDatabase(
 			'b1_static',
 			{ definition: settings },
@@ -230,14 +230,14 @@ describe('class model authoring', () => {
 				await database.execute({
 					text: `CREATE VIEW authoring_notes AS SELECT id, body, NULL::integer AS category_id,
 						NULL::jsonb AS metadata, NULL::text AS created_at FROM entries
-						WHERE workspace = current_setting('app.tenant_id', true)::integer`,
+						WHERE workspace = current_setting('app.workspace_id', true)::integer`,
 					params: [],
 				});
 
-				const read = (tenantId: number) =>
+				const read = (workspaceId: number) =>
 					invoke(
 						(root, policy) =>
-							policy.run(root, { kind: 'tenant', tenantId }, async (tx) => {
+							policy.run(root, { kind: 'workspace', workspaceId }, async (tx) => {
 								const rows = await Note.query().get();
 
 								expect(rows).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('class model authoring', () => {
 
 								return rows[0]?.data.body;
 							}),
-						{ kind: 'command', tenant: { id: tenantId } },
+						{ kind: 'command', workspace: { id: workspaceId } },
 					);
 
 				expect(await Promise.all([read(1), read(2)])).toEqual(['one', 'two']);

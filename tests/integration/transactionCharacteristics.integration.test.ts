@@ -88,19 +88,19 @@ test('RLS policy SQL and its internal savepoint inherit root characteristics', a
 			(database, policy) =>
 				database.transaction(
 					(root) =>
-						policy.run(root, { kind: 'tenant', tenantId: 7 }, async (child) => {
+						policy.run(root, { kind: 'workspace', workspaceId: 7 }, async (child) => {
 							expect(await modes(child)).toEqual([{ isolation: 'serializable', read_only: 'on' }]);
 							expect(
 								await child.execute({
-									text: `SELECT current_setting('app.tenant_id') AS tenant,
+									text: `SELECT current_setting('app.workspace_id') AS workspace,
 											rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
 									params: [],
 								}),
-							).toEqual([{ tenant: '7', rolsuper: false, rolbypassrls: false }]);
+							).toEqual([{ workspace: '7', rolsuper: false, rolbypassrls: false }]);
 						}),
 					{ isolation: 'serializable', readOnly: true },
 				),
-			{ kind: 'command', tenant: { id: 7 } },
+			{ kind: 'command', workspace: { id: 7 } },
 		);
 	});
 });

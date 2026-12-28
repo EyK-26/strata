@@ -24,7 +24,7 @@ function fixture(
 ) {
 	const prefix = `cache-coordination-${crypto.randomUUID()}`;
 
-	const namespace = `${prefix}:cache:v6:`;
+	const namespace = `${prefix}:cache:v7:`;
 
 	const stores: [RedisCacheStore, RedisCacheStore, RedisCacheStore] = [
 		new RedisCacheStore(
@@ -154,7 +154,7 @@ try {
 	return Bun.spawn([process.execPath, '-e', script], {
 		env: {
 			...process.env,
-			CACHE_NAMESPACE: `${prefix}:cache:v6:`,
+			CACHE_NAMESPACE: `${prefix}:cache:v7:`,
 			CACHE_CONTROL: control,
 			CACHE_OPTIONS: JSON.stringify(coordination),
 			CACHE_VALUE: value,

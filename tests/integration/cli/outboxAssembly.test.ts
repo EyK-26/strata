@@ -17,18 +17,15 @@ import {
 } from '../../helpers/isolatedPostgres';
 import { commandsOver } from '../../helpers/operatorCommands';
 
-for (const tenancy of ['none', 'rls'] as const) {
-	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy`, () => {
-		const plan = decide({
-			...{},
-			tenancy,
-		});
+for (const workspaces of [false, true]) {
+	test(`a generated application ${workspaces ? 'with' : 'without'} workspaces leaves the outbox to the framework`, () => {
+		const plan = decide({ workspaces });
 
 		const bootstrap = renderApplicationTs('shop', plan);
 
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(bootstrap)).not.toThrow();
 		expect(bootstrap).toContain('from "@getstrata/framework/application"');
-		expect(bootstrap.includes('tenancy: "rls"')).toBe(tenancy === 'rls');
+		expect(bootstrap.includes('workspaces: true')).toBe(workspaces);
 		expect(bootstrap).not.toContain('new SqlOutbox');
 	});
 }
@@ -53,7 +50,6 @@ test('packaged outbox keeps its original application transaction and worker shut
 			'APP_DATABASE_URL',
 			'MIGRATION_DATABASE_URL',
 			'FRONTEND_MODE',
-			'TENANCY_DRIVER',
 			'REDIS_URL',
 		]) {
 			delete process.env[key];
@@ -117,7 +113,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 			{ kind: 'command', actor: { kind: 'system', policy: 'test.publish' } },
 			({ database }) =>
 				database.transaction((tx) =>
-					first.outbox.publish(tx, 'example.created', { id: 1 }, { tenantId: null }),
+					first.outbox.publish(tx, 'example.created', { id: 1 }, { workspaceId: null }),
 				),
 		);
 		await expect(
@@ -125,7 +121,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 				{ kind: 'command', actor: { kind: 'system', policy: 'test.cross-owner' } },
 				({ database }) =>
 					database.transaction((tx) =>
-						first.outbox.publish(tx, 'example.created', { id: 2 }, { tenantId: null }),
+						first.outbox.publish(tx, 'example.created', { id: 2 }, { workspaceId: null }),
 					),
 			),
 		).rejects.toThrow();
@@ -148,7 +144,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 							selected,
 							'example.created',
 							{ secret: 'private-payload' },
-							{ id, tenantId: null },
+							{ id, workspaceId: null },
 						);
 					}
 

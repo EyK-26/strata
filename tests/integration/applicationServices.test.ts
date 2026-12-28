@@ -11,8 +11,8 @@ import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { Job } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 import { createApplication } from '#core/runtime/application';
-import { runWithTenant } from '#core/tenant/tenantContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import type { ApplicationAuthServices } from '../../src/bootstrap/application/accountServices';
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
@@ -24,8 +24,8 @@ import {
 } from '../../src/bootstrap/application/services';
 import {
 	resolveApplicationHostname,
-	resolveApplicationPublicTenancy,
-} from '../../src/bootstrap/application/tenantHosts';
+	resolveWorkspaceSelection,
+} from '../../src/bootstrap/application/workspaceHosts';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -187,12 +187,12 @@ function frameworkServices(
 		frontend: 'react',
 		auth,
 		appConfig,
-		publicTenancy: undefined,
+		workspaceSelection: undefined,
 		http: {
 			metadata: auth.metadata,
-			tenancy: 'none',
+			workspaces: false,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 		},
 		responsePolicy: {},
 		policies: new Map(),
@@ -208,7 +208,7 @@ function definition(root: string): BootDefinition {
 	return {
 		name: 'fixture',
 		root,
-		tenancy: 'none',
+		workspaces: false,
 		frontend: 'api',
 		cache: {},
 		accounts: { create: () => auth, token: createServiceToken('fixture.auth.services') },
@@ -406,26 +406,26 @@ test('production settings snapshot the public host and explicitly configured CSR
 
 	const settings = createApplicationSettings(appUrl, env);
 
-	const tenancy = resolveApplicationPublicTenancy(
+	const selection = resolveWorkspaceSelection(
 		resolveApplicationHostname(appUrl, { production: true, subdomains: false }),
 	);
 
 	env.CSRF_TARGET_ORIGIN = 'https://changed.example';
 
-	expect(await tenancy?.resolveTenantId('fixture.example')).toBe(1);
-	expect(await tenancy?.resolveTenantId('changed.example')).toBeNull();
+	expect(await selection?.resolveWorkspaceId('fixture.example')).toBe(1);
+	expect(await selection?.resolveWorkspaceId('changed.example')).toBeNull();
 	expect(settings).toMatchObject({ csrfTargetOrigin: 'https://captured.example', appUrl });
 });
 
-for (const tenancy of ['none', 'rls'] as const) {
-	test(`application audit exporter owns SQL and enforces ${tenancy} policy on PostgreSQL`, async () => {
+for (const workspaces of [false, true]) {
+	test(`application audit exporter owns SQL and reads ${workspaces ? 'with' : 'without'} workspaces on PostgreSQL`, async () => {
 		const fixture = await createQueuePersistenceFixture();
 
 		const root = await mkdtemp(join(tmpdir(), 'strata-audit-services-'));
 
 		await fixture.run((db) =>
 			db.execute({
-				text: `CREATE TABLE audit_log(id BIGSERIAL PRIMARY KEY,user_id BIGINT,action TEXT NOT NULL,subject_type TEXT NOT NULL,subject_id BIGINT,payload JSONB NOT NULL DEFAULT '{}',ip_address TEXT,user_agent TEXT,checksum TEXT,tenant_id BIGINT,trace_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),exported_at TIMESTAMPTZ)`,
+				text: `CREATE TABLE audit_log(id BIGSERIAL PRIMARY KEY,user_id BIGINT,action TEXT NOT NULL,subject_type TEXT NOT NULL,subject_id BIGINT,payload JSONB NOT NULL DEFAULT '{}',ip_address TEXT,user_agent TEXT,checksum TEXT,workspace_id BIGINT,trace_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),exported_at TIMESTAMPTZ)`,
 				params: [],
 			}),
 		);
@@ -452,13 +452,14 @@ for (const tenancy of ['none', 'rls'] as const) {
 				{
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
-					TENANCY_DRIVER: tenancy,
 					TOKEN_HASH_PEPPER: 'fixture'.repeat(8),
 					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
 				createPersistenceInvocation(fixture.application),
 				root,
-				tenancy === 'rls' ? { operations: createPersistenceInvocation(fixture.application) } : {},
+				workspaces
+					? { workspaces, operations: createPersistenceInvocation(fixture.application) }
+					: {},
 			),
 			providers: [
 				{
@@ -586,33 +587,16 @@ test('application view data renders established users and leaves provider select
 	}
 });
 
-for (const { name, env, options, partitioned } of [
-	{ name: 'is partitioned by tenant by default', env: {}, options: {}, partitioned: true },
-	{
-		name: 'shares entries across tenants when opted out',
-		env: {},
-		options: { tenantScoped: false },
-		partitioned: false,
-	},
-	{
-		name: 'is one shared cache for a single-tenant application',
-		env: { TENANCY_DRIVER: 'none' },
-		options: {},
-		partitioned: false,
-	},
-	{
-		name: 'can still opt in to partitions for a single-tenant application',
-		env: { TENANCY_DRIVER: 'none' },
-		options: { tenantScoped: true },
-		partitioned: true,
-	},
-] as const) {
-	test(`application cache ${name}`, async () => {
+for (const { name, workspaceScoped } of [
+	{ name: 'has a part for each workspace', workspaceScoped: true },
+	{ name: 'is one shared cache', workspaceScoped: false },
+]) {
+	test(`an application cache ${name}`, async () => {
 		const services = applicationServices(
-			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array', ...env },
+			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array' },
 			unusedInvoke,
 			tmpdir(),
-			options,
+			{ workspaceScoped },
 		);
 
 		const declaration = services.find(
@@ -632,17 +616,17 @@ for (const { name, env, options, partitioned } of [
 		const one = { id: 1, slug: 'one' };
 
 		try {
-			await runWithTenant(one, () => cache.tags('orgs').remember('shared', async () => 'one'));
+			await runWithWorkspace(one, () => cache.tags('orgs').remember('shared', async () => 'one'));
 
-			expect(await runWithTenant({ id: 2, slug: 'two' }, () => cache.get('shared'))).toBe(
-				partitioned ? undefined : 'one',
+			expect(await runWithWorkspace({ id: 2, slug: 'two' }, () => cache.get('shared'))).toBe(
+				workspaceScoped ? undefined : 'one',
 			);
-			expect(await runWithTenant(one, () => cache.get('shared'))).toBe('one');
+			expect(await runWithWorkspace(one, () => cache.get('shared'))).toBe('one');
 
-			if (!partitioned) {
-				// A system write (outside any tenant) must invalidate what HTTP cached.
+			if (!workspaceScoped) {
+				// A system write (outside any workspace) must invalidate what HTTP cached.
 				await cache.tags('orgs').flush();
-				expect(await runWithTenant(one, () => cache.get('shared'))).toBeUndefined();
+				expect(await runWithWorkspace(one, () => cache.get('shared'))).toBeUndefined();
 			}
 		} finally {
 			await resource.close(cache);
@@ -651,7 +635,7 @@ for (const { name, env, options, partitioned } of [
 }
 
 test('an unknown cache driver is refused by name', () => {
-	expect(() => cacheStoreOptionsFromEnvironment({ CACHE_DRIVER: 'invalid' })).toThrow(
+	expect(() => cacheStoreOptionsFromEnvironment({ CACHE_DRIVER: 'invalid' }, false)).toThrow(
 		'CACHE_DRIVER',
 	);
 });

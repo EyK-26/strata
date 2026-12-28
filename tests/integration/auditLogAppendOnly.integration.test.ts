@@ -1,7 +1,7 @@
 import { expect } from 'bun:test';
 
 import { auditLogStatements } from '../../src/core/audit/auditSchema';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {
 	capturePostgresFailure,
@@ -30,9 +30,9 @@ for (const rls of [false, true]) {
 				const append = (runtime: typeof f.runtime) =>
 					rls
 						? runtime.begin(async (tx) => {
-								await tx.unsafe("SELECT set_config('app.tenant_id', '1', true)");
+								await tx.unsafe("SELECT set_config('app.workspace_id', '1', true)");
 								await tx.unsafe(
-									"INSERT INTO audit_log (tenant_id, action, subject_type) VALUES (1, 'created', 'task')",
+									"INSERT INTO audit_log (workspace_id, action, subject_type) VALUES (1, 'created', 'task')",
 								);
 							})
 						: runtime.unsafe(

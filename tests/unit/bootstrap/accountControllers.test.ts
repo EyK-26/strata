@@ -56,7 +56,7 @@ const ports: BusinessRequestPorts = {
 	established: {
 		...authControllerPorts.established,
 		workspaceMembershipRole: 'owner',
-		memberships: [{ organization_id: 1, role: 'owner' }],
+		memberships: [{ workspace_id: 1, role: 'owner' }],
 	},
 };
 
@@ -187,13 +187,13 @@ function fixture(
 	return {
 		api: new AccountApiController(
 			accountServices,
-			features.cookie ? { browserLinks: true, rls: true, emailVerification: true } : {},
+			features.cookie ? { browserLinks: true, workspaces: true, emailVerification: true } : {},
 		),
 		web: new AccountWebController(
 			accountServices,
 			view,
 			features.passkeys
-				? { passkeys: true, rls: true }
+				? { passkeys: true, workspaces: true }
 				: features.cookie
 					? { emailVerification: true, github: true, oidc: true, saml: true }
 					: {},

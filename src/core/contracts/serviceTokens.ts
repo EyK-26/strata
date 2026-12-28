@@ -10,15 +10,16 @@ import type { Notifications } from '../notifications/types';
 import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
-import type { PublicTenancyOptions } from '../tenant/publicTenantHost';
 import type { TracingRuntime } from '../tracing/otel';
+import type { WorkspaceSelection } from '../workspace/publicWorkspaceHost';
 
 import { createServiceToken } from './token';
 import type { ServiceResolver } from './token';
 
 export { CACHE_TOKEN } from '../cache/tokens';
 
-const CORE_PUBLIC_TENANCY_TOKEN = createServiceToken<PublicTenancyOptions>('core.publicTenancy');
+const CORE_WORKSPACE_SELECTION_TOKEN =
+	createServiceToken<WorkspaceSelection>('core.workspaceSelection');
 
 /** The application's one throttle store, created by the first limit that counts. */
 interface SharedThrottleStore {
@@ -87,7 +88,7 @@ export {
 	NOTIFICATIONS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CORE_PUBLIC_TENANCY_TOKEN,
+	CORE_WORKSPACE_SELECTION_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,

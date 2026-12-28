@@ -156,12 +156,12 @@ interface ModuleAbilityGrants {
  * `resource()` routes, reach members unless someone declares the name. Each ability has one
  * owner: one the framework already grants to an account role, or that another module declares,
  * is refused. Workspace grants need workspace roles:
- * an application whose tenancy is `none` refuses them. Account services refuse a workspace grant
+ * an application without workspaces refuses them. Account services refuse a workspace grant
  * the application's own workspace grants already hold.
  */
 function composeModuleAbilities(
 	modules: readonly AppModule[],
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	derived: readonly string[] = [],
 ): ModuleAbilityGrants {
 	const grants: Record<'admin' | 'member' | 'workspaceAdmin' | 'workspaceOwner', string[]> = {
@@ -181,9 +181,9 @@ function composeModuleAbilities(
 		for (const module of declaring) {
 			const workspace = module.abilities?.workspace;
 
-			if (workspace !== undefined && tenancy === 'none') {
+			if (workspace !== undefined && !workspaces) {
 				throw new Error(
-					`Module "${module.name}" grants workspace abilities, but the application's tenancy is none; workspace roles exist only in RLS applications.`,
+					`Module "${module.name}" grants workspace abilities, but the application has no workspaces, and so no workspace roles.`,
 				);
 			}
 

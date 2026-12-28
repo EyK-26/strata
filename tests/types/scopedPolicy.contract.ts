@@ -2,8 +2,8 @@ import type { EstablishedDatabasePolicy } from '../../src/core/contracts/persist
 
 type Assert<T extends true> = T;
 
-export type TenantPolicyRemainsAvailable = Assert<
-	{ kind: 'tenant'; tenantId: number } extends EstablishedDatabasePolicy ? true : false
+export type WorkspacePolicyRemainsAvailable = Assert<
+	{ kind: 'workspace'; workspaceId: number } extends EstablishedDatabasePolicy ? true : false
 >;
 
 export type IdentifierPolicyRemainsAvailable = Assert<

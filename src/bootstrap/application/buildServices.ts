@@ -26,7 +26,7 @@ import {
 } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { ObservedAccountMailDispatcher } from '../auth/mailDispatcher';
-import { createDatabaseReadinessBindings, createTenantSchemaCheck } from '../databaseReadiness';
+import { createDatabaseReadinessBindings, createWorkspaceSchemaCheck } from '../databaseReadiness';
 import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
 import { createHealthProbeBindings } from '../health';
 import { createModelCacheInvalidationEffects } from '../listeners/invalidateCacheOnModelWrite';
@@ -72,7 +72,7 @@ function accountColumns(
 		model: accounts.models.user,
 		encryptEmail: accounts.encryptEmail,
 		emailWhere: (email) => read().emailWhere(email),
-		...(accounts.rls ? { inAccount: accounts.inAccount } : {}),
+		...(accounts.workspaces ? { inAccount: accounts.inAccount } : {}),
 	};
 
 	return { read, storage };
@@ -107,10 +107,10 @@ function publicServices(
 	prepared: Prepared,
 	columns: ReturnType<typeof accountColumns>,
 ): readonly ServiceDeclaration[] {
-	const { accountMail, auth, config, definition, drivers, env, options, services, tenantHosts } =
+	const { accountMail, auth, config, definition, drivers, env, options, services, workspaceHosts } =
 		prepared;
 
-	const rls = definition.tenancy === 'rls';
+	const workspaces = definition.workspaces;
 
 	return [
 		service(ENVIRONMENT_TOKEN, { create: () => env }),
@@ -121,15 +121,15 @@ function publicServices(
 					secret: auth.config.signatureSecret,
 					appUrl: config.appUrl,
 					linkMethod: (name: string) => linkMethod(services, name),
-					...(rls ? { workspaceOrigin: prepared.workspaceOrigin } : {}),
+					...(workspaces ? { workspaceOrigin: prepared.workspaceOrigin } : {}),
 				}),
 		}),
 		service(WORKSPACES_TOKEN, {
 			create: () =>
 				createWorkspaceService({
-					rls,
+					workspaces,
 					appUrl: config.appUrl,
-					tenancy: tenantHosts,
+					selection: workspaceHosts,
 					emailVerification: auth.config.emailVerification !== false,
 					storedColumns: columns?.read,
 				}),
@@ -163,7 +163,9 @@ function databaseServices(
 	const { dbOptions, definition, env, inspecting, operationsDatabase, models, options, services } =
 		prepared;
 
-	const inspectTenantSchema = createTenantSchemaCheck(env, definition.runtimeGrants);
+	const inspectWorkspaceSchema = definition.workspaces
+		? createWorkspaceSchemaCheck(env, definition.runtimeGrants)
+		: undefined;
 
 	// A cached read of a model is forgotten when the model is written.
 	const invalidation =
@@ -184,13 +186,13 @@ function databaseServices(
 			invoke: prepared.persistence.run,
 			redisUrl: env.REDIS_URL,
 			available: () => services.resolve(APPLICATION_OWNER).state.phase === 'ready',
-			schemaCheck: schemaHealth(prepared, inspectTenantSchema),
+			schemaCheck: schemaHealth(prepared, inspectWorkspaceSchema),
 		}),
 		...(inspecting
 			? []
 			: createDatabaseReadinessBindings(
 					{ ...env, APP_DATABASE_URL: dbOptions.url },
-					inspectTenantSchema,
+					inspectWorkspaceSchema,
 				)),
 		...listeners.flatMap((declaration) => declaration.services),
 		...createDatabaseBindings({
@@ -220,12 +222,12 @@ export function buildServices(prepared: Prepared): Assembled {
 			invoke: persistence.operations,
 		},
 		connection: 'main',
-		tenancy: definition.tenancy,
+		workspaces: definition.workspaces,
 		listeners: prepared.durableListeners,
 		maxAttempts: definition.outbox.maxAttempts,
 		retryDelayMs: definition.outbox.retryDelayMs,
 		services,
-		resolveTenant: definition.resolveTenant,
+		resolveWorkspace: definition.resolveWorkspace,
 	});
 
 	const columns = accountColumns(definition.accounts.accounts, env);
@@ -249,15 +251,16 @@ export function buildServices(prepared: Prepared): Assembled {
 				frontend: prepared.frontendMode,
 				auth: prepared.auth,
 				appConfig: prepared.config,
-				publicTenancy: prepared.tenantHosts,
+				workspaceSelection: prepared.workspaceHosts,
 				http: httpSettings(prepared),
 				responsePolicy: prepared.responsePolicy,
 				policies: prepared.policies,
 				services,
 			}),
 			...createApplicationServices(env, persistence.run, {
+				workspaces: definition.workspaces,
 				operations: persistence.operations,
-				resolveTenant: definition.resolveTenant,
+				resolveWorkspace: definition.resolveWorkspace,
 				jobs: prepared.jobs,
 				services,
 				config: prepared.serviceConfig,

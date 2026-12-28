@@ -50,7 +50,7 @@ function decide(flags: Flags) {
 		cookie: react,
 		/** Bearer tokens: an API's only credential. */
 		token: !react || flags['api-tokens'] === true,
-		rls: flags.tenancy === 'rls',
+		workspaces: flags.workspaces === true,
 		redisCache,
 		redisQueue,
 		redis: redisCache || redisQueue,

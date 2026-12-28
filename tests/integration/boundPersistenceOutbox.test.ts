@@ -63,7 +63,7 @@ test('BP outbox automatic transactional publication is acyclic and idle worker s
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			listeners: [
 				defineDurableListener({
@@ -116,7 +116,7 @@ test('BP outbox automatic transactional publication is acyclic and idle worker s
 					dependencies: [bindings.token] as const,
 					create: (outbox) => async (publication) => {
 						await outbox.publish(publication.session, 'notes.created', publication.row, {
-							tenantId: null,
+							workspaceId: null,
 							id: publication.row.id === 1 ? 'qa-event' : `qa-event-${publication.row.id}`,
 						});
 					},
@@ -259,7 +259,7 @@ test('a listener that fails while its worker stops is recorded like any failure'
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			maxAttempts: 1,
 			listeners: [
@@ -306,7 +306,7 @@ test('a listener that fails while its worker stops is recorded like any failure'
 						{},
 						{
 							id: 'host-stop-failure',
-							tenantId: null,
+							workspaceId: null,
 						},
 					),
 				);
@@ -344,7 +344,7 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			listeners: [
 				{
@@ -387,7 +387,7 @@ test('stopping the application cuts off the delivery in hand, which keeps its le
 						Array.from(await database.execute<T>({ text, params })),
 				});
 				await database.transaction((selected) =>
-					outbox.publish(selected, 'stop.created', {}, { tenantId: null, id: 'app-stop' }),
+					outbox.publish(selected, 'stop.created', {}, { workspaceId: null, id: 'app-stop' }),
 				);
 			});
 			const running = worker.start();
@@ -467,7 +467,7 @@ test('outbox worker validates configuration before acquisition and refuses polli
 
 	const binding = createSqlOutboxBindings({
 		connection: 'main',
-		tenancy: 'none',
+		workspaces: false,
 		listeners: [],
 		invoke: (envelope, work) => {
 			invocations++;
@@ -521,7 +521,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 		const binding = createSqlOutboxBindings({
 			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
 			connection: mode === 'missing-connection' ? 'missing' : 'main',
-			tenancy: mode === 'missing-connection' ? 'none' : 'rls',
+			workspaces: mode !== 'missing-connection',
 			operations:
 				mode === 'postgres-single'
 					? {
@@ -596,7 +596,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 				app.start(),
 				mode === 'missing-connection'
 					? /Outbox connection is not configured/
-					: /RLS outbox workers require at least two configured connections/,
+					: /Outbox workers with workspaces require at least two configured connections/,
 			);
 			const stopped = await app.stop();
 
@@ -643,7 +643,7 @@ for (const scenario of ['immediate-stop', 'independent-failure'] as const) {
 
 		const binding = createSqlOutboxBindings({
 			connection: 'main',
-			tenancy: 'none',
+			workspaces: false,
 			listeners: [],
 			invoke: async () => {
 				invocations++;

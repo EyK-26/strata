@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { postgresAppRoleGrantSql } from '#core/tenant/postgresAppRole';
+import { postgresAppRoleGrantSql } from '#core/workspace/postgresAppRole';
 
 import {
 	BUN_TYPES_RANGE,
@@ -122,7 +122,7 @@ describe('create-strata arguments', () => {
 	test.each([
 		[['a', 'b'], 'Unexpected argument "b". Pass one project name or path'],
 		[['--frontnd=api'], 'Unknown option --frontnd. Did you mean --frontend?'],
-		[['--tenancy-rls'], 'Unknown option --tenancy-rls.'],
+		[['--cache-redis'], 'Unknown option --cache-redis.'],
 		[['--wrong'], 'Unknown option --wrong. Pass --help to list the flags.'],
 		[['-x'], 'Unknown option -x.'],
 		[['--frontend=api', '--frontend=react'], 'Specify --frontend only once.'],
@@ -132,7 +132,7 @@ describe('create-strata arguments', () => {
 		[['--frontend'], 'Missing value for --frontend. Expected react, api.'],
 		[['--frontend', '--yes'], 'Missing value for --frontend. Expected react, api.'],
 		[['--cache='], 'Missing value for --cache. Expected array, redis.'],
-		[['--tenancy=schema'], 'Unknown tenancy "schema". Expected none, rls.'],
+		[['--workspaces=yes'], '--workspaces takes no value.'],
 		[['--queue', 'sqs'], 'Unknown queue "sqs". Expected sync, redis.'],
 		[['--version', '--yes'], 'Run --version on its own.'],
 	])('%j is refused', (argv, message) => {
@@ -158,7 +158,7 @@ describe('create-strata arguments', () => {
 
 		for (const line of [
 			'--frontend react|api',
-			'--tenancy none|rls',
+			'--workspaces',
 			'--cache array|redis',
 			'--queue sync|redis',
 			'--mail log|smtp',
@@ -228,22 +228,24 @@ describe('questions', () => {
 	test('empty answers take the defaults', async () => {
 		const { result, asked } = await ask({}, ['', '', '']);
 
-		expect(result).toEqual({ directory: 'strata-app', frontend: 'react', tenancy: 'none' });
+		expect(result).toEqual({ directory: 'strata-app', frontend: 'react', workspaces: false });
 		expect(asked).toHaveLength(3);
 	});
 
 	test('only what no flag set is asked, and an unknown answer is asked again', async () => {
 		const { result, asked } = await ask({ directory: 'shop' }, ['vue', 'API', 'yes']);
 
-		expect(result).toEqual({ directory: 'shop', frontend: 'api', tenancy: 'rls' });
+		expect(result).toEqual({ directory: 'shop', frontend: 'api', workspaces: true });
 		expect(asked).toHaveLength(3);
-		expect((await ask({ directory: 'a', frontend: 'api', tenancy: 'rls' }, [])).asked).toEqual([]);
+		expect((await ask({ directory: 'a', frontend: 'api', workspaces: true }, [])).asked).toEqual(
+			[],
+		);
 	});
 
 	test('a directory name that cannot be a project is asked again at once', async () => {
 		const { result, asked } = await ask({}, ['bad name', 'shop', 'api', 'no']);
 
-		expect(result).toEqual({ directory: 'shop', frontend: 'api', tenancy: 'none' });
+		expect(result).toEqual({ directory: 'shop', frontend: 'api', workspaces: false });
 		expect(asked.slice(0, 2)).toEqual(['Directory (strata-app): ', 'Directory (strata-app): ']);
 		expect(asked).toHaveLength(4);
 	});
@@ -252,7 +254,7 @@ describe('questions', () => {
 		for (const provider of ['github', 'oidc', 'saml'] as const) {
 			const { result, asked } = await ask({ directory: 'shop', [provider]: true }, ['no']);
 
-			expect(result).toMatchObject({ frontend: 'react', tenancy: 'none' });
+			expect(result).toMatchObject({ frontend: 'react', workspaces: false });
 			expect(asked).toEqual([expect.stringContaining('workspaces')]);
 		}
 	});
@@ -308,13 +310,9 @@ describe('questions', () => {
 				expect(asks).not.toHaveBeenCalled();
 			}
 
-			expect(
-				await runCreateStrata(
-					['--tenancy', 'none'],
-					root,
-					terminal('bad name\r', 'shop\r', 'api\r'),
-				),
-			).toBe(0);
+			expect(await runCreateStrata([], root, terminal('bad name\r', 'shop\r', 'api\r', '\r'))).toBe(
+				0,
+			);
 			expect(existsSync(join(root, 'shop/src/app.ts'))).toBe(true);
 			expect(existsSync(join(root, 'shop/resources'))).toBe(false);
 		} finally {

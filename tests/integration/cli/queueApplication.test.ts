@@ -72,7 +72,6 @@ async function liveWorkspace(
 		APP_ENV: 'local',
 		NODE_ENV: 'test',
 		FRONTEND_MODE: 'api',
-		TENANCY_DRIVER: 'none',
 		...urls,
 		APP_DATABASE_URL: urls.DATABASE_URL,
 		CACHE_DRIVER: 'array',

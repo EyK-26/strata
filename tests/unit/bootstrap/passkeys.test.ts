@@ -48,11 +48,11 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 			{ ...config, appUrl: 'http://example.test' },
 			database,
 			user,
-			'5',
+			5,
 			'http://example.test',
 		),
 	).toThrow('HTTPS');
-	const keys = passkeyAccount(protocol, config, database, user, '5', new URL(config.appUrl).origin);
+	const keys = passkeyAccount(protocol, config, database, user, 5, new URL(config.appUrl).origin);
 
 	database.results.push([{ id: 'aWQ', name: 'Laptop' }]);
 	const options = await keys.begin('register');
@@ -63,17 +63,11 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 
 	expect(options.authenticatorSelection?.userVerification).toBe('required');
 	expect(options.excludeCredentials?.[0]?.id).toBe('aWQ');
-	expect(database.calls.at(-1)?.params).toEqual([
-		hashed(options.challenge),
-		37,
-		'register',
-		'5',
-		9,
-	]);
+	expect(database.calls.at(-1)?.params).toEqual([hashed(options.challenge), 37, 'register', 5, 9]);
 	expect((await keys.begin('session')).challenge).not.toBe(options.challenge);
 	expect(await keys.register(registration, 'Test')).toBe(false);
 	expect(database.calls.at(-1)?.text).toContain('expires_at > clock_timestamp()');
-	expect(database.calls.at(-1)?.params).toEqual([hashed('first'), 37, 'register', '5', 9]);
+	expect(database.calls.at(-1)?.params).toEqual([hashed('first'), 37, 'register', 5, 9]);
 	const challenge = [{ id: hashed('first') }];
 
 	database.results.push(challenge, [], challenge);
@@ -120,7 +114,7 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 test('a ceremony field that is not text is refused without reading the database', async () => {
 	const database = fixtureDatabase();
 
-	const keys = passkeyAccount(protocol, config, database, user, '5', config.appUrl);
+	const keys = passkeyAccount(protocol, config, database, user, 5, config.appUrl);
 
 	// Neither value is text.
 	const bytes = [...Buffer.from(JSON.stringify({ challenge: 'first' }))];
@@ -197,7 +191,7 @@ test('verified devices persist key material and advance a locked counter, then r
 		config,
 		database,
 		user,
-		'5',
+		5,
 		new URL(config.appUrl).origin,
 	);
 

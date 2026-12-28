@@ -165,7 +165,7 @@ test('CLI preview and apply reject drift before a backfill and rollback follows 
 				import { composeMigrationCommands } from ${JSON.stringify(join(repo, 'src/bootstrap/migrationCommands.ts'))};
 				export const migrations = composeMigrationCommands({
 					directory: ${JSON.stringify(directory)},
-					tenancy: 'none',
+					workspaces: false,
 				}).commands;
 			`,
 			);

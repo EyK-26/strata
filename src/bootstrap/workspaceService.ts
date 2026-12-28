@@ -4,8 +4,8 @@ import { DB } from '#core/database/model';
 import { ForbiddenError, UnauthorizedError, ValidationError } from '#core/errors/http';
 import { frameworkText } from '#core/language/language';
 import { selectedModelSession } from '#core/runtime/modelScope';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
-import { currentTenant } from '#core/tenant/tenantContext';
+import type { WorkspaceSelection } from '#core/workspace/publicWorkspaceHost';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import {
 	findWorkspaceMember,
@@ -20,7 +20,7 @@ export interface CreatedWorkspace {
 	readonly id: number;
 	readonly slug: string;
 	/**
-	 * Where the workspace is served, with `tenants.subdomains`; undefined when the application's
+	 * Where the workspace is served, with `workspaces.subdomains`; undefined when the application's
 	 * resolver decides. Cookies belong to one host, so the owner signs in there again.
 	 */
 	readonly url: string | undefined;
@@ -52,28 +52,28 @@ const addressTaken = () =>
 const RESERVED_LABELS: ReadonlySet<string> = new Set(['www', 'api', 'app', 'admin', 'mail']);
 
 export function createWorkspaceService({
-	rls,
+	workspaces,
 	appUrl,
-	tenancy,
+	selection,
 	emailVerification,
 	storedColumns,
 }: Readonly<{
 	/** Reads encrypted account columns; undefined in an application without accounts. */
 	storedColumns: (() => StoredAccountColumns) | undefined;
-	rls: boolean;
+	workspaces: boolean;
 	appUrl: string;
-	tenancy: PublicTenancyOptions | undefined;
+	selection: WorkspaceSelection | undefined;
 	emailVerification: boolean;
 }>): WorkspaceService {
-	const assertTenancy = () => {
-		if (!rls) {
-			throw new Error('services.workspaces needs tenancy "rls".');
+	const assertWorkspaces = () => {
+		if (!workspaces) {
+			throw new Error('services.workspaces needs an application with workspaces.');
 		}
 	};
 
 	/** Where the members are read, and how their stored columns are. */
 	const members = () => {
-		assertTenancy();
+		assertWorkspaces();
 
 		if (!storedColumns) {
 			throw new Error('services.workspaces needs accounts to list members: declare `auth`.');
@@ -82,9 +82,9 @@ export function createWorkspaceService({
 		// Not in a transaction of its own: that would refuse every query running beside this one.
 		const session = selectedModelSession();
 
-		if (!session || !currentTenant()) {
+		if (!session || !currentWorkspace()) {
 			throw new Error(
-				'services.workspaces needs a workspace to run in to list members: a request, withWorkspace, or a job with tenantScope: "database".',
+				'services.workspaces needs a workspace to run in to list members: a request, withWorkspace, or a job with workspaceScope: "database".',
 			);
 		}
 
@@ -101,7 +101,7 @@ export function createWorkspaceService({
 		},
 
 		async create({ slug }) {
-			assertTenancy();
+			assertWorkspaces();
 
 			const user = currentAuthUser();
 
@@ -117,7 +117,7 @@ export function createWorkspaceService({
 				);
 			}
 
-			const subdomains = tenancy?.subdomains === true;
+			const subdomains = selection?.subdomains === true;
 
 			if (!isWorkspaceSlug(slug) || (subdomains && RESERVED_LABELS.has(slug))) {
 				throw new ValidationError('The given data was invalid.', {
@@ -132,11 +132,11 @@ export function createWorkspaceService({
 			url.hostname = `${slug}.${url.hostname}`;
 
 			// The application may map this host to another workspace, which would keep answering it.
-			if (subdomains && (await tenancy.resolveTenantId(url.hostname)) !== null) {
+			if (subdomains && (await selection.resolveWorkspaceId(url.hostname)) !== null) {
 				throw addressTaken();
 			}
 
-			// The runtime login cannot write `tenant`: the migration's function does, within the limit.
+			// The runtime login cannot write `workspaces`: the migration's function does, within the limit.
 			const [row] = await DB.transaction((database) =>
 				database.execute<{ id: number | null }>({
 					text: 'SELECT strata_create_workspace($1, $2) AS id',

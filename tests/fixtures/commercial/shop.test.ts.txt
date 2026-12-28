@@ -12,7 +12,7 @@ import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
 const password = 'Commercial-test-2026!';
 const buyer = 'buyer@example.test';
 const administrator = 'admin@example.test';
-const tenant = { 'x-tenant-id': '1' };
+const firstWorkspace = { 'x-workspace-id': '1' };
 const productsPath = '/api/v1/products';
 const ordersPath = '/api/v1/orders';
 const categoriesPath = '/api/v1/categories';
@@ -91,7 +91,7 @@ test('workspace storefront and account recovery', async () => {
 		upstream = app.server.url;
 		assert.equal(app.operations, undefined);
 		const hash = await Bun.password.hash(password);
-		const [workspace] = await db`INSERT INTO tenant(slug) VALUES('other') RETURNING id`;
+		const [workspace] = await db`INSERT INTO workspaces(slug) VALUES('other') RETURNING id`;
 		assert.equal(workspace.id, 2);
 		for (const [id, name, address] of [
 			[1, 'Administrator', administrator],
@@ -102,10 +102,10 @@ test('workspace storefront and account recovery', async () => {
 			await db`INSERT INTO users(id,name,email,email_lookup,password,email_verified_at)
  VALUES(${id},${name},${address},${address},${hash},now())`;
 		}
-		await db`INSERT INTO workspace_memberships(tenant_id,user_id,role,status)
+		await db`INSERT INTO workspace_memberships(workspace_id,user_id,role,status)
  VALUES(1,1,'admin','active'),(1,2,'member','active'),(2,3,'member','active')`;
 		await db`INSERT INTO categories VALUES(1,1,'Apparel'),(2,1,'Other')`;
-		await db`INSERT INTO products(tenant_id,id,category_id,stock) VALUES(1,1,1,1),(1,2,1,3),(2,1,1,9)`;
+		await db`INSERT INTO products(workspace_id,id,category_id,stock) VALUES(1,1,1,1),(1,2,1,3),(2,1,1,9)`;
 		async function request(path: string, expected: number, options: RequestInit = {}) {
 			const response = await fetch(origin + path, { redirect: 'manual', ...options });
 			if (response.status !== expected)
@@ -121,12 +121,12 @@ test('workspace storefront and account recovery', async () => {
 			return response;
 		}
 		assert.equal(await (await request('/health', 200)).text(), 'ok');
-		const login = await request('/login', 200, { headers: tenant });
+		const login = await request('/login', 200, { headers: firstWorkspace });
 		assert.match(await login.text(), /name="_token"/);
 		function browser(workspace: string) {
 			const cookies = new Map<string, string>();
 			const headers = () => ({
-				'x-tenant-id': workspace,
+				'x-workspace-id': workspace,
 				cookie: [...cookies.values()].join('; '),
 			});
 			const capture = (response: Response) => {
@@ -163,7 +163,7 @@ test('workspace storefront and account recovery', async () => {
 			});
 			const { token } = (await response.json()) as { token: string };
 			assert.ok(token);
-			return { 'x-tenant-id': workspace, authorization: 'Bearer ' + token };
+			return { 'x-workspace-id': workspace, authorization: 'Bearer ' + token };
 		}
 		function json(method: string, headers: HeadersInit, body: object): RequestInit {
 			return {
@@ -217,9 +217,9 @@ test('workspace storefront and account recovery', async () => {
 		assert.match(rendered, /<li>Apparel.+1.+in stock<\/li>/);
 		assert.doesNotMatch(rendered, /<li>Other/);
 
-		await request(productsPath, 401, { headers: tenant });
+		await request(productsPath, 401, { headers: firstWorkspace });
 		await request(productsPath, 403, { headers: scopedOut });
-		await request(productsPath, 403, { headers: { ...member, 'x-tenant-id': '2' } });
+		await request(productsPath, 403, { headers: { ...member, 'x-workspace-id': '2' } });
 		await request(productsPath + '?per_page=0', 400, { headers: member });
 		const productPage = async (
 			headers: Record<string, string>,
@@ -295,25 +295,25 @@ test('workspace storefront and account recovery', async () => {
 		for (const [headers, status] of [
 			[member, 403],
 			[scopedOut, 403],
-			[{ ...admin, 'x-tenant-id': '2' }, 403],
+			[{ ...admin, 'x-workspace-id': '2' }, 403],
 			[admin, 204],
 		] as const)
 			await request(productsPath + '?product=1', status, { method: 'POST', headers, body: form });
-		const [photo] = await db`SELECT thumbnail FROM products WHERE tenant_id=1 AND id=1`;
+		const [photo] = await db`SELECT thumbnail FROM products WHERE workspace_id=1 AND id=1`;
 		assert.equal(Buffer.from(photo.thumbnail).toString('ascii', 8, 12), 'WEBP');
 		assert.deepEqual(await productPage(other, 1, 1), otherPage);
 		await request(ordersPath, 422, json('POST', member, { product: -1, reference: '' }));
 		assert.equal((await db`SELECT id FROM orders`).length, 0);
 		const order = (reference: string, product = 1, credentials = member) =>
 			api.orders.create({ product, reference }, { headers: credentials });
-		assert.equal((await order('forbidden', 1, { ...member, 'x-tenant-id': '2' })).status, 403);
+		assert.equal((await order('forbidden', 1, { ...member, 'x-workspace-id': '2' })).status, 403);
 		assert.equal((await order('absent', 2, other)).status, 409);
 		const competing = await Promise.all([order('first'), order('second')]);
 		assert.deepEqual(competing.map((r) => r.status).sort(), [201, 409]);
 		const winner = competing[0].status === 201 ? 'first' : 'second';
 		assert.equal((await order(winner, 2)).status, 409);
 		assert.deepEqual(
-			(await db`SELECT stock FROM products ORDER BY tenant_id,id`).map(
+			(await db`SELECT stock FROM products ORDER BY workspace_id,id`).map(
 				(row: { stock: number }) => row.stock,
 			),
 			[0, 3, 9],
@@ -321,14 +321,14 @@ test('workspace storefront and account recovery', async () => {
 		assert.equal((await order('other-workspace', 1, other)).status, 201);
 		assert.deepEqual(
 			Array.from(
-				await db`SELECT tenant_id,user_id,product_id,reference FROM orders ORDER BY tenant_id`,
+				await db`SELECT workspace_id,user_id,product_id,reference FROM orders ORDER BY workspace_id`,
 			),
 			[
-				{ tenant_id: 1, user_id: 2, product_id: 1, reference: winner },
-				{ tenant_id: 2, user_id: 3, product_id: 1, reference: 'other-workspace' },
+				{ workspace_id: 1, user_id: 2, product_id: 1, reference: winner },
+				{ workspace_id: 2, user_id: 3, product_id: 1, reference: 'other-workspace' },
 			],
 		);
-		assert.deepEqual(Array.from(await db`SELECT stock,thumbnail FROM products WHERE tenant_id=2`), [
+		assert.deepEqual(Array.from(await db`SELECT stock,thumbnail FROM products WHERE workspace_id=2`), [
 			{ stock: 8, thumbnail: null },
 		]);
 		const publisher = app.outbox;
@@ -337,12 +337,12 @@ test('workspace storefront and account recovery', async () => {
 				{
 					kind: 'command',
 					actor: { kind: 'system', policy: 'shop.test-order' },
-					tenant: { id: 1 },
+					workspace: { id: 1 },
 				},
 				({ database, policy }) =>
-					policy.run(database, { kind: 'tenant', tenantId: 1 }, async (transaction) => {
+					policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (transaction) => {
 						const [order] = await transaction.execute<{ id: number }>({
-							text: "INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES (1,2,2,'rolled-back') RETURNING id",
+							text: "INSERT INTO orders(workspace_id,product_id,user_id,reference) VALUES (1,2,2,'rolled-back') RETURNING id",
 							params: [],
 						});
 						assert.ok(order);
@@ -353,19 +353,19 @@ test('workspace storefront and account recovery', async () => {
 			/Cancel the test order after publishing it/,
 		);
 		assert.equal((await db`SELECT id FROM orders WHERE reference='rolled-back'`).length, 0);
-		const orders = await db`SELECT tenant_id,id FROM orders ORDER BY tenant_id`;
+		const orders = await db`SELECT workspace_id,id FROM orders ORDER BY workspace_id`;
 		const deliveries = async () =>
 			Array.from(
-				await db<{ tenant_id: number; id: number; status: string }[]>`
-			SELECT e.tenant_id::integer AS tenant_id, (e.payload::json->>'id')::integer AS id, delivery.status
+				await db<{ workspace_id: number; id: number; status: string }[]>`
+			SELECT e.workspace_id::integer AS workspace_id, (e.payload::json->>'id')::integer AS id, delivery.status
 			FROM strata_outbox_event e JOIN strata_outbox_delivery delivery ON delivery.event_id=e.id
 			WHERE e.name=${OrderPlaced} AND delivery.listener_name='shop-prepare-receipt'
-			ORDER BY e.tenant_id
+			ORDER BY e.workspace_id
 		`,
 			);
 		const deliveryState = (status: string) =>
-			orders.map(({ tenant_id, id }: { tenant_id: number; id: number }) => ({
-				tenant_id,
+			orders.map(({ workspace_id, id }: { workspace_id: number; id: number }) => ({
+				workspace_id,
 				id,
 				status,
 			}));
@@ -392,7 +392,7 @@ test('workspace storefront and account recovery', async () => {
 			(await request(categoriesPath, 200, { headers })).json();
 		assert.deepEqual(await categories(member), [{ id: 1, name: 'Apparel' }]);
 		assert.deepEqual(await categories(other), [{ id: 1, name: 'Other' }]);
-		await db`UPDATE categories SET name='Updated directly for cache witness' WHERE tenant_id=2`;
+		await db`UPDATE categories SET name='Updated directly for cache witness' WHERE workspace_id=2`;
 		assert.deepEqual(await categories(other), [{ id: 1, name: 'Other' }]);
 		const rename = categoriesPath + '?id=1';
 		await request(rename, 403, json('PATCH', member, { name: 'Member edit' }));
@@ -410,9 +410,9 @@ test('workspace storefront and account recovery', async () => {
 			assert.equal(await child.exited, 0, (await output) + (await errors));
 			assert.deepEqual(
 				Array.from(
-					await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL ORDER BY tenant_id`,
+					await db`SELECT workspace_id FROM orders WHERE queued_at IS NOT NULL ORDER BY workspace_id`,
 				),
-				[{ tenant_id: 1 }, { tenant_id: 2 }],
+				[{ workspace_id: 1 }, { workspace_id: 2 }],
 			);
 		}
 		assert.ok(worker.worker);
@@ -430,14 +430,14 @@ test('workspace storefront and account recovery', async () => {
 		// Seed credential metadata for the buyer and an unrelated account before recovery.
 		await db`INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up)
 			VALUES('buyer',2,'Laptop','fixture',0,'singleDevice',false),('other',3,'Phone','fixture',0,'singleDevice',false)`;
-		await db`INSERT INTO auth_passkey_challenges(id,user_id,purpose,workspace,auth_version,expires_at)
-			SELECT 'fixture-' || id,id,'session',tenant_id::text,auth_version,now()+interval '5 minutes'
+		await db`INSERT INTO auth_passkey_challenges(id,user_id,purpose,workspace_id,auth_version,expires_at)
+			SELECT 'fixture-' || id,id,'session',workspace_id,auth_version,now()+interval '5 minutes'
 			FROM users JOIN workspace_memberships ON user_id=id WHERE id IN (2,3)`;
 		await browser('1').post('forgot-password', { email: buyer });
 		const signed = new URL((await mail('Reset your password')).match(/https?:\/\/[^\s]+/)![0]);
 		assert.equal(signed.origin, origin);
 		const reset = signed.pathname + signed.search;
-		const page = await request(reset, 200, { headers: tenant });
+		const page = await request(reset, 200, { headers: firstWorkspace });
 		const cookie = page.headers
 			.getSetCookie()
 			.map((c) => c.split(';')[0])
@@ -447,7 +447,7 @@ test('workspace storefront and account recovery', async () => {
 		const replacement = 'Changed-shopping-secret-2026!';
 		await request(reset, 302, {
 			method: 'POST',
-			headers: { ...tenant, origin, cookie },
+			headers: { ...firstWorkspace, origin, cookie },
 			body: new URLSearchParams({ _token: csrf, email: buyer, password: replacement }),
 		});
 		assert.deepEqual(

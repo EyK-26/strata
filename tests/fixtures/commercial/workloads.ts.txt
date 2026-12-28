@@ -29,15 +29,15 @@ const results: Record<string, unknown>[] = [];
 const apps: BootstrappedApp[] = [];
 const credentials = { email: 'buyer@example.test', password: crypto.randomUUID() };
 const api = '/api/v1';
-const headers = (tenant: number) => ({ 'x-tenant-id': String(tenant) });
+const headers = (workspace: number) => ({ 'x-workspace-id': String(workspace) });
 async function request(path: string, status: number, init: RequestInit = {}) {
 	const response = await fetch(origin + path, { ...init, redirect: 'manual' });
 	if (response.status !== status)
 		throw new Error(`${path} expected ${status}, received ${response.status}`);
 	return response;
 }
-async function account(tenant: number, browser = false) {
-	const csrf = await request(api + '/auth/csrf', 200, { headers: headers(tenant) });
+async function account(workspace: number, browser = false) {
+	const csrf = await request(api + '/auth/csrf', 200, { headers: headers(workspace) });
 	const cookie = csrf.headers
 		.getSetCookie()
 		.map((s) => s.split(';')[0])
@@ -46,14 +46,14 @@ async function account(tenant: number, browser = false) {
 	const res = await request(api + '/auth/' + (browser ? 'login' : 'tokens'), 200, {
 		method: 'POST',
 		headers: {
-			...headers(tenant),
+			...headers(workspace),
 			'Content-Type': 'application/json',
 			origin,
 			cookie,
 			'X-CSRF-Token': token,
 		},
 		body: JSON.stringify({
-			email: tenant === 1 ? credentials.email : 'other@example.test',
+			email: workspace === 1 ? credentials.email : 'other@example.test',
 			password: credentials.password,
 			...(browser
 				? {}
@@ -66,14 +66,14 @@ async function account(tenant: number, browser = false) {
 	if (browser) {
 		await res.arrayBuffer();
 		return {
-			...headers(tenant),
+			...headers(workspace),
 			cookie: res.headers
 				.getSetCookie()
 				.map((s) => s.split(';')[0])
 				.join('; '),
 		};
 	}
-	return { ...headers(tenant), authorization: 'Bearer ' + (await res.json()).token };
+	return { ...headers(workspace), authorization: 'Bearer ' + (await res.json()).token };
 }
 // Keep normalized SQL text inside PostgreSQL. Only export counts and cumulative execution time.
 async function sqlCount() {
@@ -257,7 +257,7 @@ try {
 	};
 	const hash = await hashPassword(credentials.password);
 	const { storedEmailColumns: emailColumns } = accountsOf(application).accounts.bindEmails(environment);
-	if (shop) await db`INSERT INTO tenant(slug) VALUES ('other')`;
+	if (shop) await db`INSERT INTO workspaces(slug) VALUES ('other')`;
 	for (const id of [1, 2]) {
 		const { email, email_lookup } = emailColumns(
 			id === 1 ? credentials.email : 'other@example.test',
@@ -265,10 +265,10 @@ try {
 		await db`INSERT INTO users(id,name,email,email_lookup,password,email_verified_at)
    VALUES(${id},'Buyer',${email},${email_lookup},${hash},now())`;
 		if (!shop) continue;
-		await db`INSERT INTO workspace_memberships(tenant_id,user_id,role,status)
+		await db`INSERT INTO workspace_memberships(workspace_id,user_id,role,status)
    VALUES(${id},${id},'member','active')`;
 		await db`INSERT INTO categories VALUES(${id},1,${id === 1 ? 'Apparel' : 'Kitchen'}),(${id},2,'Other')`;
-		await db`INSERT INTO products(tenant_id,id,category_id,stock)
+		await db`INSERT INTO products(workspace_id,id,category_id,stock)
    SELECT ${id},i,CASE WHEN i<=800 THEN 1 ELSE 2 END,10000 FROM generate_series(1,1000) AS i`;
 	}
 	const first = await account(1);
@@ -434,10 +434,10 @@ try {
 				await measure('checkout-duplicate', async () => {
 					await (await post('/orders', { product: 1, reference: 'checkout-0' }, 409)).arrayBuffer();
 				});
-			const stock = await db`SELECT tenant_id,id,stock FROM products`;
+			const stock = await db`SELECT workspace_id,id,stock FROM products`;
 			assert.equal(stock.length, 2000);
 			for (const row of stock)
-				assert.equal(row.stock, 10000 - (sold.get(row.tenant_id + '/' + row.id) ?? 0));
+				assert.equal(row.stock, 10000 - (sold.get(row.workspace_id + '/' + row.id) ?? 0));
 			const [counts] =
 				await db`SELECT count(*)::int AS orders,count(DISTINCT reference)::int AS refs,
 (SELECT count(*)::int FROM strata_outbox_event) AS events FROM orders`;

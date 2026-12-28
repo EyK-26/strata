@@ -42,15 +42,15 @@ Times use the time zone of the process (`TZ`). Keep it UTC. In a zone with dayli
 
 ## Tasks
 
-| Call                                 | Use it for                                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `task(when, name, handler)`          | Work for the whole application.                                                             |
-| `forEachTenant(when, name, handler)` | Once per active [workspace](workspaces.md), one after another, each in its own transaction. |
-| `command(when, name, handler)`       | Work that needs no database session.                                                        |
+| Call                                    | Use it for                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `task(when, name, handler)`             | Work for the whole application.                                                             |
+| `forEachWorkspace(when, name, handler)` | Once per active [workspace](workspaces.md), one after another, each in its own transaction. |
+| `command(when, name, handler)`          | Work that needs no database session.                                                        |
 
-The handler gets `database` (and `tenant` in `forEachTenant`), `signal`, `occurrenceId`, `scheduledAt` and `assertOwnership()`. Keep names unique and stable.
+The handler gets `database` (and `workspace` in `forEachWorkspace`), `signal`, `occurrenceId`, `scheduledAt` and `assertOwnership()`. Keep names unique and stable.
 
-`forEachTenant` goes on past a workspace whose handler fails: each failure is logged with the workspace id, and the run then counts as failed. Only a lost lease ends the walk early: after `SIGTERM` the running task, walk included, has `SHUTDOWN_TIMEOUT_MS` to end. The walk is one workspace after another, so queue a [job](jobs.md#jobs-in-a-workspace) for each workspace when the work is long.
+`forEachWorkspace` goes on past a workspace whose handler fails: each failure is logged with the workspace id, and the run then counts as failed. Only a lost lease ends the walk early: after `SIGTERM` the running task, walk included, has `SHUTDOWN_TIMEOUT_MS` to end. The walk is one workspace after another, so queue a [job](jobs.md#jobs-in-a-workspace) for each workspace when the work is long.
 
 An option `{ catchUpMinutes: 5 }` (0 to 60) also runs the occurrences of those minutes that no run reached, oldest first. A task never goes back behind an occurrence that ran.
 

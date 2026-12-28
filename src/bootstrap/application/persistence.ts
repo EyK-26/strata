@@ -17,7 +17,7 @@ export interface ApplicationPersistence {
 	/** The separately validated operations login; only an application with workspaces has one. */
 	readonly operations: PersistenceInvocation | undefined;
 	/** Looks up a workspace for the current request, and stops with it. */
-	readonly tenancy: PersistenceInvocation;
+	readonly workspaceLookup: PersistenceInvocation;
 }
 
 /** Each call goes to the invocation the application registered, so none works before it starts. */
@@ -37,7 +37,7 @@ export function createApplicationPersistence(
 	return Object.freeze({
 		run,
 		operations,
-		tenancy(envelope, work, options) {
+		workspaceLookup(envelope, work, options) {
 			const requestSignal = currentRequestMeta().request?.signal;
 
 			if (!requestSignal) {

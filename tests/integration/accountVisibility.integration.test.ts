@@ -20,10 +20,10 @@ const REFUSED = '42501';
 
 const FOREIGN_KEY = '23503';
 
-const WORKSPACE_A = { tenant: '1' };
+const WORKSPACE_A = { workspace: '1' };
 
 /** Workspace A and account 6, as a flow that makes the account a member names both. */
-const ADDING_6 = { tenant: '1', identifier: '6' };
+const ADDING_6 = { workspace: '1', identifier: '6' };
 
 /**
  * Workspaces 1 (A), 2 (B) and 3, and seven accounts: 1 owns A, 2 is invited to A, 3 is suspended
@@ -31,11 +31,11 @@ const ADDING_6 = { tenant: '1', identifier: '6' };
  */
 async function seed(admin: SQL) {
 	await admin.unsafe(`
-		INSERT INTO tenant (slug) VALUES ('a'), ('b'), ('c');
+		INSERT INTO workspaces (slug) VALUES ('a'), ('b'), ('c');
 		INSERT INTO users (name, email, email_lookup, password, updated_at)
 			SELECT 'Account ' || id, 'u' || id || '@example.test', 'u' || id || '@example.test', 'x', '2020-01-01'
 			FROM generate_series(1, 7) id;
-		INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES
+		INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES
 			(1, 1, 'owner', 'active'), (1, 2, 'member', 'invited'), (1, 3, 'member', 'suspended'),
 			(2, 4, 'owner', 'active'), (1, 5, 'member', 'active'), (2, 5, 'member', 'active'),
 			(1, 7, 'member', 'active');
@@ -65,7 +65,7 @@ async function workspaces(sql: Pick<SQL | TransactionSQL, 'unsafe'>) {
 const SEEDED = { 1: '1', 2: '1', 3: '1', 4: '2', 5: '1,2', 6: '', 7: '' };
 
 const membership = (workspace: number, account: number, more = '') =>
-	`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+	`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 		VALUES (${workspace}, ${account}, 'member', 'active') ${more}`;
 
 const visible = (tx: TransactionSQL) => valuesOf(tx, 'SELECT id FROM users ORDER BY id');
@@ -149,14 +149,14 @@ test('a scope reads and writes exactly the accounts, sessions and tokens it name
 					['NULL', 'NULL'],
 					['-1', '0'],
 				] as const
-			).map(([tenant, identifier]): [string, AccountScope, Access] => [
-				`malformed settings ${tenant} and ${identifier}`,
-				{ tenant, identifier },
+			).map(([workspace, identifier]): [string, AccountScope, Access] => [
+				`malformed settings ${workspace} and ${identifier}`,
+				{ workspace, identifier },
 				NOTHING,
 			]),
 			['workspace A', WORKSPACE_A, { ...NOTHING, accounts: [1, 2, 3, 5] }],
-			['workspace B', { tenant: '2' }, { ...NOTHING, accounts: [4, 5] }],
-			['a workspace without members', { tenant: '3' }, NOTHING],
+			['workspace B', { workspace: '2' }, { ...NOTHING, accounts: [4, 5] }],
+			['a workspace without members', { workspace: '3' }, NOTHING],
 			['the id of account 1', { identifier: '1' }, own(1)],
 			['the id of account 4', { identifier: '4' }, own(4)],
 			['the id of an account without workspaces', { identifier: '6' }, own(6)],
@@ -244,7 +244,7 @@ test('without a workspace in scope no array matches, not even one that holds NUL
 			for (const [scope, expected] of [
 				[undefined, []],
 				[{}, []],
-				[{ tenant: 'x' }, []],
+				[{ workspace: 'x' }, []],
 				[WORKSPACE_A, [1, 2, 3, 5]],
 			] as const) {
 				expect(
@@ -263,7 +263,7 @@ test('an account is visible in a workspace from its membership to its removal, w
 		expect(await workspaces(admin)).toEqual(SEEDED);
 
 		await within(ADDING_6, async (tx) => {
-			const again = 'ON CONFLICT (tenant_id, user_id) DO';
+			const again = 'ON CONFLICT (workspace_id, user_id) DO';
 
 			expect(await outcomeOf(tx, membership(1, 6, `${again} NOTHING RETURNING 1`))).toBe(1);
 			await enterScope(tx, WORKSPACE_A);
@@ -289,7 +289,7 @@ test('an account is visible in a workspace from its membership to its removal, w
 			expect(
 				await valuesOf(
 					tx,
-					"SELECT current_setting('app.tenant_id') || '|' || current_setting('app.bypass_identifier')",
+					"SELECT current_setting('app.workspace_id') || '|' || current_setting('app.account_identifier')",
 				),
 			).toEqual(['1|6']);
 			await enterScope(tx, WORKSPACE_A);
@@ -297,7 +297,7 @@ test('an account is visible in a workspace from its membership to its removal, w
 				await outcomeOf(tx, 'DELETE FROM workspace_memberships WHERE user_id = 6 RETURNING 1'),
 			).toBe(1);
 			expect(await visible(tx)).toEqual([1, 2, 3, 5]);
-			await enterScope(tx, { tenant: '1', identifier: '999' });
+			await enterScope(tx, { workspace: '1', identifier: '999' });
 			expect(await outcomeOf(tx, membership(1, 999))).toBe(FOREIGN_KEY);
 		});
 		expect(await workspaces(admin)).toEqual(SEEDED);
@@ -305,11 +305,11 @@ test('an account is visible in a workspace from its membership to its removal, w
 		// Several memberships of one account in one statement, and the deletion of an account and of
 		// a workspace.
 		await admin.unsafe(
-			"INSERT INTO workspace_memberships SELECT id, 6, 'member', 'active' FROM tenant",
+			"INSERT INTO workspace_memberships SELECT id, 6, 'member', 'active' FROM workspaces",
 		);
 		expect(await workspaces(admin)).toEqual({ ...SEEDED, 6: '1,2,3' });
 		await admin.unsafe('DELETE FROM users WHERE id = 5');
-		await admin.unsafe('DELETE FROM tenant WHERE id = 1');
+		await admin.unsafe('DELETE FROM workspaces WHERE id = 1');
 		expect(await workspaces(admin)).toEqual({ 1: '', 2: '', 3: '', 4: '2', 6: '2,3', 7: '' });
 	}));
 
@@ -328,10 +328,10 @@ test('a workspace adds only the account that its scope names, by its id or its a
 			expect([
 				identifier,
 				account,
-				await within({ tenant: '1', identifier }, (tx) =>
+				await within({ workspace: '1', identifier }, (tx) =>
 					outcomeOf(
 						tx,
-						membership(1, account, 'ON CONFLICT (tenant_id, user_id) DO NOTHING RETURNING 1'),
+						membership(1, account, 'ON CONFLICT (workspace_id, user_id) DO NOTHING RETURNING 1'),
 					),
 				),
 			]).toEqual([identifier, account, expected]);
@@ -345,7 +345,7 @@ test('a workspace adds only the account that its scope names, by its id or its a
 	}));
 
 const profile = (account: number, from = '') =>
-	`INSERT INTO auth_scim_profiles (id, tenant_id, user_id, user_name, user_name_key, name)
+	`INSERT INTO auth_scim_profiles (id, workspace_id, user_id, user_name, user_name_key, name)
 		SELECT gen_random_uuid(), 1, ${account}, 'p${account}', 'p${account}', '{}' ${from} RETURNING 1`;
 
 test('a directory profile is created for a member of its workspace, and outlives the membership', () =>
@@ -394,7 +394,7 @@ test('a row made for an account and a workspace keeps them, whoever writes it', 
 		] as const) {
 			for (const table of ['workspace_memberships', 'auth_scim_profiles']) {
 				for (const [change, expected] of [
-					['tenant_id = 3', REFUSED],
+					['workspace_id = 3', REFUSED],
 					['user_id = 6', REFUSED],
 					[table === 'workspace_memberships' ? "role = 'admin'" : "display_name = 'Five'", 1],
 				] as const) {
@@ -403,11 +403,11 @@ test('a row made for an account and a workspace keeps them, whoever writes it', 
 						table,
 						change,
 						await within(
-							{ tenant: '1', identifier: '6' },
+							{ workspace: '1', identifier: '6' },
 							(tx) =>
 								outcomeOf(
 									tx,
-									`UPDATE ${table} SET ${change} WHERE tenant_id = 1 AND user_id = 5 RETURNING 1`,
+									`UPDATE ${table} SET ${change} WHERE workspace_id = 1 AND user_id = 5 RETURNING 1`,
 								),
 							database,
 						),
@@ -428,7 +428,7 @@ test('a row made for an account and a workspace keeps them, whoever writes it', 
 test('an account accepts no invitation that is older than its removal', () =>
 	withAccounts(async ({ admin, within }) => {
 		await admin.unsafe(`
-			INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+			INSERT INTO workspace_invitations (workspace_id, email_lookup, email, role, created_at, expires_at)
 				SELECT 1, email_lookup, email, 'admin', now() - interval '2 hours', now() + interval '1 day'
 				FROM users WHERE id IN (2, 7);
 			UPDATE workspace_memberships SET role = 'member' WHERE user_id = 2;
@@ -440,16 +440,16 @@ test('an account accepts no invitation that is older than its removal', () =>
 			['3 hours', 1],
 		] as const) {
 			await admin.unsafe(`
-				INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
-					SELECT i.tenant_id, u.id, i.created_at + interval '2 hours' - interval '${removed}'
+				INSERT INTO workspace_removals (workspace_id, user_id, removed_at)
+					SELECT i.workspace_id, u.id, i.created_at + interval '2 hours' - interval '${removed}'
 					FROM workspace_invitations i JOIN users u USING (email_lookup)
-				ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at
+				ON CONFLICT (workspace_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at
 			`);
 
 			for (const [account, accept] of [
 				[
 					'7',
-					"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, 7, 'admin', 'active') RETURNING 1",
+					"INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES (1, 7, 'admin', 'active') RETURNING 1",
 				],
 				[
 					'2',
@@ -482,7 +482,7 @@ test.each([
 		5,
 		'DELETE FROM workspace_memberships WHERE user_id = 5',
 		1,
-		membership(1, 5, 'ON CONFLICT (tenant_id, user_id) DO NOTHING'),
+		membership(1, 5, 'ON CONFLICT (workspace_id, user_id) DO NOTHING'),
 		1,
 		'1,2',
 	],
@@ -500,7 +500,7 @@ test.each([
 		6,
 		membership(1, 6),
 		1,
-		membership(1, 6, 'ON CONFLICT (tenant_id, user_id) DO NOTHING'),
+		membership(1, 6, 'ON CONFLICT (workspace_id, user_id) DO NOTHING'),
 		1,
 		'1',
 	],
@@ -517,7 +517,7 @@ test.each([
 				] as const) {
 					await connection.unsafe('BEGIN');
 					await enterScope(connection, {
-						tenant: String(workspace),
+						workspace: String(workspace),
 						identifier: String(account),
 					});
 				}
@@ -558,7 +558,7 @@ test.each([
 				(
 					await valuesOf(
 						admin,
-						`SELECT tenant_id FROM workspace_memberships WHERE user_id = ${account} ORDER BY 1`,
+						`SELECT workspace_id FROM workspace_memberships WHERE user_id = ${account} ORDER BY 1`,
 					)
 				).join(','),
 			).toBe(expected);
@@ -573,7 +573,7 @@ test('only the memberships of an account write its list of workspaces', () =>
 			for (const scope of [
 				{ identifier: '6' },
 				{ identifier: 'u6@example.test' },
-				{ tenant: '1', identifier: '6' },
+				{ workspace: '1', identifier: '6' },
 			]) {
 				expect([
 					list,
@@ -634,9 +634,11 @@ test('only the memberships of an account write its list of workspaces', () =>
 test('a setting that is no id names no workspace, and an empty one no account', () =>
 	withAccounts(async ({ within }) => {
 		const named = (tx: TransactionSQL) =>
-			tx.unsafe('SELECT app_current_tenant_id() AS tenant, app_bypass_identifier() AS identifier');
+			tx.unsafe(
+				'SELECT app_current_workspace_id() AS workspace, app_account_identifier() AS identifier',
+			);
 
-		for (const [value, tenant] of [
+		for (const [value, workspace] of [
 			[undefined, null],
 			['', null],
 			['abc', null],
@@ -646,23 +648,23 @@ test('a setting that is no id names no workspace, and an empty one no account', 
 			['0', 0],
 			['-1', -1],
 		] as const) {
-			const scope = value === undefined ? undefined : { tenant: value, identifier: value };
+			const scope = value === undefined ? undefined : { workspace: value, identifier: value };
 
 			expect([value, ...(await within(scope, named))]).toEqual([
 				value,
-				{ tenant, identifier: value || null },
+				{ workspace, identifier: value || null },
 			]);
 		}
 	}));
 
 describe('the invitations of an account', () => {
 	const invite = (workspaces: string) => `
-		INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+		INSERT INTO workspace_invitations (workspace_id, email_lookup, email, role, created_at, expires_at)
 			SELECT w, email_lookup, email, 'member', now(), now() + interval '1 day'
 			FROM users, unnest(ARRAY[${workspaces}]) w WHERE id = 2`;
 
 	const found = (tx: TransactionSQL) =>
-		valuesOf(tx, 'SELECT tenant_id FROM workspace_invitations ORDER BY tenant_id');
+		valuesOf(tx, 'SELECT workspace_id FROM workspace_invitations ORDER BY workspace_id');
 
 	test('are read by the scope that names its id exactly as it is written', () =>
 		withAccounts(async ({ admin, within }) => {
@@ -672,7 +674,7 @@ describe('the invitations of an account', () => {
 
 			// The workspace shows the account to all of these, and its own invitation.
 			for (const identifier of ['', ' 2', '02', '+2', '0x2', '5']) {
-				expect([identifier, await within({ tenant: '1', identifier }, found)]).toEqual([
+				expect([identifier, await within({ workspace: '1', identifier }, found)]).toEqual([
 					identifier,
 					[1],
 				]);
@@ -684,7 +686,7 @@ describe('the invitations of an account', () => {
 			await admin.unsafe(`${invite('1, 2')}; 
 				INSERT INTO users (name, email, email_lookup, password)
 					SELECT 'n', 'm' || n, 'm' || n, 'x' FROM generate_series(1, 2000) n;
-				INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 					SELECT 1, id, 'member', 'active' FROM users WHERE email LIKE 'm%';
 				ANALYZE`);
 
@@ -700,7 +702,7 @@ describe('the invitations of an account', () => {
 				);
 
 			for (const identifier of ['', '2']) {
-				await within({ tenant: '1', identifier }, async (tx) => {
+				await within({ workspace: '1', identifier }, async (tx) => {
 					const before = await read(tx);
 
 					await found(tx);

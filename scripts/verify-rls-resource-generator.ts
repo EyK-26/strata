@@ -87,7 +87,7 @@ async function assertRuntimeRls(url: string) {
 		assert.equal(
 			(await runtime`SELECT id FROM widgets`).length,
 			0,
-			'Unscoped runtime cannot see tenant records.',
+			'Unscoped runtime cannot see workspace records.',
 		);
 	} finally {
 		await runtime.close();
@@ -228,7 +228,7 @@ async function loadWidget(send: RequestHttp, widget: Widget) {
 
 async function createWidget(send: RequestHttp, name: string, otherId: number) {
 	const response = await expectStatus(
-		send(widgetPath, jsonWrite('POST', { id: 8_000, name, tenant_id: otherId })),
+		send(widgetPath, jsonWrite('POST', { id: 8_000, name, workspace_id: otherId })),
 		201,
 	);
 
@@ -308,7 +308,7 @@ async function verifyHttp(
 
 	await expectStatus(first.send(foreign.path), 404);
 	await expectStatus(
-		first.send(foreign.path, jsonWrite('PATCH', { name: 'Cross-tenant write' }, foreign.tag)),
+		first.send(foreign.path, jsonWrite('PATCH', { name: 'Cross-workspace write' }, foreign.tag)),
 		404,
 	);
 	await expectStatus(
@@ -345,7 +345,7 @@ async function verifyHttp(
 	const update = await expectStatus(
 		first.send(
 			original.path,
-			jsonWrite('PATCH', { name: changed.name, tenant_id: branch.id }, original.tag),
+			jsonWrite('PATCH', { name: changed.name, workspace_id: branch.id }, original.tag),
 		),
 		200,
 	);
@@ -438,7 +438,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 
 	assert.ok(redis, 'RLS resource qualification requires REDIS_URL.');
 	const fixture = await createGeneratedSecurityApp(
-		'rls',
+		true,
 		[...publicAuthFlags(auth), '--cache=redis', '--queue=sync', '--mail=log'],
 		{ runtimeRole: 'dedicated' },
 	);
@@ -470,7 +470,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 			APP_DATABASE_URL: fixture.runtimeUrl,
 			REDIS_URL: redis,
 			AUTH_DEV_HEADERS: 'false',
-			TENANT_DEV_HEADERS: 'false',
+			WORKSPACE_DEV_HEADERS: 'false',
 			SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 			TOKEN_HASH_PEPPER: crypto.randomUUID(),
 			KMS_ENCRYPTION_KEYRING: JSON.stringify({
@@ -524,8 +524,8 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		await edit(fixture.app, 'src/app.ts', (source) =>
 			replaceOnce(
 				source,
-				'export default defineApplication({\n',
-				`export default defineApplication({\n  tenants: { publicHost: async (host, { environment }) => new Map([[new URL(String(environment.APP_URL)).hostname, ${primary.id}], [${JSON.stringify(branch.host)}, ${branch.id}]]).get(host) ?? null },\n`,
+				'  workspaces: true,\n',
+				`  workspaces: { publicHost: async (host, { environment }) => new Map([[new URL(String(environment.APP_URL)).hostname, ${primary.id}], [${JSON.stringify(branch.host)}, ${branch.id}]]).get(host) ?? null },\n`,
 			),
 		);
 		await run(['run', 'db:seed'], operations);
@@ -544,7 +544,7 @@ try {
 `,
 		);
 		await run(['src/seed-branch.ts'], operations);
-		await run([cli, 'db:seed', 'SeededNote', '--tenant', String(branch.id)], operations);
+		await run([cli, 'db:seed', 'SeededNote', '--workspace', String(branch.id)], operations);
 		await writeFile(
 			join(fixture.app, 'src/scoped-fixtures.ts'),
 			`import assert from 'node:assert/strict';
@@ -556,27 +556,27 @@ import { SeededNote } from './models/SeededNote.ts';
 
 const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
-  const inWorkspace = <T>(tenantId: number, work: (selected: TransactionSession) => Promise<T>) =>
-    app.invoke({ kind: 'command', tenant: { id: tenantId }, actor: { kind: 'system', policy: 'fixture.generated-rls' } },
-      ({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work));
-  const tenants = [${primary.id}, ${branch.id}];
-  await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async (selected) => {
-    assert.equal(await SeededNote.count(), tenantId === ${branch.id} ? 1 : 0);
+  const inWorkspace = <T>(workspaceId: number, work: (selected: TransactionSession) => Promise<T>) =>
+    app.invoke({ kind: 'command', workspace: { id: workspaceId }, actor: { kind: 'system', policy: 'fixture.generated-rls' } },
+      ({ database, policy }) => policy.run(database, { kind: 'workspace', workspaceId }, work));
+  const workspaces = [${primary.id}, ${branch.id}];
+  await Promise.all(workspaces.map((workspaceId) => inWorkspace(workspaceId, async (selected) => {
+    assert.equal(await SeededNote.count(), workspaceId === ${branch.id} ? 1 : 0);
     await DB.run(selected, () => SeededNoteSeeder(undefined as never));
     await DB.run(selected, () => SeededNoteSeeder(undefined as never));
-    const made = await createSeededNoteFactory(tenantId).create({ name: 'Workspace ' + tenantId });
-    assert.equal(made.get('tenant_id'), tenantId);
+    const made = await createSeededNoteFactory(workspaceId).create({ name: 'Workspace ' + workspaceId });
+    assert.equal(made.get('workspace_id'), workspaceId);
     assert.match(made.id, /^[0-9a-f-]{36}$/);
     await DB.transaction(async (tx) => {
-      await createSeededNoteFactory(tenantId).create({ name: 'Roll back' });
+      await createSeededNoteFactory(workspaceId).create({ name: 'Roll back' });
       assert.equal(await SeededNote.count(), 3);
       tx.requestRollback();
     });
   })));
-  await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async () => {
+  await Promise.all(workspaces.map((workspaceId) => inWorkspace(workspaceId, async () => {
     const notes = await SeededNote.all();
-    assert.deepEqual(notes.map((note) => note.get('name')).sort(), ['SeededNote example', 'Workspace ' + tenantId]);
-    assert.ok(notes.every((note) => note.get('tenant_id') === tenantId));
+    assert.deepEqual(notes.map((note) => note.get('name')).sort(), ['SeededNote example', 'Workspace ' + workspaceId]);
+    assert.ok(notes.every((note) => note.get('workspace_id') === workspaceId));
   })));
 } finally {
   const stopped = await app.application.stop();

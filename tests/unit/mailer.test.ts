@@ -307,7 +307,7 @@ describe('Mailer', () => {
 					MAIL_DRIVER: 'smtp',
 					MAIL_ALLOW_INSECURE_LOCAL: 'true',
 				},
-				{ accounts: {} },
+				{ workspaces: false, accounts: {} },
 			),
 		).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});

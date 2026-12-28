@@ -5,7 +5,7 @@ import { failedJobReason } from '#core/queue/failedJobService';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { recordQueueFailure, runQueueAttempt } from '#core/queue/jobRunner';
-import { QueueJobTenantError } from '#core/queue/jobTenantError';
+import { QueueJobWorkspaceError } from '#core/queue/jobWorkspaceError';
 import { QueueHandoffError } from '#core/queue/queueHandoff';
 import type { QueueServices } from '#core/queue/queueServices';
 import { ResilientQueue } from '#core/queue/resilientQueue';
@@ -219,9 +219,9 @@ describe('queue attempt outcomes', () => {
 		}
 	});
 
-	test('a tenant that cannot be established fails the attempt before the job exists', async () => {
+	test('a workspace that cannot be established fails the attempt before the job exists', async () => {
 		for (const permanent of [false, true]) {
-			const error = new QueueJobTenantError('no tenant', permanent);
+			const error = new QueueJobWorkspaceError('no workspace', permanent);
 
 			let constructed = 0;
 
@@ -242,7 +242,7 @@ describe('queue attempt outcomes', () => {
 
 			expect(outcome).toEqual(
 				permanent
-					? { kind: 'failed', failure: { stage: 'tenant', error, envelope } }
+					? { kind: 'failed', failure: { stage: 'workspace', error, envelope } }
 					: { kind: 'retry', envelope: { ...envelope, attempts: 1 }, delayMs: 750 },
 			);
 			expect(constructed).toBe(0);
@@ -263,7 +263,7 @@ describe('queue attempt outcomes', () => {
 	});
 
 	test('identity errors that the job itself throws are ordinary failures', async () => {
-		for (const error of [new QueueHandoffError(), new QueueJobTenantError('mine', true)]) {
+		for (const error of [new QueueHandoffError(), new QueueJobWorkspaceError('mine', true)]) {
 			expect(await runQueueAttempt(envelope, open, failing(error), { retryPolicy })).toMatchObject({
 				kind: 'retry',
 			});

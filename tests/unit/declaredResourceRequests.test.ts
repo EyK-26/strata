@@ -28,7 +28,7 @@ class Task extends defineModel({
 		id: field.number(),
 		slug: field.string(),
 		title: field.string(),
-		tenant_id: field.number(),
+		workspace_id: field.number(),
 	},
 }) {
 	static $fillable = ['title'] as const;
@@ -38,7 +38,7 @@ class Task extends defineModel({
 class KeyedTask extends defineModel({
 	table: 'tasks',
 	primaryKey: 'slug',
-	fields: { slug: field.string(), title: field.string(), tenant_id: field.number() },
+	fields: { slug: field.string(), title: field.string(), workspace_id: field.number() },
 }) {}
 
 const project = defineJsonResource<Task>()({
@@ -47,10 +47,10 @@ const project = defineJsonResource<Task>()({
 
 const StoreTask = FormRequest.rules({ title: [rule.required(), rule.string()] });
 
-test('declared resources share authorization, query and controller scope across tenant requests', async () => {
+test('declared resources share authorization, query and controller scope across workspace requests', async () => {
 	const decisions: string[] = [];
 
-	const statements: Array<{ tenant: number; text: string; params: readonly unknown[] }> = [];
+	const statements: Array<{ workspace: number; text: string; params: readonly unknown[] }> = [];
 
 	const container = new ServiceContainer();
 
@@ -72,12 +72,12 @@ test('declared resources share authorization, query and controller scope across 
 		override view(user: AuthUser, task: Task, context: RecordPolicyContext) {
 			selected.set(task, context.database);
 
-			return user.id === task.get('tenant_id') && task.get('slug') !== 'hidden';
+			return user.id === task.get('workspace_id') && task.get('slug') !== 'hidden';
 		}
 		override update(user: AuthUser, task: Task, context: RecordPolicyContext) {
 			selected.set(task, context.database);
 
-			return user.id === task.get('tenant_id');
+			return user.id === task.get('workspace_id');
 		}
 	}
 
@@ -102,22 +102,27 @@ test('declared resources share authorization, query and controller scope across 
 					throw new Error('Unscoped SQL');
 				},
 				async begin(work) {
-					let tenant = 0;
+					let workspace = 0;
 
 					return work({
 						async unsafe<T>(text: string, params: readonly unknown[] = []) {
-							if (text.startsWith("SELECT set_config('app.tenant_id'")) {
-								tenant = Number(params[0]);
+							if (text.startsWith("SELECT set_config('app.workspace_id'")) {
+								workspace = Number(params[0]);
 
 								return [];
 							}
 
-							if (!tenant) {
+							if (!workspace) {
 								throw new Error('Unscoped SQL');
 							}
 
-							statements.push({ tenant, text, params });
-							const row = { id: 1, slug: 'shared', title: `Title ${tenant}`, tenant_id: tenant };
+							statements.push({ workspace, text, params });
+							const row = {
+								id: 1,
+								slug: 'shared',
+								title: `Title ${workspace}`,
+								workspace_id: workspace,
+							};
 
 							let rows: unknown[] = [row];
 
@@ -144,8 +149,8 @@ test('declared resources share authorization, query and controller scope across 
 				undefined,
 				(envelope, work) => invoke((database, policy) => work({ database, policy }), envelope),
 				{
-					tenancy: 'rls',
-					allowTenantDevHeaders: true,
+					workspaces: true,
+					allowWorkspaceDevHeaders: true,
 					features: {
 						sessionEnabled: false,
 						etagEnabled: true,
@@ -174,9 +179,9 @@ test('declared resources share authorization, query and controller scope across 
 									: absentAuth;
 							},
 							// Each user is a member of the workspace with their number.
-							memberships: async () => [{ organization_id: claimed.id, role: 'member' as const }],
+							memberships: async () => [{ workspace_id: claimed.id, role: 'member' as const }],
 							workspaceAbilities: () => claimed.abilities,
-							tenant: async (id) => ({ id, slug: `workspace-${id}` }),
+							workspace: async (id) => ({ id, slug: `workspace-${id}` }),
 						};
 					},
 				},
@@ -197,12 +202,12 @@ test('declared resources share authorization, query and controller scope across 
 					return database.model(Task).create(input);
 				}
 				show(context: Context<{ record: Task; params: { id: string } }>) {
-					const { record, params, tenant } = context;
+					const { record, params, workspace } = context;
 
 					expect(record).toBeInstanceOf(Task);
 					expect(String(record.get('id'))).toBe(params.id);
 					expect(scoped(context)).toBe(true);
-					expect(tenant.id).toBe(record.get('tenant_id'));
+					expect(workspace.id).toBe(record.get('workspace_id'));
 
 					return record;
 				}
@@ -294,7 +299,7 @@ test('declared resources share authorization, query and controller scope across 
 				const headers = new Headers(init?.headers);
 
 				headers.set('x-test-user', String(user));
-				headers.set('x-tenant-id', String(user || 1));
+				headers.set('x-workspace-id', String(user || 1));
 
 				return handle(new Request(`https://example.test${path}`, { ...init, headers }));
 			};
@@ -314,13 +319,13 @@ test('declared resources share authorization, query and controller scope across 
 			const created = await request('/api/v1/tasks', 1, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ title: 'new', tenant_id: 2 }),
+				body: JSON.stringify({ title: 'new', workspace_id: 2 }),
 			});
 
 			expect(created.status).toBe(201);
 			expect(await created.json()).toEqual({ title: 'new' });
 			expect(statements.find(({ text }) => text.startsWith('INSERT'))).toMatchObject({
-				tenant: 1,
+				workspace: 1,
 				params: ['new'],
 			});
 
@@ -336,13 +341,14 @@ test('declared resources share authorization, query and controller scope across 
 			expect(await (await request('/api/v1/by-key/shared', 1)).text()).toBe('key:shared');
 			expect(
 				statements.some(
-					({ tenant, text, params }) =>
-						tenant === 2 && text.includes('"slug" =') && params[0] === 'shared',
+					({ workspace, text, params }) =>
+						workspace === 2 && text.includes('"slug" =') && params[0] === 'shared',
 				),
 			).toBe(true);
 			expect(
 				statements.some(
-					({ tenant, text, params }) => tenant === 1 && text.includes('"id" =') && params[0] === 1,
+					({ workspace, text, params }) =>
+						workspace === 1 && text.includes('"id" =') && params[0] === 1,
 				),
 			).toBe(true);
 			expect((await request('/api/v1/by-slug/hidden', 1)).status).toBe(404);

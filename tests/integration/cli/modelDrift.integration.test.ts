@@ -8,7 +8,7 @@ import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
 let app: Awaited<ReturnType<typeof createGeneratedCliApp>>;
 
 beforeAll(async () => {
-	app = await createGeneratedCliApp({ frontend: 'api', tenancy: 'none' });
+	app = await createGeneratedCliApp({ frontend: 'api', workspaces: false });
 });
 
 afterAll(async () => {

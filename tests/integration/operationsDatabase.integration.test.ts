@@ -7,7 +7,7 @@ import {
 	resolveOperationsDatabase,
 } from '../../src/bootstrap/operationsDatabase.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole.ts';
+import { quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole.ts';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture.ts';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -40,6 +40,7 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 					OPERATIONS_DATABASE_URL: operations.href,
 				},
 				main,
+				true,
 			);
 
 			if (!options) {
@@ -61,12 +62,12 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 
 			await fixture.admin
-				.unsafe(`CREATE TABLE public.tenant (id integer PRIMARY KEY, slug text, status text NOT NULL DEFAULT 'active');
-				GRANT SELECT (slug) ON public.tenant TO ${role}`);
+				.unsafe(`CREATE TABLE public.workspaces (id integer PRIMARY KEY, slug text, status text NOT NULL DEFAULT 'active');
+				GRANT SELECT (slug) ON public.workspaces TO ${role}`);
 			await expect(assertOperationsDatabase(options, undefined, main)).rejects.toThrow(
-				'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
+				'the login cannot read public.workspaces (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
 			);
-			await fixture.admin.unsafe(`GRANT SELECT (id, status) ON public.tenant TO ${role}`);
+			await fixture.admin.unsafe(`GRANT SELECT (id, status) ON public.workspaces TO ${role}`);
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 
 			await fixture.admin.unsafe(`GRANT ${role} TO ${fixture.runtimeRole}`);

@@ -11,7 +11,7 @@ import {
 	DatabaseTokenGuard,
 	invalidAuth,
 } from '#core/auth/guard';
-import { hasMinimumOrgRole, runWithMembershipSnapshot } from '#core/auth/membershipContext';
+import { hasMinimumWorkspaceRole, runWithMembershipSnapshot } from '#core/auth/membershipContext';
 
 import { ApiTokenGuard } from '../helpers/apiTokenGuard';
 
@@ -269,16 +269,16 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 	await expect(broken.resolve(request('Custom proof'))).rejects.toBe(thrown);
 });
 
-test('membership context uses the same organization role ordering as direct authorization', () => {
+test('membership context uses the same workspace role ordering as direct authorization', () => {
 	for (const role of ['member', 'admin', 'owner'] as const) {
-		runWithMembershipSnapshot([{ organization_id: 1, role }], () => {
+		runWithMembershipSnapshot([{ workspace_id: 1, role }], () => {
 			for (const minimum of ['member', 'admin', 'owner'] as const) {
-				expect(hasMinimumOrgRole(1, minimum)).toBe(roleAllows(role, minimum));
+				expect(hasMinimumWorkspaceRole(1, minimum)).toBe(roleAllows(role, minimum));
 			}
 
-			expect(hasMinimumOrgRole(2, 'member')).toBe(false);
+			expect(hasMinimumWorkspaceRole(2, 'member')).toBe(false);
 		});
 	}
 
-	expect(hasMinimumOrgRole(1, 'member')).toBe(false);
+	expect(hasMinimumWorkspaceRole(1, 'member')).toBe(false);
 });

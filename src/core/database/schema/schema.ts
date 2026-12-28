@@ -1,4 +1,4 @@
-import { assertSafeIdentifier, enableTenantRlsSql } from '../../tenant/tenantRlsPolicy.ts';
+import { assertSafeIdentifier, enableWorkspaceRlsSql } from '../../workspace/workspaceRlsPolicy.ts';
 import { whileTablesEmptySql } from '../migrations/rollbackGuard';
 import type { MigrationDatabase } from '../migrations/types.ts';
 
@@ -22,30 +22,30 @@ class SchemaBuilder {
 	}
 
 	/**
-	 * Create a table whose rows belong to a workspace: a `tenant_id` that defaults to the current
-	 * one, forced row-level security and a unique key on `tenant_id` and the primary key. Its rows
+	 * Create a table whose rows belong to a workspace: a `workspace_id` that defaults to the current
+	 * one, forced row-level security and a unique key on `workspace_id` and the primary key. Its rows
 	 * go when the workspace is deleted.
 	 */
-	createTenantTable(table: string, callback: BlueprintCallback): this {
+	createWorkspaceTable(table: string, callback: BlueprintCallback): this {
 		const blueprint = new Blueprint(table, 'create');
 
 		const owner = blueprint
-			.foreignId('tenant_id')
-			.defaultRaw('app_current_tenant_id()')
-			.constrained('tenant')
+			.foreignId('workspace_id')
+			.defaultRaw('app_current_workspace_id()')
+			.constrained('workspaces')
 			.cascadeOnDelete();
 
 		callback(blueprint);
 
 		if (
 			owner.isNullable ||
-			owner.foreignKey?.referencesTable !== 'tenant' ||
+			owner.foreignKey?.referencesTable !== 'workspaces' ||
 			owner.foreignKey.referencesColumn !== 'id' ||
 			!blueprint.columns.includes(owner) ||
-			blueprint.columns.filter((column) => column.name === 'tenant_id').length !== 1
+			blueprint.columns.filter((column) => column.name === 'workspace_id').length !== 1
 		) {
 			throw new TypeError(
-				'A tenant table requires one non-null tenant identifier referencing tenant.id.',
+				'A workspace table requires one non-null workspace identifier referencing workspaces.id.',
 			);
 		}
 
@@ -54,16 +54,16 @@ class SchemaBuilder {
 			blueprint.columns.filter((column) => column.isPrimary).map((column) => column.name);
 
 		if (!primaryKey.length) {
-			throw new TypeError('A tenant table requires a primary key.');
+			throw new TypeError('A workspace table requires a primary key.');
 		}
 
-		if (!primaryKey.includes('tenant_id')) {
-			blueprint.unique(['tenant_id', ...primaryKey]);
+		if (!primaryKey.includes('workspace_id')) {
+			blueprint.unique(['workspace_id', ...primaryKey]);
 		}
 
 		const [create, ...indexes] = compileBlueprint(blueprint);
 
-		const policy = enableTenantRlsSql(table);
+		const policy = enableWorkspaceRlsSql(table);
 
 		// Run table creation and policy installation as a single PostgreSQL command batch.
 		this.#statements.push(`${create};\n${policy}`, ...indexes);

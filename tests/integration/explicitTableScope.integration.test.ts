@@ -8,7 +8,7 @@ import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 
 type Row = {
 	id: number;
-	tenant_id: number;
+	workspace_id: number;
 	qty: number;
 	deleted_at: string | null;
 };
@@ -16,27 +16,27 @@ type Row = {
 const table = defineTable<Row, 'id'>({
 	name: 'explicit_scope_rows',
 	primaryKey: 'id',
-	columns: ['id', 'tenant_id', 'qty', 'deleted_at'],
+	columns: ['id', 'workspace_id', 'qty', 'deleted_at'],
 	softDeletes: true,
 });
 
 function selected(records: TableQuery<Row, 'id'>, where: ModelWhere<Row> = {}) {
-	return records.clone().where({ tenant_id: 7 }).protectWhere().where(where);
+	return records.clone().where({ workspace_id: 7 }).protectWhere().where(where);
 }
 
 test('Postgres explicit predicates constrain reads, aggregates, writes, deletes and restores', () =>
 	withIsolatedBoundDatabase('explicit_scope', { definition: {} }, async (database) => {
 		await database.execute({
-			text: 'CREATE TABLE explicit_scope_rows(id INTEGER PRIMARY KEY,tenant_id INTEGER,qty INTEGER,deleted_at TEXT)',
+			text: 'CREATE TABLE explicit_scope_rows(id INTEGER PRIMARY KEY,workspace_id INTEGER,qty INTEGER,deleted_at TEXT)',
 			params: [],
 		});
 		const records = database.table(table);
 
 		for (const row of [
-			{ id: 1, tenant_id: 7, qty: 10, deleted_at: null },
-			{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
-			{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
-			{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
+			{ id: 1, workspace_id: 7, qty: 10, deleted_at: null },
+			{ id: 2, workspace_id: 8, qty: 20, deleted_at: null },
+			{ id: 3, workspace_id: 7, qty: 30, deleted_at: null },
+			{ id: 4, workspace_id: 8, qty: 40, deleted_at: '2026-01-01' },
 		]) {
 			await records.create(row);
 		}
@@ -54,13 +54,13 @@ test('Postgres explicit predicates constrain reads, aggregates, writes, deletes 
 		expect(
 			await records
 				.clone()
-				.withOptions({ where: { id: 4, tenant_id: 7 }, onlyTrashed: true })
+				.withOptions({ where: { id: 4, workspace_id: 7 }, onlyTrashed: true })
 				.update({ deleted_at: null }),
 		).toBe(0);
 		expect(
 			await records
 				.clone()
-				.withOptions({ where: { id: 3, tenant_id: 7 }, onlyTrashed: true })
+				.withOptions({ where: { id: 3, workspace_id: 7 }, onlyTrashed: true })
 				.update({ deleted_at: null }),
 		).toBe(1);
 		expect(
@@ -72,9 +72,9 @@ test('Postgres explicit predicates constrain reads, aggregates, writes, deletes 
 				})
 				.get(),
 		).toEqual([
-			{ id: 1, tenant_id: 7, qty: 12, deleted_at: null },
-			{ id: 2, tenant_id: 8, qty: 20, deleted_at: null },
-			{ id: 3, tenant_id: 7, qty: 30, deleted_at: null },
-			{ id: 4, tenant_id: 8, qty: 40, deleted_at: '2026-01-01' },
+			{ id: 1, workspace_id: 7, qty: 12, deleted_at: null },
+			{ id: 2, workspace_id: 8, qty: 20, deleted_at: null },
+			{ id: 3, workspace_id: 7, qty: 30, deleted_at: null },
+			{ id: 4, workspace_id: 8, qty: 40, deleted_at: '2026-01-01' },
 		]);
 	}));

@@ -39,7 +39,7 @@ class SqlOutbox {
 		return this.publisher.hasListener(name, event);
 	}
 
-	/** Read-only advisory observation: caller owns tenant/RLS scope; no implicit bypass. */
+	/** Read-only advisory observation: caller owns workspace/RLS scope; no implicit bypass. */
 	getDelivery(
 		db: SelectedSession,
 		eventId: string,

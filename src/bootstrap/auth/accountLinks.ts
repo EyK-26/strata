@@ -72,7 +72,7 @@ export function resolveAccountLinks(
 		}
 
 		if (!workspaces && address.includes(WORKSPACE)) {
-			throw refuse(`holds ${WORKSPACE}, which needs tenancy "rls".`);
+			throw refuse(`holds ${WORKSPACE}, which needs an application with workspaces.`);
 		}
 	}
 

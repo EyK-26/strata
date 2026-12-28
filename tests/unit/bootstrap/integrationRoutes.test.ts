@@ -40,7 +40,7 @@ describe('Stripe events', () => {
 		};
 
 		billingRoutes(kernel as never, {
-			rls: false,
+			workspaces: false,
 			secret: 'secret',
 			billing: {} as never,
 			warn: () => {},
@@ -77,24 +77,24 @@ describe('Stripe events', () => {
 	);
 
 	test('without a signing secret the route answers 503', async () => {
-		let verifiedTenant: ((request: Request, ports: never) => Promise<unknown>) | undefined;
+		let verifiedWorkspace: ((request: Request, ports: never) => Promise<unknown>) | undefined;
 
 		const kernel = {
-			route(_handler: unknown, options: { verifiedTenant?: typeof verifiedTenant }) {
-				verifiedTenant ??= options.verifiedTenant;
+			route(_handler: unknown, options: { verifiedWorkspace?: typeof verifiedWorkspace }) {
+				verifiedWorkspace ??= options.verifiedWorkspace;
 
 				return () => new Response();
 			},
 		};
 
 		billingRoutes(kernel as never, {
-			rls: false,
+			workspaces: false,
 			secret: '',
 			billing: {} as never,
 			warn: () => {},
 		});
 
-		const response = await verifiedTenant?.(new Request('http://localhost'), undefined as never);
+		const response = await verifiedWorkspace?.(new Request('http://localhost'), undefined as never);
 
 		expect(response).toMatchObject({ status: 503 });
 	});

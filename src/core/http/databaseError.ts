@@ -144,8 +144,8 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	}
 }
 
-/** The column of the isolation every tenant-scoped unique constraint starts with. */
-const TENANT_COLUMN = 'tenant_id';
+/** The column of the isolation every workspace-scoped unique constraint starts with. */
+const WORKSPACE_COLUMN = 'workspace_id';
 
 function textProperty(value: object, name: string): string | undefined {
 	const property: unknown = Object.getOwnPropertyDescriptor(value, name)?.value;
@@ -176,7 +176,7 @@ function violatedField(
 		const own = columns
 			.split(', ')
 			.map((column) => column.replace(/^"(.*)"$/, '$1'))
-			.filter((column) => column !== TENANT_COLUMN);
+			.filter((column) => column !== WORKSPACE_COLUMN);
 
 		return own.length === 1 ? candidates.find((field) => field === own[0]) : undefined;
 	}
@@ -184,7 +184,7 @@ function violatedField(
 	const constraint = textProperty(failure, 'constraint');
 
 	const matches = candidates.filter((field) =>
-		[[field], [TENANT_COLUMN, field]].some(
+		[[field], [WORKSPACE_COLUMN, field]].some(
 			(covered) =>
 				constraint === `${table}_${covered.join('_')}_key` ||
 				constraint === indexIdentifier(defaultIndexBaseName(table, covered, 'unique')),

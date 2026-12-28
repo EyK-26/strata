@@ -18,16 +18,16 @@ import { defineModel, field } from '#core/database/modelAuthoring';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
-import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
+import { createScopedPolicy } from '#core/workspace/scopedDatabasePolicy';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
-type Row = { id: number; tenant_id: number; title: string };
+type Row = { id: number; workspace_id: number; title: string };
 
 function effectNote(table: string) {
 	return class EffectNote extends defineModel({
 		table,
-		fields: { id: field.number(), tenant_id: field.number(), title: field.string() },
+		fields: { id: field.number(), workspace_id: field.number(), title: field.string() },
 		name: 'NativeEffectNotes',
 	}) {
 		static $guarded = [];
@@ -134,12 +134,12 @@ async function fixture(
 		created = true;
 		owner = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
 		await owner.unsafe(
-			`CREATE TABLE ${table}(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,title TEXT NOT NULL)`,
+			`CREATE TABLE ${table}(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,title TEXT NOT NULL)`,
 		);
 		await owner.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
 		await owner.unsafe(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
 		await owner.unsafe(
-			`CREATE POLICY tenant_isolation ON ${table} USING (tenant_id::text=NULLIF(current_setting('app.tenant_id',true),'')) WITH CHECK (tenant_id::text=NULLIF(current_setting('app.tenant_id',true),''))`,
+			`CREATE POLICY workspace_isolation ON ${table} USING (workspace_id::text=NULLIF(current_setting('app.workspace_id',true),'')) WITH CHECK (workspace_id::text=NULLIF(current_setting('app.workspace_id',true),''))`,
 		);
 		// The role is owned by this one fixture; no shared role/grant mutation.
 		await control.unsafe(
@@ -172,7 +172,7 @@ async function fixture(
 							label,
 							'application-owned listener isolation',
 						);
-						assert.equal(context.execution.tenant?.id, row.tenant_id);
+						assert.equal(context.execution.workspace?.id, row.workspace_id);
 						assert.deepEqual(context.execution.actor, {
 							kind: 'principal',
 							claims: { user: row.id, rights: ['publish'] },
@@ -181,7 +181,7 @@ async function fixture(
 						assert.equal(Object.isFrozen(context.policy), true);
 						assert.equal(Object.isFrozen(context.execution), true);
 						assert.equal(Object.isFrozen(context.execution.actor), true);
-						assert.equal(Object.isFrozen(context.execution.tenant), true);
+						assert.equal(Object.isFrozen(context.execution.workspace), true);
 						assert.equal('ownership' in context, false);
 						assert.equal('requestRollback' in context.database, false);
 						assert.deepEqual(
@@ -194,17 +194,17 @@ async function fixture(
 						await assert.rejects(
 							context.policy.run(
 								context.database,
-								{ kind: 'tenant', tenantId: row.tenant_id + 100 },
+								{ kind: 'workspace', workspaceId: row.workspace_id + 100 },
 								() => {
 									wrongCallbacks++;
 								},
 							),
-							/Established tenant identity mismatch/,
+							/Established workspace identity mismatch/,
 						);
 						await assert.rejects(
 							context.policy.run(
 								present(operationsSessions.get(`${label}:${row.id}`)),
-								{ kind: 'tenant', tenantId: row.tenant_id },
+								{ kind: 'workspace', workspaceId: row.workspace_id },
 								() => {
 									wrongCallbacks++;
 								},
@@ -258,7 +258,7 @@ async function fixture(
 				);
 
 				await before?.(scope.context);
-				await policy.run(database, { kind: 'tenant', tenantId: row.tenant_id }, (tx) =>
+				await policy.run(database, { kind: 'workspace', workspaceId: row.workspace_id }, (tx) =>
 					tx.model(definition).create(row),
 				);
 
@@ -322,42 +322,46 @@ async function fixture(
 	}
 }
 
-function envelope(app: string, id: number, tenantId: number, holdPin = false) {
+function envelope(app: string, id: number, workspaceId: number, holdPin = false) {
 	return {
 		kind: 'command' as const,
 		metadata: { app, holdPin },
 		actor: { kind: 'principal' as const, claims: { user: id, rights: ['publish'] } },
-		tenant: { id: tenantId },
+		workspace: { id: workspaceId },
 	};
 }
 
 async function visible(context: AfterCommitModelContext, table: string) {
-	const tenantId = context.execution.tenant?.id;
+	const workspaceId = context.execution.workspace?.id;
 
-	assert.ok(typeof tenantId === 'number');
+	assert.ok(typeof workspaceId === 'number');
 
-	return context.policy.run(context.database, { kind: 'tenant', tenantId }, async (selected) => {
-		const [role] = await selected.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
-			statement('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user'),
-		);
+	return context.policy.run(
+		context.database,
+		{ kind: 'workspace', workspaceId },
+		async (selected) => {
+			const [role] = await selected.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
+				statement('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user'),
+			);
 
-		assert.deepEqual(role, { rolsuper: false, rolbypassrls: false });
-		const rows = await selected.execute<Row>(
-			statement(`SELECT id,tenant_id,title FROM ${table} ORDER BY id`),
-		);
+			assert.deepEqual(role, { rolsuper: false, rolbypassrls: false });
+			const rows = await selected.execute<Row>(
+				statement(`SELECT id,workspace_id,title FROM ${table} ORDER BY id`),
+			);
 
-		assert.ok(rows.length > 0);
-		assert.ok(rows.every((row) => row.tenant_id === tenantId));
+			assert.ok(rows.length > 0);
+			assert.ok(rows.every((row) => row.workspace_id === workspaceId));
 
-		return rows;
-	});
+			return rows;
+		},
+	);
 }
 
 const otherPool = createServiceToken<DatabaseSession>('effects.other');
 
 const operationsSessions = new Map<string, DatabaseSession>();
 
-test('native model listeners use exact immutable execution snapshots across overlapping tenants and applications', async () => {
+test('native model listeners use exact immutable execution snapshots across overlapping workspaces and applications', async () => {
 	await fixture(async (f) => {
 		const contexts: AfterCommitModelContext[] = [];
 
@@ -386,19 +390,19 @@ test('native model listeners use exact immutable execution snapshots across over
 		try {
 			await first.start();
 			await second.start();
-			for (const [index, app, tenantId] of [
+			for (const [index, app, workspaceId] of [
 				[0, first, 1],
 				[1, first, 2],
 				[2, second, 1],
 			] as const) {
-				const row = { id: index + 1, tenant_id: tenantId, title: `note-${index}` };
+				const row = { id: index + 1, workspace_id: workspaceId, title: `note-${index}` };
 
-				const input = envelope(app === first ? 'first' : 'second', row.id, tenantId);
+				const input = envelope(app === first ? 'first' : 'second', row.id, workspaceId);
 
 				const operation = f.publish(app, row, input, async (context) => {
-					assert.notEqual(context.tenant, input.tenant);
+					assert.notEqual(context.workspace, input.workspace);
 					assert.notEqual(context.actor, input.actor);
-					input.tenant.id = 999;
+					input.workspace.id = 999;
 					input.actor.claims.user = 999;
 					input.actor.claims.rights.push('mutated');
 					input.metadata.app = 'wrong';
@@ -425,7 +429,7 @@ test('native model listeners use exact immutable execution snapshots across over
 			expect(new Set(contexts).size).toBe(3);
 			for (const context of contexts) {
 				assert.ok(results.includes(context.execution));
-				assert.notEqual(context.execution.tenant?.id, 999, 'tenant was copied at admission');
+				assert.notEqual(context.execution.workspace?.id, 999, 'workspace was copied at admission');
 			}
 		} finally {
 			release.resolve();
@@ -477,7 +481,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 					// Negative control: deliberately pinning across I/O prevents the other checkout.
 					await context.policy.run(
 						context.database,
-						{ kind: 'tenant', tenantId: row.tenant_id },
+						{ kind: 'workspace', workspaceId: row.workspace_id },
 						exchange,
 					);
 				} else {
@@ -526,9 +530,9 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 					database,
 				);
 
-				return policy.run(database, { kind: 'tenant', tenantId: 1 }, async (tx) => {
+				return policy.run(database, { kind: 'workspace', workspaceId: 1 }, async (tx) => {
 					original = tx;
-					await tx.model(f.definition).create({ id: 10, tenant_id: 1, title: 'http' });
+					await tx.model(f.definition).create({ id: 10, workspace_id: 1, title: 'http' });
 				});
 			});
 
@@ -546,7 +550,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 				operationsSessions.set('main:11', scope.resolve(otherPool));
 
 				await assert.rejects(
-					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
+					publication.policy.run(database, { kind: 'workspace', workspaceId: 1 }, () => {
 						admitted++;
 					}),
 					/different application, execution or pool/,
@@ -558,8 +562,8 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 					database,
 				);
 
-				await policy.run(database, { kind: 'tenant', tenantId: 2 }, async (tx) => {
-					await tx.model(f.definition).create({ id: 11, tenant_id: 2, title: 'free pool' });
+				await policy.run(database, { kind: 'workspace', workspaceId: 2 }, async (tx) => {
+					await tx.model(f.definition).create({ id: 11, workspace_id: 2, title: 'free pool' });
 				});
 			});
 
@@ -572,7 +576,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 				operationsSessions.set('other:12', scope.resolve(otherPool));
 
 				await assert.rejects(
-					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
+					publication.policy.run(database, { kind: 'workspace', workspaceId: 1 }, () => {
 						admitted++;
 					}),
 					/different application, execution or pool/,
@@ -593,7 +597,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 			// Same witness's real negative control is sensitive to accidental pinning across I/O.
 			const controlled = f.publish(
 				main,
-				{ id: 20, tenant_id: 1, title: 'control' },
+				{ id: 20, workspace_id: 1, title: 'control' },
 				envelope('main', 20, 1, true),
 			);
 

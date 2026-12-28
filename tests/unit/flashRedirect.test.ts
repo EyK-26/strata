@@ -13,7 +13,7 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { inProcess } from '../helpers/openServer';
 
-import { createMockDependencies, defaultTestTenant } from './testHelpers';
+import { createMockDependencies, defaultTestWorkspace } from './testHelpers';
 
 const flash = flashSessionOptionsFromEnvironment(process.env);
 
@@ -49,7 +49,7 @@ function application() {
 			authenticate: async () => absentAuth,
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => defaultTestTenant,
+			workspace: async () => defaultTestWorkspace,
 		}),
 	});
 

@@ -21,7 +21,7 @@ export interface ApplicationInspection {
 	readonly config: {
 		readonly production: boolean;
 		readonly frontend: FrontendMode;
-		readonly tenancy: 'rls' | 'none';
+		readonly workspaces: boolean;
 		readonly cache: string;
 		readonly queue: string;
 		readonly mail: string;
@@ -48,7 +48,7 @@ export function describeApplication({
 		config: {
 			production,
 			frontend: frontendMode,
-			tenancy: definition.tenancy,
+			workspaces: definition.workspaces,
 			cache: serviceConfig.cacheOptions.driver,
 			queue: serviceConfig.retryPolicy.driver,
 			mail: definition.mail ? 'custom' : env.MAIL_DRIVER === 'smtp' ? 'smtp' : 'log',

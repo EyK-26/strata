@@ -40,8 +40,6 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 	let runtimeDatabaseUrl: string;
 
-	let previousDriver: string | undefined;
-
 	let previousMode: string | undefined;
 
 	beforeAll(async () => {
@@ -49,7 +47,6 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 			throw new Error('Dedicated restricted and admin test databases required.');
 		}
 
-		previousDriver = process.env.TENANCY_DRIVER;
 		previousMode = process.env.FRONTEND_MODE;
 		// A cold CI database must not depend on retired app migrations or old local data.
 		const maintenanceUrl = new URL(adminUrl);
@@ -76,26 +73,24 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 		expect(role.rolsuper).toBe(false);
 		expect(role.rolbypassrls).toBe(false);
 		await Schema.run(admin, (schema) => {
-			schema.create('tenant', (columns) => {
+			schema.create('workspaces', (columns) => {
 				columns.integer('id').primary();
 				columns.text('slug');
 			});
 		});
-		await admin.unsafe('INSERT INTO tenant(id,slug) VALUES($1,$2)', [1, 'post-commit-fixture']);
+		await admin.unsafe('INSERT INTO workspaces(id,slug) VALUES($1,$2)', [1, 'post-commit-fixture']);
 		await admin.unsafe(`GRANT USAGE ON SCHEMA public TO "${role.role}";
-      GRANT SELECT ON tenant TO "${role.role}";`);
-		await admin.unsafe(`CREATE TABLE ${table} (tenant_id INTEGER NOT NULL, value INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED);
+      GRANT SELECT ON workspaces TO "${role.role}";`);
+		await admin.unsafe(`CREATE TABLE ${table} (workspace_id INTEGER NOT NULL, value INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED);
       ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
       ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
-      CREATE POLICY scope ON ${table} USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer);
+      CREATE POLICY scope ON ${table} USING (workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::integer);
       GRANT SELECT, INSERT ON ${table} TO "${role.role}";`);
-		process.env.TENANCY_DRIVER = 'rls';
 		process.env.FRONTEND_MODE = 'react';
 		await pool.close();
 	});
 
 	afterAll(async () => {
-		restoreEnvVar('TENANCY_DRIVER', previousDriver);
 		restoreEnvVar('FRONTEND_MODE', previousMode);
 		try {
 			await admin?.unsafe(`DROP TABLE IF EXISTS ${table}`);
@@ -130,14 +125,14 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 				class RecordModel extends defineModel({
 					table: table,
-					fields: { tenant_id: field.number(), value: field.number() },
+					fields: { workspace_id: field.number(), value: field.number() },
 					primaryKey: 'value',
 				}) {
 					static $guarded = [];
 					static $timestamps = false;
 				}
 
-				type Row = { tenant_id: number; value: number };
+				type Row = { workspace_id: number; value: number };
 
 				const listener = createServiceToken<AfterCommitModelListener<Row>>('post-commit-listener');
 
@@ -182,9 +177,9 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 							(envelope, work) =>
 								invoke((database, policy) => work({ database, policy }), envelope),
 							{
-								tenancy: 'rls',
+								workspaces: true,
 								production: false,
-								allowTenantDevHeaders: false,
+								allowWorkspaceDevHeaders: false,
 								metadata: () => ({
 									authenticate: async () => ({
 										status: 'absent',
@@ -193,7 +188,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 									}),
 									memberships: async () => [],
 									workspaceAbilities: () => [],
-									tenant: async (id) => (id === 1 ? { id, slug: 'post-commit-fixture' } : null),
+									workspace: async (id) => (id === 1 ? { id, slug: 'post-commit-fixture' } : null),
 								}),
 							},
 						);
@@ -204,10 +199,10 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 						prometheusRegistry.clear();
 						const effect = async ({ database }: Context) => {
-							await database.model(RecordModel).create({ tenant_id: 1, value: 1 });
+							await database.model(RecordModel).create({ workspace_id: 1, value: 1 });
 
 							if (failure === 'commit') {
-								await database.model(RecordModel).create({ tenant_id: 1, value: 1 });
+								await database.model(RecordModel).create({ workspace_id: 1, value: 1 });
 							}
 
 							return format === 'api'

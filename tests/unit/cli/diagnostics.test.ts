@@ -25,13 +25,13 @@ if(mode!=='command'||migrate!==false)throw new Error('unexpected boot');
 state.boots++;
 const invalid=env.invalidServices;
 if(env.bootFails==='settings')throw new Error('Missing required settings: APP_URL.');
-if(env.bootFails)throw env.bootFails==='database'?Object.assign(new Error('Failed to connect confidential'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'}):env.bootFails==='operations'?Object.assign(new Error('Operations database validation failed: the login cannot read public.tenant.'),{code:'STRATA_BOOT_REFUSAL'}):new Error('No route to postgres://app:confidential@db/shop.');
+if(env.bootFails)throw env.bootFails==='database'?Object.assign(new Error('Failed to connect confidential'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'}):env.bootFails==='operations'?Object.assign(new Error('Operations database validation failed: the login cannot read public.workspaces.'),{code:'STRATA_BOOT_REFUSAL'}):new Error('No route to postgres://app:confidential@db/shop.');
 const broken=env.broken??{};
 const container={resolve(){return {
 check:async()=>({ready:true,checks:{database:broken.database?'error':'ok',redis:broken.redis?'error':'skipped'}}),
 schemaReport:async()=>{if(broken.schema==='throws')throw new TypeError('confidential');if(!broken.schema)return{ok:true};
 if(broken.schema==='reason')return{ok:false,reason:'The health check of defineApplication returned false.'};
-return{ok:false,error:broken.schema==='denied'?Object.assign(new Error('permission denied for table tenant'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'}):new Error('confidential')}},
+return{ok:false,error:broken.schema==='denied'?Object.assign(new Error('permission denied for table workspaces'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'}):new Error('confidential')}},
 exists:async()=>{if(invalid)throw new Error('confidential');return false},
 get redisUrl(){return broken.redis==='refused'?'redis://127.0.0.1:1':env.redisUrl??'redis://example.test'}
 }}};
@@ -254,7 +254,7 @@ test('doctor names the reason of each failing probe', async () => {
 	});
 	expect(problems(logs)).toMatchObject([
 		{ name: 'database', reason: 'The database probe timed out.' },
-		{ name: 'schema', reason: expect.stringContaining('permission denied for table tenant') },
+		{ name: 'schema', reason: expect.stringContaining('permission denied for table workspaces') },
 		{ name: 'models', reason: expect.stringContaining('lacks USAGE on schema public') },
 	]);
 	await run('doctor', ['--json'], { broken: { schema: true, failedJobs: 'query' } });
@@ -368,7 +368,10 @@ test('doctor reports a queue it cannot read and a boot that fails', async () => 
 
 	for (const [bootFails, reason] of [
 		['database', 'Cannot connect to PostgreSQL.'],
-		['operations', 'Operations database validation failed: the login cannot read public.tenant.'],
+		[
+			'operations',
+			'Operations database validation failed: the login cannot read public.workspaces.',
+		],
 		['other', 'No route to postgres://app:[redacted]@db/shop.'],
 	] as const) {
 		await run('doctor', ['--json'], { bootFails });

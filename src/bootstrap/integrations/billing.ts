@@ -12,7 +12,7 @@ import type { HttpKernel } from '../httpKernel';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
-	VerifiedTenantResolver,
+	VerifiedWorkspaceResolver,
 } from '../persistenceContracts';
 import type { HttpRouteContract } from '../routeContract';
 
@@ -157,7 +157,7 @@ async function storeSubscription(
 	event: StripeWebhookEvent,
 	subscription: NonNullable<ReturnType<typeof readStripeSubscription>>,
 	{ database, established }: BusinessRequestPorts,
-	rls: boolean,
+	workspaces: boolean,
 	plans: ReadonlyMap<string, string>,
 ): Promise<string | undefined> {
 	const { id, customer, status, eventTime, items } = subscription;
@@ -182,10 +182,10 @@ async function storeSubscription(
 	const first = event.type === 'customer.subscription.created';
 
 	const inserted = await database.execute({
-		text: `INSERT INTO subscription (stripe_subscription_id, stripe_customer_id, stripe_price_ids, status, stripe_event_time, current_period_end${rls ? ', tenant_id' : ''})
-			VALUES ($1, $2, $3::text::jsonb, $4, $5, $6${rls ? ', $7' : ''})
+		text: `INSERT INTO subscription (stripe_subscription_id, stripe_customer_id, stripe_price_ids, status, stripe_event_time, current_period_end${workspaces ? ', workspace_id' : ''})
+			VALUES ($1, $2, $3::text::jsonb, $4, $5, $6${workspaces ? ', $7' : ''})
 			ON CONFLICT (stripe_subscription_id) DO NOTHING RETURNING 1 AS written`,
-		params: rls ? [...values, established.tenant.id] : values,
+		params: workspaces ? [...values, established.workspace.id] : values,
 	});
 
 	// A separate update, because an upsert fails on a row that row-level security hides.
@@ -287,14 +287,14 @@ const subscriptionDocument: HttpRouteContract = {
 export function billingRoutes(
 	kernel: HttpKernel,
 	{
-		rls,
+		workspaces,
 		secret,
 		plans = {},
 		onEvent,
 		billing,
 		warn,
 	}: BillingOptions & {
-		readonly rls: boolean;
+		readonly workspaces: boolean;
 		readonly secret: string;
 		readonly billing: BillingService;
 		readonly warn: (message: string) => void;
@@ -304,7 +304,7 @@ export function billingRoutes(
 	const planByPrice: ReadonlyMap<string, string> = new Map(Object.entries(plans));
 
 	/** The workspace is the one linked to the customer of a correctly signed event. */
-	const verifiedTenant: VerifiedTenantResolver = async (request, ports) => {
+	const verifiedWorkspace: VerifiedWorkspaceResolver = async (request, ports) => {
 		if (!secret) {
 			return refusalResponse(503, 'STRIPE_WEBHOOK_SECRET is not set.');
 		}
@@ -320,19 +320,19 @@ export function billingRoutes(
 		}
 
 		const lookup = {
-			text: `SELECT ${rls ? 'tenant_id' : '1 AS tenant_id'} FROM stripe_customer WHERE stripe_customer_id = $1`,
+			text: `SELECT ${workspaces ? 'workspace_id' : '1 AS workspace_id'} FROM stripe_customer WHERE stripe_customer_id = $1`,
 			params: [subscription.customer],
 		};
 
-		const [linked] = rls
+		const [linked] = workspaces
 			? await ports.policy.run(
 					ports.database,
 					{ kind: 'identifier', identifier: subscription.customer },
-					(database) => database.execute<{ tenant_id: number }>(lookup),
+					(database) => database.execute<{ workspace_id: number }>(lookup),
 				)
-			: await ports.database.execute<{ tenant_id: number }>(lookup);
+			: await ports.database.execute<{ workspace_id: number }>(lookup);
 
-		return linked?.tenant_id ?? refusalResponse(409, 'Stripe customer is not linked.');
+		return linked?.workspace_id ?? refusalResponse(409, 'Stripe customer is not linked.');
 	};
 
 	const controller: Record<'stripeWebhook' | 'subscription', BusinessRouteHandler> = {
@@ -341,19 +341,19 @@ export function billingRoutes(
 
 			const subscription = readStripeSubscription(event);
 
-			// The tenant resolver answered every other event already.
+			// The workspace resolver answered every other event already.
 			if (!subscription) {
 				return jsonResponse({ received: true, ignored: true });
 			}
 
 			const { applied, unmapped } = await ports.database.transaction(async (database) => {
 				const recorded = await database.execute<{ recorded: number }>({
-					text: `INSERT INTO stripe_webhook_event (id, event_type, stripe_customer_id${rls ? ', tenant_id' : ''}) VALUES ($1, $2, $3${rls ? ', $4' : ''}) ON CONFLICT DO NOTHING RETURNING 1 AS recorded`,
+					text: `INSERT INTO stripe_webhook_event (id, event_type, stripe_customer_id${workspaces ? ', workspace_id' : ''}) VALUES ($1, $2, $3${workspaces ? ', $4' : ''}) ON CONFLICT DO NOTHING RETURNING 1 AS recorded`,
 					params: [
 						event.id,
 						event.type,
 						subscription.customer,
-						...(rls ? [ports.established.tenant.id] : []),
+						...(workspaces ? [ports.established.workspace.id] : []),
 					],
 				});
 
@@ -365,7 +365,7 @@ export function billingRoutes(
 					event,
 					subscription,
 					{ ...ports, database },
-					rls,
+					workspaces,
 					planByPrice,
 				);
 
@@ -387,7 +387,7 @@ export function billingRoutes(
 	return {
 		'/billing/webhooks/stripe': {
 			POST: kernel.route(controller.stripeWebhook, {
-				verifiedTenant,
+				verifiedWorkspace,
 				csrf: 'exempt',
 				openApi: webhookDocument,
 			}),

@@ -4,14 +4,14 @@ import { SQL } from 'bun';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
 
 import { runPendingMigrations } from '../../src/core/database/migrations/runner';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { createNativePersistenceApplication } from './nativePersistenceApplication';
 import { ensurePostgresAppRole } from './postgresAppRole';
-import { isolateTablesSql } from './tenantTables';
+import { isolateTablesSql } from './workspaceTables';
 
 function sqlState(error: unknown): string {
 	if (!(error instanceof Error)) {
@@ -94,18 +94,18 @@ export async function observePostgresRuntimeGrants(
 				name: '001_notes',
 				async up(db: Pick<MigrationDatabase, 'unsafe'>) {
 					await db.unsafe(
-						`CREATE TABLE tenant (id INTEGER PRIMARY KEY); INSERT INTO tenant VALUES (1),(2); CREATE TABLE notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${isolateTablesSql('notes')}`,
+						`CREATE TABLE workspaces (id INTEGER PRIMARY KEY); INSERT INTO workspaces VALUES (1),(2); CREATE TABLE notes (id SERIAL PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id), body TEXT NOT NULL); ${isolateTablesSql('notes')}`,
 					);
 				},
 				async down(db: Pick<MigrationDatabase, 'unsafe'>) {
-					await db.unsafe('DROP TABLE notes; DROP TABLE tenant');
+					await db.unsafe('DROP TABLE notes; DROP TABLE workspaces');
 				},
 			},
 			{
 				name: '002_later_notes',
 				async up(db: Pick<MigrationDatabase, 'unsafe'>) {
 					await db.unsafe(
-						`CREATE TABLE later_notes (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), body TEXT NOT NULL); ${isolateTablesSql('later_notes')}`,
+						`CREATE TABLE later_notes (id SERIAL PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id), body TEXT NOT NULL); ${isolateTablesSql('later_notes')}`,
 					);
 				},
 				async down(db: Pick<MigrationDatabase, 'unsafe'>) {
@@ -116,7 +116,7 @@ export async function observePostgresRuntimeGrants(
 
 		await runPendingMigrations(migrationDb, migrations.slice(0, 1));
 		await admin.unsafe(
-			"INSERT INTO notes(tenant_id,body) VALUES (1,'tenant-one-private'),(2,'tenant-two-private')",
+			"INSERT INTO notes(workspace_id,body) VALUES (1,'workspace-one-private'),(2,'workspace-two-private')",
 		);
 		await control.unsafe(
 			`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
@@ -242,9 +242,9 @@ export async function observePostgresRuntimeGrants(
 
 		class NoteEntity extends defineModel({
 			table: 'notes',
-			fields: { id: field.number(), tenant_id: field.number(), body: field.string() },
+			fields: { id: field.number(), workspace_id: field.number(), body: field.string() },
 		}) {
-			static $fillable = ['tenant_id', 'body'];
+			static $fillable = ['workspace_id', 'body'];
 			static $timestamps = false;
 		}
 
@@ -257,11 +257,11 @@ export async function observePostgresRuntimeGrants(
 		let crud: boolean;
 
 		try {
-			crud = await persistence.tenant(1, async (tx) => {
+			crud = await persistence.workspace(1, async (tx) => {
 				const Note = tx.model(NoteEntity);
 
 				assert.equal(await Note.find(2), null);
-				const note = await Note.create({ tenant_id: 1, body: 'Příliš žluťoučký' });
+				const note = await Note.create({ workspace_id: 1, body: 'Příliš žluťoučký' });
 
 				assert.equal((await Note.find(note.toObject().id))?.toObject().body, 'Příliš žluťoučký');
 				await note.update({ body: 'updated' });
@@ -274,19 +274,19 @@ export async function observePostgresRuntimeGrants(
 				});
 
 				assert.equal(count?.count, 1);
-				let crossTenant = '';
+				let crossWorkspace = '';
 
 				try {
 					await tx.transaction((child) =>
 						child.execute({
-							text: "INSERT INTO notes(tenant_id,body) VALUES (2,'denied')",
+							text: "INSERT INTO notes(workspace_id,body) VALUES (2,'denied')",
 							params: [],
 						}),
 					);
 				} catch (error) {
-					crossTenant = sqlState(error);
+					crossWorkspace = sqlState(error);
 				}
-				assert.equal(crossTenant, '42501');
+				assert.equal(crossWorkspace, '42501');
 
 				return true;
 			});
@@ -310,11 +310,11 @@ export async function observePostgresRuntimeGrants(
 
 			try {
 				await runtime.begin(async (tx) => {
-					await tx.unsafe("SELECT set_config('app.tenant_id','2',true)");
+					await tx.unsafe("SELECT set_config('app.workspace_id','2',true)");
 					otherBefore =
 						(await tx.unsafe<{ count: number }[]>(`SELECT count(*)::int AS count FROM ${table}`))[0]
 							?.count ?? -1;
-					await tx.unsafe("SELECT set_config('app.tenant_id','1',true)");
+					await tx.unsafe("SELECT set_config('app.workspace_id','1',true)");
 					bypass =
 						(
 							await tx.unsafe<{ bypass: boolean }[]>(
@@ -328,7 +328,7 @@ export async function observePostgresRuntimeGrants(
 					} catch (error) {
 						denial = sqlState(error);
 					}
-					await tx.unsafe("SELECT set_config('app.tenant_id','2',true)");
+					await tx.unsafe("SELECT set_config('app.workspace_id','2',true)");
 					otherAfter =
 						(await tx.unsafe<{ count: number }[]>(`SELECT count(*)::int AS count FROM ${table}`))[0]
 							?.count ?? -1;
@@ -341,7 +341,7 @@ export async function observePostgresRuntimeGrants(
 			}
 			const otherRestored = (
 				await admin.unsafe<{ count: number }[]>(
-					`SELECT count(*)::int AS count FROM ${table} WHERE tenant_id=2`,
+					`SELECT count(*)::int AS count FROM ${table} WHERE workspace_id=2`,
 				)
 			)[0]?.count;
 
@@ -352,7 +352,7 @@ export async function observePostgresRuntimeGrants(
 
 		await runPendingMigrations(migrationDb, migrations);
 		await admin.unsafe(
-			"INSERT INTO later_notes(tenant_id,body) VALUES (1,'later-one'),(2,'later-two')",
+			"INSERT INTO later_notes(workspace_id,body) VALUES (1,'later-one'),(2,'later-two')",
 		);
 		const future = await privileges('later_notes'),
 			futureTruncate = await truncateProbe('later_notes');

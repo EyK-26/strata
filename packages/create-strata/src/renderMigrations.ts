@@ -22,7 +22,7 @@ function renderFrameworkSchemaMigration(decisions: Decisions): string {
 } from "@getstrata/framework/migrations";
 
 // Failed jobs, the audit log and the outbox.
-export default createFrameworkSchemaMigration("0001_framework", { rls: ${decisions.rls} });
+export default createFrameworkSchemaMigration("0001_framework", { rls: ${decisions.workspaces} });
 `;
 }
 
@@ -30,7 +30,7 @@ function renderAccountSchemaMigration(decisions: Decisions): string {
 	return `import { createAccountSchemaMigration } from "@getstrata/framework/migrations";
 
 // Every account table, whatever src/config/auth.ts turns on today.
-export default createAccountSchemaMigration("0002_account_schema", { rls: ${decisions.rls} });
+export default createAccountSchemaMigration("0002_account_schema", { rls: ${decisions.workspaces} });
 `;
 }
 

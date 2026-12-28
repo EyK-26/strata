@@ -6,7 +6,7 @@ import { parseQueueJobEnvelope, serializeQueueJobEnvelope } from '#core/queue/jo
 // the job is deployed, so its envelope is well formed.
 const envelope = { name: 'missing.job', payload: { id: 1 }, attempts: 2, jobId: 'missing-1' };
 
-const stored = { version: 2, ...envelope };
+const stored = { version: 3, ...envelope };
 
 describe('stored queue envelopes', () => {
 	test('a message is read back as the envelope it was written from', () => {
@@ -33,9 +33,9 @@ describe('stored queue envelopes', () => {
 	);
 
 	test.each([
-		{ version: 1 },
-		{ version: 3 },
-		{ version: '2' },
+		{ version: 2 },
+		{ version: 4 },
+		{ version: '3' },
 		{ unknown: true },
 		{ name: ' ' },
 		{ jobId: '' },

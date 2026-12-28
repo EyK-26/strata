@@ -146,7 +146,7 @@ export function createHttpThrottles(
 		scim(
 			options: Pick<
 				ScimThrottleOptions,
-				'namespace' | 'resolveTenant' | 'maxAttempts' | 'decaySeconds'
+				'namespace' | 'resolveWorkspace' | 'maxAttempts' | 'decaySeconds'
 			>,
 		) {
 			return createScimThrottleMiddleware({ ...options, store: store(), closed });

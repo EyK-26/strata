@@ -1,6 +1,6 @@
 /** `services.url()` and `services.signedUrl()`: absolute links to named routes. */
 import { absoluteTemporarySignedUrl, queryParameters } from '#core/http/signedUrl';
-import { currentTenant, currentWorkspaceHost } from '#core/tenant/tenantContext';
+import { currentWorkspace, currentWorkspaceHost } from '#core/workspace/workspaceContext';
 
 import type { AbsoluteUrlFor, SignedUrlFor } from './router/types';
 import type { RouteValue } from './router/urls';
@@ -28,17 +28,17 @@ async function linkTarget({ appUrl, workspaceOrigin }: LinkSettings) {
 		return { workspace: undefined, origin: appUrl };
 	}
 
-	const tenant = currentTenant();
+	const workspace = currentWorkspace();
 
-	if (!tenant) {
+	if (!workspace) {
 		throw new Error(
-			'A link is made inside a workspace: use withWorkspace(id, ...) or a job with tenantScope "database".',
+			'A link is made inside a workspace: use withWorkspace(id, ...) or a job with workspaceScope "database".',
 		);
 	}
 
-	const origin = await workspaceOrigin(tenant, currentWorkspaceHost(tenant.id));
+	const origin = await workspaceOrigin(workspace, currentWorkspaceHost(workspace.id));
 
-	return { workspace: tenant.id, origin: origin.href };
+	return { workspace: workspace.id, origin: origin.href };
 }
 
 /** Absolute links to the routes `url` names. */

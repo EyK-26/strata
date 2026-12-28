@@ -135,7 +135,7 @@ for (const driver of ['sync', 'redis'] as const) {
 					const events: string[] = [];
 
 					await fixture.application.run(
-						{ kind: 'request', signal: client.signal, tenant: { id: 42 } },
+						{ kind: 'request', signal: client.signal, workspace: { id: 42 } },
 						async (scope) => {
 							const requestSignal = scope.signal;
 
@@ -168,7 +168,7 @@ for (const driver of ['sync', 'redis'] as const) {
 									expect(scope.signal).toBe(requestSignal);
 									expect(scope.signal.aborted).toBe(true);
 									expect(scope.context.signal.aborted).toBe(false);
-									expect(scope.context.tenant?.id).toBe(42);
+									expect(scope.context.workspace?.id).toBe(42);
 									events.push('disconnect');
 								});
 								await sender.dispatch(report, { value: 7 });

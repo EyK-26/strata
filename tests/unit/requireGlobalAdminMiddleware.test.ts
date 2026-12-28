@@ -4,7 +4,7 @@ import { type AuthUser, runWithAuthUser } from '#core/auth/authContext';
 import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
 import { AuthEvents } from '#core/security/securityEvents';
 
-const request = new Request('http://example.test/admin/tenants?page=2');
+const request = new Request('http://example.test/admin/workspaces?page=2');
 
 describe('createRequireGlobalAdminMiddleware', () => {
 	test('admits platform admins', async () => {

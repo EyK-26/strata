@@ -46,7 +46,7 @@ test('every stack renders consistent, parseable output', async () => {
 
 	try {
 		for (const auth of stacks) {
-			for (const tenancy of ['none', 'rls']) {
+			for (const workspaces of [false, true]) {
 				for (const extras of [false, true]) {
 					for (const cache of ['array', 'redis']) {
 						for (const queue of ['sync', 'redis']) {
@@ -55,7 +55,7 @@ test('every stack renders consistent, parseable output', async () => {
 
 								const flags = [
 									...publicAuthFlags(auth),
-									`--tenancy=${tenancy}`,
+									...(workspaces ? ['--workspaces'] : []),
 									`--cache=${cache}`,
 									`--queue=${queue}`,
 									`--mail=${mail}`,
@@ -64,9 +64,14 @@ test('every stack renders consistent, parseable output', async () => {
 									...(extras && frontend === 'react' ? ['--github', '--oidc', '--saml'] : []),
 								];
 
-								const label = [auth, tenancy, extras ? 'extras' : 'base', cache, queue, mail].join(
-									'/',
-								);
+								const label = [
+									auth,
+									workspaces,
+									extras ? 'extras' : 'base',
+									cache,
+									queue,
+									mail,
+								].join('/');
 
 								try {
 									// Each matrix case owns and clears this fixture path explicitly.
@@ -83,10 +88,9 @@ test('every stack renders consistent, parseable output', async () => {
 									expect(env).not.toContain('DB_CONNECTION');
 									// Every generated environment boots past the framework's validation.
 									validateEnv(frameworkEnvSchema, envAssignments(env));
-									expect(env).not.toContain('TENANCY_DRIVER=');
 									expect(
-										(await readFile(join(app, 'src/app.ts'), 'utf8')).includes('tenancy: "rls",'),
-									).toBe(tenancy === 'rls');
+										(await readFile(join(app, 'src/app.ts'), 'utf8')).includes('workspaces: true,'),
+									).toBe(workspaces);
 									const cookie = auth.startsWith('cookie');
 
 									expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);

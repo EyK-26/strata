@@ -18,7 +18,7 @@ type PendingAuditLog = {
 	ip_address: string | null;
 	user_agent: string | null;
 	checksum: string | null;
-	tenant_id: number | null;
+	workspace_id: number | null;
 	trace_id: string | null;
 	created_at: Date;
 };
@@ -56,7 +56,7 @@ async function readPendingAuditLogs(
 				subject_id: number | string | null;
 			}
 		>({
-			text: `SELECT id::text AS id,user_id,action,subject_type,subject_id,payload,ip_address,user_agent,checksum,tenant_id,trace_id,created_at
+			text: `SELECT id::text AS id,user_id,action,subject_type,subject_id,payload,ip_address,user_agent,checksum,workspace_id,trace_id,created_at
         FROM audit_log WHERE exported_at IS NULL ORDER BY audit_log.id LIMIT $1`,
 			params: [batchSize],
 		});

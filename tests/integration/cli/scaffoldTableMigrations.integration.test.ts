@@ -9,7 +9,7 @@ import { NAME_FIELD } from '#cli/scaffold/fields';
 import { renderTableMigration, type TableMigration } from '#cli/scaffold/renderTableMigration';
 import { rollbackDatabase, runPendingMigrations } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
-import { RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
+import { RLS_HELPER_SQL } from '#core/workspace/enableWorkspaceRls';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../helpers/isolatedPostgres';
@@ -50,9 +50,9 @@ const cases: readonly { migration: TableMigration; insert: string }[] = [
 			key: 'id',
 			keyType: 'serial',
 			fields: [NAME_FIELD],
-			tenant: true,
+			workspace: true,
 		},
-		insert: "INSERT INTO module_tickets (tenant_id, name) VALUES (1, 'kept')",
+		insert: "INSERT INTO module_tickets (workspace_id, name) VALUES (1, 'kept')",
 	},
 ];
 
@@ -64,8 +64,8 @@ test('scaffolded table migrations apply, keep their rows on rollback and roll ba
 
 		try {
 			await db.unsafe(RLS_HELPER_SQL);
-			await db.unsafe('CREATE TABLE tenant (id SERIAL PRIMARY KEY)');
-			await db.unsafe('INSERT INTO tenant DEFAULT VALUES');
+			await db.unsafe('CREATE TABLE workspaces (id SERIAL PRIMARY KEY)');
+			await db.unsafe('INSERT INTO workspaces DEFAULT VALUES');
 			for (const { migration, insert } of cases) {
 				const loaded = await load(directory, migration);
 
@@ -82,7 +82,7 @@ test('scaffolded table migrations apply, keep their rows on rollback and roll ba
 			}
 
 			const [rls] = await db.unsafe(
-				"SELECT count(*)::int AS policies FROM pg_policy WHERE polname = 'tenant_isolation'",
+				"SELECT count(*)::int AS policies FROM pg_policy WHERE polname = 'workspace_isolation'",
 			);
 
 			// Every table was dropped, its policy with it.

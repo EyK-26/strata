@@ -225,18 +225,22 @@ export async function verifyGeneratedAuthHttp(
 		await me({ cookie: other.cookie }, 200, runtimeFixtureAdminEmail, 'member');
 	}
 
-	const mismatchedTenant = await request('/api/v1/auth/logout', {
+	const mismatchedWorkspace = await request('/api/v1/auth/logout', {
 		method: 'POST',
 		headers: {
 			'content-type': 'application/json',
 			authorization: `Bearer ${body.token}`,
-			'x-tenant-id': '2',
+			'x-workspace-id': '2',
 		},
 		body: '{}',
 	});
 
-	assert.equal(mismatchedTenant.status, 403, 'A foreign tenant cannot revoke this credential.');
-	await mismatchedTenant.text();
+	assert.equal(
+		mismatchedWorkspace.status,
+		403,
+		'A foreign workspace cannot revoke this credential.',
+	);
+	await mismatchedWorkspace.text();
 	await me({ authorization: `Bearer ${body.token}` }, 200);
 
 	const bearerLogout = await request('/api/v1/auth/logout', {
@@ -316,26 +320,26 @@ export async function verifyGeneratedAuthHttp(
 }
 
 export async function verifyGeneratedScimHttp(origin: string, requestHost?: string) {
-	const token = (tenant: number) => `q01-scim-tenant-${tenant}-directory-credential`;
+	const token = (workspace: number) => `q01-scim-workspace-${workspace}-directory-credential`;
 
-	const request = (tenant: number, path: string, init: RequestInit = {}) =>
+	const request = (workspace: number, path: string, init: RequestInit = {}) =>
 		fetch(`${origin}/scim/v2${path}`, {
 			...init,
 			redirect: 'manual',
 			signal: AbortSignal.timeout(5000),
 			headers: {
 				'content-type': 'application/scim+json',
-				authorization: `Bearer ${token(tenant)}`,
-				'x-tenant-id': String(tenant === 1 ? 2 : 1),
+				authorization: `Bearer ${token(workspace)}`,
+				'x-workspace-id': String(workspace === 1 ? 2 : 1),
 				...(requestHost ? { host: requestHost } : {}),
 				...init.headers,
 			},
 		});
 
-	async function provision(tenant: number, name: string) {
+	async function provision(workspace: number, name: string) {
 		const userName = `${name}@example.test`;
 
-		const response = await request(tenant, '/Users', {
+		const response = await request(workspace, '/Users', {
 			method: 'POST',
 			body: JSON.stringify({
 				schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
@@ -361,14 +365,14 @@ export async function verifyGeneratedScimHttp(origin: string, requestHost?: stri
 		await provision(1, 'second-directory-user'),
 	];
 
-	const otherUser = await provision(2, 'other-tenant');
+	const otherUser = await provision(2, 'other-workspace');
 
 	for (let iteration = 0; iteration < 3; iteration++) {
-		for (const [tenant, expected] of [
+		for (const [workspace, expected] of [
 			[1, firstDirectory],
 			[2, [otherUser]],
 		] as const) {
-			const response = await request(tenant, '/Users');
+			const response = await request(workspace, '/Users');
 
 			assert.equal(response.status, 200);
 			const list = await response.json();

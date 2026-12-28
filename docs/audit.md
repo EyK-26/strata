@@ -29,7 +29,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-It returns the row's id. In a request, the user, workspace, IP address and trace id are filled in. In a job or command, pass what you have as a third argument, `{ userId, tenantId, traceId, ipAddress, userAgent }`. Take these from your own context, never from a request body or an unverified job payload. With [workspaces](workspaces.md), `tenantId` must match the current workspace.
+It returns the row's id. In a request, the user, workspace, IP address and trace id are filled in. In a job or command, pass what you have as a third argument, `{ userId, workspaceId, traceId, ipAddress, userAgent }`. Take these from your own context, never from a request body or an unverified job payload. With [workspaces](workspaces.md), `workspaceId` must match the current workspace.
 
 ## Rules
 

@@ -8,10 +8,10 @@ import { seekAfter, seekColumn } from '../../../src/core/database/keyset.ts';
 import { defined } from '../../helpers/defined';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
-const table = defineTable<{ id: number; stamp: string; tenant_id: number }, 'id'>({
+const table = defineTable<{ id: number; stamp: string; workspace_id: number }, 'id'>({
 	name: 'seek_rows',
 	primaryKey: 'id',
-	columns: ['id', 'stamp', 'tenant_id'],
+	columns: ['id', 'stamp', 'workspace_id'],
 });
 
 const seekOrder = [
@@ -38,7 +38,7 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 
 		const result = buildSelectQuery(
 			table,
-			{ where: { tenant_id: 7 } },
+			{ where: { workspace_id: 7 } },
 			keysetBoundary(order, { ...cursor, order }),
 		);
 
@@ -99,7 +99,7 @@ test('bound PostgreSQL table query continues a keyset page with a parameterized 
 		},
 		async (database) => {
 			await database.execute({
-				text: 'CREATE TABLE seek_rows (id INTEGER PRIMARY KEY, stamp TEXT, tenant_id INTEGER)',
+				text: 'CREATE TABLE seek_rows (id INTEGER PRIMARY KEY, stamp TEXT, workspace_id INTEGER)',
 				params: [],
 			});
 			await database.execute({
@@ -110,7 +110,7 @@ test('bound PostgreSQL table query continues a keyset page with a parameterized 
 
 			const first = await tableQuery
 				.clone()
-				.where({ tenant_id: 7 })
+				.where({ workspace_id: 7 })
 				.keysetPaginate({ perPage: 2, orderBy: seekOrder });
 
 			expect(first.data.map((row) => row.id)).toEqual([5, 4]);
@@ -124,7 +124,7 @@ test('bound PostgreSQL table query continues a keyset page with a parameterized 
 
 			const second = await tableQuery
 				.clone()
-				.where({ tenant_id: 7 })
+				.where({ workspace_id: 7 })
 				.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation });
 
 			expect(second.data.map((row) => row.id)).toEqual([3, 2]);

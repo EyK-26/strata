@@ -69,7 +69,7 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 	let pruned = 0;
 
 	// Avoid serializing a scope/window pair again on every hit. No client,
-	// tenant or credential data belongs to this partition lookup.
+	// workspace or credential data belongs to this partition lookup.
 	let recent: { scope: string; decayMs: number; partition: Partition } | undefined;
 
 	const partitionFor = (scope: string, decaySeconds: number) => {

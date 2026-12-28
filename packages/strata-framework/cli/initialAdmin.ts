@@ -6,12 +6,12 @@ type InitialAdminInput = {
 	email: string;
 	name: string;
 	password: string;
-	tenantId?: number;
+	workspaceId?: number;
 	localMfa?: boolean;
 };
 
 type InitialAdminOptions = {
-	tenantRequired: boolean;
+	workspaceRequired: boolean;
 	provision: (
 		input: InitialAdminInput,
 	) => Promise<void> | Promise<{ readonly otpauth: string } | undefined>;
@@ -23,7 +23,7 @@ type InitialAdminOptions = {
 type InitialAdminArguments = {
 	readonly email: string;
 	readonly name: string;
-	readonly tenant?: string | undefined;
+	readonly workspace?: string | undefined;
 	readonly localMfa?: boolean;
 };
 
@@ -40,14 +40,18 @@ async function runInitialAdminCommand(args: InitialAdminArguments, options: Init
 		throw new Error('A nonempty initial-admin name without control characters is required.');
 	}
 
-	const tenantId = args.tenant === undefined ? undefined : Number(args.tenant);
+	const workspaceId = args.workspace === undefined ? undefined : Number(args.workspace);
 
-	if (options.tenantRequired) {
-		if (!args.tenant || !/^[1-9]\d*$/.test(args.tenant) || !Number.isSafeInteger(tenantId)) {
-			throw new Error('An existing positive safe-integer tenant ID is required.');
+	if (options.workspaceRequired) {
+		if (
+			!args.workspace ||
+			!/^[1-9]\d*$/.test(args.workspace) ||
+			!Number.isSafeInteger(workspaceId)
+		) {
+			throw new Error('An existing positive safe-integer workspace ID is required.');
 		}
-	} else if (args.tenant !== undefined) {
-		throw new Error('This application does not accept a tenant option.');
+	} else if (args.workspace !== undefined) {
+		throw new Error('This application does not accept a workspace option.');
 	}
 
 	if (!options.input && stdin.isTTY) {
@@ -107,7 +111,7 @@ async function runInitialAdminCommand(args: InitialAdminArguments, options: Init
 			email,
 			name,
 			password,
-			tenantId,
+			workspaceId,
 			...(args.localMfa ? { localMfa: true } : {}),
 		});
 	} catch (error) {
@@ -121,7 +125,7 @@ async function runInitialAdminCommand(args: InitialAdminArguments, options: Init
 
 		// Drivers/observers can include bound values in errors. Never forward credential-bearing causes.
 		throw new Error(
-			'Initial-admin provisioning failed. Check schema, tenant, existing admins/accounts and the one-time claim; no account is promoted or overwritten.',
+			'Initial-admin provisioning failed. Check schema, workspace, existing admins/accounts and the one-time claim; no account is promoted or overwritten.',
 			{ cause: safeCause(error) },
 		);
 	}

@@ -37,18 +37,16 @@ function migrationScaffold(
 	table: string,
 	key: string,
 	keyType: string,
-	tenancy?: 'rls' | 'none',
+	workspaces = false,
 	{ fields }: { readonly fields?: readonly FieldSpec[] } = {},
 ) {
-	const rls = tenancy === 'rls';
-
 	if (table.length > 63 || key.length > 63) {
 		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
 	}
 
-	if (rls && (key === 'tenant_id' || table !== table.toLowerCase())) {
+	if (workspaces && (key === 'workspace_id' || table !== table.toLowerCase())) {
 		throw new Error(
-			'RLS migrations require a lowercase table and a primary key distinct from tenant_id.',
+			'With workspaces, a model needs a lowercase table and a primary key other than workspace_id.',
 		);
 	}
 
@@ -64,7 +62,7 @@ function migrationScaffold(
 			table,
 			key,
 			keyType: keyType === 'string' ? 'text' : 'serial',
-			tenant: rls,
+			workspace: workspaces,
 		}),
 		label: 'Migration',
 	};
@@ -178,7 +176,11 @@ function modelScaffold(
 	table: string,
 	key: string,
 	keyType: 'number' | 'string',
-	{ migration, rls, fields }: { migration: boolean; rls: boolean; fields?: readonly FieldSpec[] },
+	{
+		migration,
+		workspaces,
+		fields,
+	}: { migration: boolean; workspaces: boolean; fields?: readonly FieldSpec[] },
 ) {
 	const name = classParts.join('');
 
@@ -191,7 +193,7 @@ function modelScaffold(
 
 	const entries: ModelEntry[] = [
 		{ name: key, type: keyType, nullable: false },
-		...(rls ? [{ name: 'tenant_id', type: 'number' as const, nullable: false }] : []),
+		...(workspaces ? [{ name: 'workspace_id', type: 'number' as const, nullable: false }] : []),
 		...declared.map(modelEntry),
 		...(timestamps
 			? ['created_at', 'updated_at'].map((column) => ({
@@ -223,7 +225,7 @@ function modelFactory(
 	classParts: string[],
 	key: string,
 	keyType: 'string' | 'number',
-	rls: boolean,
+	workspaces: boolean,
 	migration: boolean,
 	fields?: readonly FieldSpec[],
 	/** For a model that exists: the bookkeeping columns it declares and those no write names. */
@@ -242,7 +244,7 @@ function modelFactory(
 
 	const values = [
 		...(keyType === 'string' ? [`${key}: crypto.randomUUID()`] : []),
-		...(rls ? ['tenant_id: tenantId'] : []),
+		...(workspaces ? ['workspace_id: workspaceId'] : []),
 		...declared
 			.filter((spec) => !existing?.unwritten.includes(spec.name))
 			.map((spec) => {
@@ -265,7 +267,7 @@ function modelFactory(
 			}),
 		...(existing
 			? existing.bookkeeping
-					.filter((column) => column !== 'tenant_id')
+					.filter((column) => column !== 'workspace_id')
 					.map((column) => `${column}: ${column === 'deleted_at' ? 'null' : 'new Date()'}`)
 			: migration || fields
 				? ['created_at: new Date()', 'updated_at: new Date()']
@@ -274,7 +276,7 @@ function modelFactory(
 
 	return factoryScaffold(classParts, {
 		values,
-		rls,
+		workspaces,
 		parameters,
 		generatedKey: keyType === 'number' ? key : undefined,
 		unwritten: existing?.unwritten,
@@ -335,7 +337,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 
 	const choices = await scaffoldChoices();
 
-	const rls = choices?.tenancy === 'rls';
+	const workspaces = choices?.workspaces === true;
 
 	const fields =
 		fieldList === undefined
@@ -346,23 +348,26 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 					table,
 					key,
 					keyType,
-					tenant: rls,
+					workspace: workspaces,
 				});
 
-	if ((migration && ['created_at', 'updated_at'].includes(key)) || (rls && key === 'tenant_id')) {
+	if (
+		(migration && ['created_at', 'updated_at'].includes(key)) ||
+		(workspaces && key === 'workspace_id')
+	) {
 		throw new Error(
-			'Choose a model key distinct from generated timestamps and the RLS tenant key.',
+			'Choose a model key distinct from the generated timestamps and the workspace key.',
 		);
 	}
 
-	const model = modelScaffold(classParts, table, key, keyType, { migration, rls, fields });
+	const model = modelScaffold(classParts, table, key, keyType, { migration, workspaces, fields });
 
 	const { segments } = model;
 
 	const files = [{ segments, content: model.content, label: model.label }];
 
 	const pairedMigration = migration
-		? migrationScaffold(table, key, keyType, choices?.tenancy, { fields })
+		? migrationScaffold(table, key, keyType, workspaces, { fields })
 		: undefined;
 
 	if (pairedMigration) {
@@ -370,7 +375,7 @@ async function run(app: StrataAppConfig, input: CommandInput): Promise<void> {
 	}
 
 	if (options.factory) {
-		files.push(modelFactory(classParts, key, keyType, rls, migration, fields));
+		files.push(modelFactory(classParts, key, keyType, workspaces, migration, fields));
 	}
 
 	const name = parts.join('/');

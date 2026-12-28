@@ -37,7 +37,7 @@ export async function explicitPublicOwnershipContract(
 }
 
 export function establishedPolicyContract(): void {
-	// @ts-expect-error An established database policy names a tenant or an identifier.
+	// @ts-expect-error An established database policy names a workspace or an identifier.
 	const unbounded: EstablishedDatabasePolicy = { kind: 'bypass' };
 
 	void unbounded;

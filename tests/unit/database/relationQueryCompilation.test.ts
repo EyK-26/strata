@@ -18,7 +18,7 @@ const parentTable = defineTable<Parent, 'id'>({
 type Far = {
 	id: number;
 	bridge_id: number;
-	tenant_id: number;
+	workspace_id: number;
 	name: string;
 	deleted_at: Date | null;
 };
@@ -28,7 +28,7 @@ type Pivot = { parent_id: number; far_id: number };
 const table = defineTable<Far, 'id'>({
 	name: 'far_rows',
 	primaryKey: 'id',
-	columns: ['id', 'bridge_id', 'tenant_id', 'name', 'deleted_at'],
+	columns: ['id', 'bridge_id', 'workspace_id', 'name', 'deleted_at'],
 	softDeletes: true,
 });
 
@@ -134,7 +134,7 @@ for (const driver of ['pgsql'] as const) {
 				const child: Far = {
 					id: 20,
 					bridge_id: 30,
-					tenant_id: 7,
+					workspace_id: 7,
 					name: 'visible',
 					deleted_at: null,
 				};
@@ -146,7 +146,7 @@ for (const driver of ['pgsql'] as const) {
 
 				const read = await parents
 					.clone()
-					.withHasManyThrough('far', through, farQuery.where({ tenant_id: 7 }), {
+					.withHasManyThrough('far', through, farQuery.where({ workspace_id: 7 }), {
 						whereNodes: [{ kind: 'and', where: { name: 'visible' } }],
 						joins: [
 							{
@@ -178,7 +178,7 @@ for (const driver of ['pgsql'] as const) {
 				expect(call?.text).toContain(`LEFT JOIN ${quote}labels${quote}`);
 				expect(call?.text).toContain(`${column('far_rows', 'deleted_at')} IS NULL`);
 				expect(call?.text).toContain(`IN ($1, $2)`);
-				expect(call?.text).toContain(`${column('far_rows', 'tenant_id')} = $3`);
+				expect(call?.text).toContain(`${column('far_rows', 'workspace_id')} = $3`);
 				expect(call?.text).toContain(`${column('far_rows', 'name')} = $4`);
 			});
 		});
@@ -209,7 +209,7 @@ for (const driver of ['pgsql'] as const) {
 				connection,
 				[parentTable, table] as const,
 				async ([parents, related], database) => {
-					related.where({ tenant_id: 7 }).protectWhere();
+					related.where({ workspace_id: 7 }).protectWhere();
 					const scope = database.table(table).where({ name: 'visible' }).getOptions();
 
 					const load = async (rows: Parent[]) => {
@@ -223,7 +223,7 @@ for (const driver of ['pgsql'] as const) {
 					const child: Far = {
 						id: 20,
 						bridge_id: 30,
-						tenant_id: 7,
+						workspace_id: 7,
 						name: 'visible',
 						deleted_at: null,
 					};
@@ -248,7 +248,7 @@ for (const driver of ['pgsql'] as const) {
 					expect(connection.calls[2]?.params).toEqual([20, 7, 'visible']);
 					expect(connection.calls[2]?.text).toContain('"far_rows"."name" = $3');
 					expect(connection.calls[2]?.text).toContain('"far_rows"."id" IN ($1)');
-					expect(connection.calls[2]?.text).toContain('"far_rows"."tenant_id" = $2');
+					expect(connection.calls[2]?.text).toContain('"far_rows"."workspace_id" = $2');
 					expect(database.table(table).getOptions().where).toEqual({});
 
 					const count = connection.calls.length;

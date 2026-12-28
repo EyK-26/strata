@@ -31,14 +31,14 @@ test('SqlOutbox keeps its public methods and constants', () => {
 	expect(MAX_FAILED_OUTBOX_DELIVERIES).toBe(100);
 });
 
-test('SqlOutbox validates its tenancy before anything else', () => {
-	for (const tenancy of ['other', undefined]) {
-		expect(() => new SqlOutbox({ tenancy, owner: undefined, listeners: [] } as never)).toThrow(
-			'Outbox tenancy must be none or rls.',
+test('SqlOutbox validates its workspaces before anything else', () => {
+	for (const workspaces of ['other', undefined]) {
+		expect(() => new SqlOutbox({ workspaces, owner: undefined, listeners: [] } as never)).toThrow(
+			'Outbox workspaces must be true or false.',
 		);
 	}
 
-	expect(() => new SqlOutbox({ tenancy: 'none', owner: {}, listeners: [] } as never)).toThrow(
+	expect(() => new SqlOutbox({ workspaces: false, owner: {}, listeners: [] } as never)).toThrow(
 		'Outbox requires its original graph-owned identity.',
 	);
 });

@@ -122,7 +122,7 @@ async function withDatabase(
 
 			return await rotateEncryption({
 				environment: given,
-				rls,
+				workspaces: rls,
 				mfa,
 				webhooks,
 				boot: async (): Promise<AccountCommandApp> => {
@@ -202,10 +202,10 @@ test('MFA secrets and webhook signing secrets move to the new key with the colum
 	await withDatabase(async (sql, rotate) => {
 		await sql.unsafe('CREATE TABLE users (id SERIAL PRIMARY KEY, mfa_secret TEXT)');
 		await sql.unsafe(
-			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, secret TEXT)',
+			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, workspace_id INTEGER NOT NULL, secret TEXT)',
 		);
 		await sql`INSERT INTO users (mfa_secret) VALUES (${old.encrypt('JBSWY3DP', MFA_PURPOSE)}), (NULL)`;
-		await sql`INSERT INTO webhooks (tenant_id, secret) VALUES
+		await sql`INSERT INTO webhooks (workspace_id, secret) VALUES
 			(7, ${old.encrypt('signing-7', webhookPurpose(7))}),
 			(8, ${old.encrypt('signing-8', webhookPurpose(8))}),
 			(8, NULL)`;
@@ -216,7 +216,7 @@ test('MFA secrets and webhook signing secrets move to the new key with the colum
 
 		expect(current.decrypt(user.mfa_secret, MFA_PURPOSE)).toBe('JBSWY3DP');
 
-		const hooks = await sql`SELECT tenant_id, secret FROM webhooks ORDER BY id`;
+		const hooks = await sql`SELECT workspace_id, secret FROM webhooks ORDER BY id`;
 
 		expect(current.decrypt(hooks[0].secret, webhookPurpose(7))).toBe('signing-7');
 		expect(current.decrypt(hooks[1].secret, webhookPurpose(8))).toBe('signing-8');
@@ -385,13 +385,13 @@ test('the documented operations grants are enough to rotate and to start', async
 			'CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT, email_lookup TEXT, mfa_secret TEXT, password TEXT)',
 		);
 		await sql.unsafe(
-			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, secret TEXT)',
+			'CREATE TABLE webhooks (id SERIAL PRIMARY KEY, workspace_id INTEGER NOT NULL, secret TEXT)',
 		);
 		await sql`INSERT INTO users (email, email_lookup, mfa_secret) VALUES (
 			${old.encrypt('a@example.test', 'users.email')},
 			${old.lookup('a@example.test', 'users.email')},
 			${old.encrypt('JBSWY3DP', MFA_PURPOSE)})`;
-		await sql`INSERT INTO webhooks (tenant_id, secret) VALUES (7, ${old.encrypt('s', webhookPurpose(7))})`;
+		await sql`INSERT INTO webhooks (workspace_id, secret) VALUES (7, ${old.encrypt('s', webhookPurpose(7))})`;
 		await addCustomer(sql, 'P-1');
 		await sql`INSERT INTO parcels (address) VALUES (${old.encrypt('Street', 'parcels.address')})`;
 		await sql`INSERT INTO notes (body) VALUES (${old.encrypt('Note', 'notes.body')})`;
@@ -452,16 +452,16 @@ test('the documented operations grants are enough to rotate and to start', async
 test('a key column that repeats is refused before anything in it is rewritten', async () => {
 	await withDatabase(async (sql, rotate) => {
 		await sql.unsafe(
-			'CREATE TABLE tickets (tenant_id INTEGER, id INTEGER, body TEXT, PRIMARY KEY (tenant_id, id))',
+			'CREATE TABLE tickets (workspace_id INTEGER, id INTEGER, body TEXT, PRIMARY KEY (workspace_id, id))',
 		);
 		// Neither a partial index nor one over two columns makes the key name one row.
-		await sql.unsafe('CREATE UNIQUE INDEX ON tickets (id) WHERE tenant_id = 1');
+		await sql.unsafe('CREATE UNIQUE INDEX ON tickets (id) WHERE workspace_id = 1');
 
 		const stored = old.encrypt('text', 'tickets.body');
 
-		await sql`INSERT INTO tickets (tenant_id, id, body)
+		await sql`INSERT INTO tickets (workspace_id, id, body)
 			SELECT 1, id, ${stored} FROM generate_series(1, 100) AS id`;
-		await sql`INSERT INTO tickets (tenant_id, id, body) VALUES (2, 100, ${stored})`;
+		await sql`INSERT INTO tickets (workspace_id, id, body) VALUES (2, 100, ${stored})`;
 		await addCustomer(sql, 'P-1');
 
 		expect((await failureOf(rotate({ models: [Ticket, Customer] }))).message).toContain(

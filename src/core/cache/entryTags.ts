@@ -8,8 +8,8 @@ const CACHE_TAG_MAX_BYTES = 1024;
 const CACHE_KEY_MAX_BYTES = 4096;
 
 /**
- * Bytes of each key and tag limit that a tenant-scoped cache keeps for the scope it prepends
- * (`global:`, `tenant:<id>:`, `scope:*:` and their `tag:` forms are all shorter), so a key or
+ * Bytes of each key and tag limit that a workspace-scoped cache keeps for the scope it prepends
+ * (`global:`, `workspace:<id>:`, `scope:*:` and their `tag:` forms are all shorter), so a key or
  * tag has the same limit in every scope.
  */
 const CACHE_SCOPE_RESERVED_BYTES = 32;
@@ -50,7 +50,7 @@ function entryTags(tags: Iterable<string>): string[] {
 	return distinct;
 }
 
-/** Invalidations have no entry cardinality limit, including expanded tenant aliases. */
+/** Invalidations have no entry cardinality limit, including expanded workspace aliases. */
 function invalidationTags(tags: Iterable<string>): string[] {
 	const distinct = Array.from(new Set(tags));
 

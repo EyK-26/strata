@@ -27,13 +27,14 @@ describe('operations database configuration', () => {
 						MIGRATION_DATABASE_URL: url,
 					},
 					main,
+					true,
 				),
-			).toThrow('require an explicit OPERATIONS_DATABASE_URL');
+			).toThrow('requires an explicit OPERATIONS_DATABASE_URL');
 		}
 
 		const env = { OPERATIONS_DATABASE_URL: `  ${url}  ` };
 
-		const result = resolveOperationsDatabase(env, main);
+		const result = resolveOperationsDatabase(env, main, true);
 
 		expect(result).toEqual({ ...main, url });
 		expect(Object.isFrozen(result)).toBe(true);
@@ -42,21 +43,11 @@ describe('operations database configuration', () => {
 		expect(main.url).toBe('postgres://runtime:runtime-secret@localhost/app');
 	});
 
-	test('non-RLS configuration cannot select an operations login', () => {
-		for (const tenancy of ['none'] as const) {
-			expect(resolveOperationsDatabase({}, main, tenancy)).toBeUndefined();
-			expect(() =>
-				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, main, tenancy),
-			).toThrow('only supported by RLS');
-		}
-	});
-
-	test('an unknown tenancy cannot acquire or omit an operations login', () => {
-		for (const env of [{}, { OPERATIONS_DATABASE_URL: url }]) {
-			expect(() => resolveOperationsDatabase(env, main, 'shared' as never)).toThrow(
-				'tenancy must be none or rls',
-			);
-		}
+	test('an application without workspaces cannot select an operations login', () => {
+		expect(resolveOperationsDatabase({}, main, false)).toBeUndefined();
+		expect(() => resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, main, false)).toThrow(
+			'only supported in an application with workspaces',
+		);
 	});
 
 	test('normalizes scheme, host, default port and escaped role/database identity', () => {
@@ -66,6 +57,7 @@ describe('operations database configuration', () => {
 					OPERATIONS_DATABASE_URL: 'postgresql://ops:secret@LOCALHOST:5432/a%70p',
 				},
 				main,
+				true,
 			)?.url,
 		).toBe('postgresql://ops:secret@LOCALHOST:5432/a%70p');
 		expect(() =>
@@ -74,6 +66,7 @@ describe('operations database configuration', () => {
 					OPERATIONS_DATABASE_URL: 'postgres://runtime:runtime-secret@localhost/app',
 				},
 				main,
+				true,
 			),
 		).toThrow('distinct');
 	});
@@ -110,7 +103,7 @@ describe('operations database configuration', () => {
 			let failure: unknown;
 
 			try {
-				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: value }, main);
+				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: value }, main, true);
 			} catch (error) {
 				failure = error;
 			}
@@ -126,6 +119,7 @@ describe('operations database configuration', () => {
 					...main,
 					url: 'postgres://runtime:runtime-secret@localhost/app?host=other',
 				},
+				true,
 			),
 		).toThrow(TypeError);
 		// A runtime connection to another engine is refused like any non-PostgreSQL URL.
@@ -133,6 +127,7 @@ describe('operations database configuration', () => {
 			resolveOperationsDatabase(
 				{ OPERATIONS_DATABASE_URL: url },
 				{ ...main, url: 'mysql://runtime:runtime-secret@localhost/app' },
+				true,
 			),
 		).toThrow(TypeError);
 	});
@@ -149,7 +144,7 @@ describe('operations database live role guard', () => {
 		administrative: false,
 		role_admin: false,
 		session_role: true,
-		tenant_exists: false,
+		workspace_exists: false,
 	};
 
 	test('checks the live session and closes the dedicated connection', async () => {

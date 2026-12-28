@@ -14,16 +14,18 @@ import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 import { captureConsole, replaceHandlers, repoRoot } from './helpers';
 
-test('HTTP test instructions join the generated database credentials for each tenancy choice', () => {
-	for (const tenancy of ['none', 'rls']) {
-		const plan = decide(parseFlags(['--frontend=api', '--yes', `--tenancy=${tenancy}`]));
+test('HTTP test instructions join the generated database credentials with and without workspaces', () => {
+	for (const workspaces of [false, true]) {
+		const plan = decide(
+			parseFlags(['--frontend=api', '--yes', ...(workspaces ? ['--workspaces'] : [])]),
+		);
 
 		const readme = renderReadme('app', plan);
 
 		// One command migrates the test database named in .env; RLS also needs the operations URL.
 		expect(readme).toContain('bun run db:migrate:test');
 		expect(readme).toContain(
-			tenancy === 'rls'
+			workspaces
 				? '`bun run test` gives each test 30 s and reads `TEST_DATABASE_URL` and `TEST_OPERATIONS_DATABASE_URL` from `.env`'
 				: '`bun run test` gives each test 30 s and reads `TEST_DATABASE_URL` from `.env`',
 		);

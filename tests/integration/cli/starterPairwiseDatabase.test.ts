@@ -31,7 +31,7 @@ test('qualification accepts only loopback fixture URLs with the selected protoco
 postgresAdminTest(
 	'RLS pairwise fixtures own a distinct operations login and migration default grants',
 	async () => {
-		const fixture = await createStarterPairwiseDatabase('rls');
+		const fixture = await createStarterPairwiseDatabase(true);
 
 		expect(fixture.operationsUrl).toBeDefined();
 
@@ -78,7 +78,7 @@ postgresAdminTest(
 			await admin.unsafe('CREATE TABLE operations_fixture(id BIGSERIAL PRIMARY KEY,value TEXT)');
 			await admin.unsafe('ALTER TABLE operations_fixture ENABLE ROW LEVEL SECURITY');
 			await admin.unsafe('ALTER TABLE operations_fixture FORCE ROW LEVEL SECURITY');
-			await admin.unsafe('CREATE POLICY deny_tenant ON operations_fixture USING(false)');
+			await admin.unsafe('CREATE POLICY deny_workspace ON operations_fixture USING(false)');
 			const [created] = await operations.unsafe(
 				"INSERT INTO operations_fixture(value) VALUES ('first') RETURNING id",
 			);

@@ -34,8 +34,8 @@ import {
 import type { AccountRuntime } from './accounts';
 
 const workspaceProfile = defineJsonResource<EstablishedRequest>()({
-	id: { schema: { type: 'integer', minimum: 1 }, read: ({ tenant }) => tenant.id },
-	slug: { schema: { type: 'string' }, read: ({ tenant }) => tenant.slug },
+	id: { schema: { type: 'integer', minimum: 1 }, read: ({ workspace }) => workspace.id },
+	slug: { schema: { type: 'string' }, read: ({ workspace }) => workspace.slug },
 	role: {
 		schema: { type: ['string', 'null'] },
 		read: (request) => request.workspaceMembershipRole ?? null,
@@ -116,7 +116,7 @@ interface AccountApiControllerOptions {
 	/** Issue signed links to the browser account pages when those pages are mounted. */
 	readonly browserLinks?: boolean;
 	/** With workspaces, the current account resource names the selected one. */
-	readonly rls?: boolean;
+	readonly workspaces?: boolean;
 	/** Send verification links on registration and changes of email. */
 	readonly emailVerification?: boolean;
 }
@@ -154,7 +154,7 @@ export class AccountApiController {
 		protected readonly authServices: AccountApiServices,
 		private readonly options: AccountApiControllerOptions = {},
 	) {
-		this.accountProfile = accountProfileResource(Boolean(options.rls));
+		this.accountProfile = accountProfileResource(Boolean(options.workspaces));
 		this.verificationLink = options.browserLinks
 			? '/email/verify'
 			: `${API_PREFIX}/auth/verify-email`;

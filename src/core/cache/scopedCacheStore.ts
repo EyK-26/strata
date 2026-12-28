@@ -18,7 +18,7 @@ type CacheScopeResolver = () => string | null;
  *
  * Scoped entries also carry a cross-partition alias of each tag. A tag flush made with
  * no scope (system work such as commands, scheduled tasks and system jobs) therefore
- * reaches every partition: a write outside any tenant cannot leave tenant copies stale.
+ * reaches every partition: a write outside any workspace cannot leave workspace copies stale.
  */
 class ScopedCacheStore implements CacheStore {
 	constructor(
@@ -186,13 +186,13 @@ class ScopedCacheStore implements CacheStore {
 	private tagCapacityError(tags: readonly string[]): RangeError | undefined {
 		const requested = new Set(tags).size;
 
-		if (requested <= TENANT_ENTRY_MAX_TAGS) {
+		if (requested <= WORKSPACE_ENTRY_MAX_TAGS) {
 			return undefined;
 		}
 
 		return new RangeError(
-			`Tenant-scoped cache entries support at most ${TENANT_ENTRY_MAX_TAGS} tags ` +
-				`(each tag is kept per tenant and across tenants); received ${requested}.`,
+			`Workspace-scoped cache entries support at most ${WORKSPACE_ENTRY_MAX_TAGS} tags ` +
+				`(each tag is kept per workspace and across workspaces); received ${requested}.`,
 		);
 	}
 }
@@ -206,14 +206,14 @@ const SCOPED_TAG_MAX_BYTES = CACHE_TAG_MAX_BYTES - CACHE_SCOPE_RESERVED_BYTES;
 /**
  * Checks what the application passed, before a scope is prepended, so the limits do not
  * depend on the scope and a store never sees a key or tag it would have to refuse. The
- * longest prefix (`tenant:<safe integer>:tag:`) is 28 bytes, within the reserve.
+ * longest prefix (`workspace:<safe integer>:tag:`) is 31 bytes, within the reserve.
  */
 function invalidInput(key: string | undefined, tags: readonly string[] = []): Error | undefined {
 	// The wrapped store reports keys and tags that are not strings, with its own errors.
 	if (typeof key === 'string') {
 		if (Buffer.byteLength(key) > SCOPED_KEY_MAX_BYTES) {
 			return new RangeError(
-				`Cache keys support at most ${SCOPED_KEY_MAX_BYTES} UTF-8 bytes in a tenant-scoped cache.`,
+				`Cache keys support at most ${SCOPED_KEY_MAX_BYTES} UTF-8 bytes in a workspace-scoped cache.`,
 			);
 		}
 
@@ -228,7 +228,7 @@ function invalidInput(key: string | undefined, tags: readonly string[] = []): Er
 		if (typeof tag === 'string') {
 			if (Buffer.byteLength(tag) > SCOPED_TAG_MAX_BYTES) {
 				return new RangeError(
-					`Cache tags support at most ${SCOPED_TAG_MAX_BYTES} UTF-8 bytes in a tenant-scoped cache.`,
+					`Cache tags support at most ${SCOPED_TAG_MAX_BYTES} UTF-8 bytes in a workspace-scoped cache.`,
 				);
 			}
 
@@ -245,13 +245,13 @@ function invalidInput(key: string | undefined, tags: readonly string[] = []): Er
 
 /**
  * The application-wide cache has its own namespace. Partition scopes are canonical
- * (`tenant:<id>`) and aliases start with `scope:*:`, so no global key or tag can spell a
+ * (`workspace:<id>`) and aliases start with `scope:*:`, so no global key or tag can spell a
  * partition's entry, tag, alias or membership tag, and no partition can spell a global one.
  */
 const GLOBAL = 'global:';
 
-/** A scoped entry keeps each tag twice (per tenant and across tenants) plus its membership tag. */
-const TENANT_ENTRY_MAX_TAGS = Math.floor((CACHE_ENTRY_MAX_TAGS - 1) / 2);
+/** A scoped entry keeps each tag twice (per workspace and across workspaces) plus its membership tag. */
+const WORKSPACE_ENTRY_MAX_TAGS = Math.floor((CACHE_ENTRY_MAX_TAGS - 1) / 2);
 
 const ALIAS = 'scope:*:';
 

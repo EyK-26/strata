@@ -28,8 +28,8 @@ const FIELDS = [
 ].join(',');
 
 const PROFILES = [
-	{ frontend: 'react', tenancy: 'rls' },
-	{ frontend: 'api', tenancy: 'none' },
+	{ frontend: 'react', workspaces: true },
+	{ frontend: 'api', workspaces: false },
 ] as const;
 
 function scaffoldedApp(profile: (typeof PROFILES)[number]) {
@@ -60,7 +60,7 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 			TEST_MIGRATION_DATABASE_URL: testDatabase.url,
 			// A redis queue would need a second Redis, on TEST_REDIS_URL.
 			QUEUE_DRIVER: 'sync',
-			...(profile.tenancy === 'rls'
+			...(profile.workspaces
 				? { TEST_OPERATIONS_DATABASE_URL: login(app.env.OPERATIONS_DATABASE_URL) }
 				: {}),
 		};
@@ -278,7 +278,7 @@ function describeScaffoldedApps(
 	tests: (project: ReturnType<typeof scaffoldedApp>) => void,
 ): void {
 	for (const profile of PROFILES) {
-		describe(`${subject} in a generated ${profile.frontend} app, tenancy ${profile.tenancy}`, () => {
+		describe(`${subject} in a generated ${profile.frontend} app, workspaces ${profile.workspaces}`, () => {
 			tests(scaffoldedApp(profile));
 		});
 	}

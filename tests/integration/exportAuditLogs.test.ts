@@ -28,7 +28,7 @@ async function createPendingAudit(
 ): Promise<number> {
 	return runSql(async (selected) => {
 		const [created] = await selected.execute<{ id: number }>({
-			text: "INSERT INTO audit_log(user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES(1,$1,'task',$2,$3::jsonb,1,NOW()) RETURNING id",
+			text: "INSERT INTO audit_log(user_id,action,subject_type,subject_id,payload,workspace_id,created_at) VALUES(1,$1,'task',$2,$3::jsonb,1,NOW()) RETURNING id",
 			params: [action, subjectId, { title }],
 		});
 
@@ -166,16 +166,13 @@ describe('createAuditExporter', () => {
 				params: [],
 				text: `CREATE TEMP TABLE audit_log (
       id SERIAL PRIMARY KEY,user_id BIGINT,action TEXT,subject_type TEXT,subject_id BIGINT,
-      payload JSONB,tenant_id BIGINT,created_at TIMESTAMPTZ,exported_at TIMESTAMPTZ,
+      payload JSONB,workspace_id BIGINT,created_at TIMESTAMPTZ,exported_at TIMESTAMPTZ,
       trace_id TEXT,ip_address TEXT,user_agent TEXT,checksum TEXT)`,
 			}),
 		);
 	});
 
 	test('releases its own RLS transaction before the outbound HTTP boundary', async () => {
-		const previousTenancy = process.env.TENANCY_DRIVER;
-
-		process.env.TENANCY_DRIVER = 'rls';
 		expect(databaseUrl).toBeDefined();
 
 		if (!databaseUrl) {
@@ -216,12 +213,6 @@ describe('createAuditExporter', () => {
 			expect(observed).toEqual({ transaction: false, connection: false, idleInTransaction: false });
 		} finally {
 			await observer.close();
-
-			if (previousTenancy === undefined) {
-				delete process.env.TENANCY_DRIVER;
-			} else {
-				process.env.TENANCY_DRIVER = previousTenancy;
-			}
 		}
 	});
 

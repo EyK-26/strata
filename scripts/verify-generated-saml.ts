@@ -16,12 +16,9 @@ import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers
 
 import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
-const tenancy = process.argv[2];
-
-assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
-const fixture = await createGeneratedSecurityApp(tenancy, ['--saml']);
+const fixture = await createGeneratedSecurityApp(true, ['--saml']);
 
 await encryptAccountEmails(fixture.app);
 
@@ -58,7 +55,6 @@ try {
 		APP_URL: origin,
 		SAML_ACS_URL: destination,
 		FRONTEND_MODE: 'react',
-		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-saml-pepper',
@@ -146,19 +142,17 @@ try {
 
 	assert.ok(boot.server);
 	assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
-	let invokeReadback = boot.invoke;
 
-	if (tenancy === 'rls') {
-		const command = await bootGeneratedApp(fixture.app, { migrate: false, mode: 'command' });
+	const command = await bootGeneratedApp(fixture.app, { migrate: false, mode: 'command' });
 
-		stopReadback = async () =>
-			assert.equal(
-				(await command.application.stop({ reason: 'SAML readback complete' })).successful,
-				true,
-			);
-		assert.ok(command.operations, 'RLS fixture readback requires the operations capability');
-		invokeReadback = command.operations;
-	}
+	stopReadback = async () =>
+		assert.equal(
+			(await command.application.stop({ reason: 'SAML readback complete' })).successful,
+			true,
+		);
+	const invokeReadback = command.operations;
+
+	assert.ok(invokeReadback, 'RLS fixture readback requires the operations capability');
 
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) =>
 		invokeReadback(
@@ -542,5 +536,5 @@ if (failures.length > 1) {
 }
 
 console.log(
-	`Packed ${tenancy} SAML passed: signed cross-site ACS, persisted sessions/JIT/SQL replay, MFA, rejected response/state and feature gates.`,
+	`Packed SAML with workspaces passed: signed cross-site ACS, persisted sessions/JIT/SQL replay, MFA, rejected response/state and feature gates.`,
 );

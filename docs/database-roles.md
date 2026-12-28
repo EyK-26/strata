@@ -1,6 +1,6 @@
 # Database roles
 
-In production the application connects as a login that cannot change the schema. You create the logins.
+In production the application connects as a login that cannot change the schema.
 
 | Login      | Setting                   | Rights                                                                            |
 | ---------- | ------------------------- | --------------------------------------------------------------------------------- |
@@ -12,7 +12,7 @@ Never give the server or workers the owner URL.
 
 ## Create the logins
 
-Run this as a cluster administrator, then set each password with your provider's tools. Skip the operations login without workspaces.
+Run this as a cluster administrator, then set each password with your provider's tools.
 
 ```sql
 CREATE ROLE shop_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
@@ -37,24 +37,24 @@ Every `migrate` grants the runtime login its rights. With `APP_ENV=production` i
 
 ```sql
 GRANT USAGE ON SCHEMA public TO shop_operations;
-GRANT SELECT (id, slug, status) ON public.tenant TO shop_operations;
+GRANT SELECT (id, slug, status) ON public.workspaces TO shop_operations;
 ```
 
 Add what you use:
 
-| For                                         | Grant to `shop_operations`                                                                                                                                                                                                       |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed jobs                                 | `SELECT, INSERT, UPDATE, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                            |
-| [Schedule](schedule.md)                     | `SELECT, INSERT, UPDATE ON scheduled_run`                                                                                                                                                                                        |
-| Durable events                              | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                                                                                      |
-| [Pruning](schedule.md#built-in-tasks)       | `SELECT, UPDATE, DELETE` on `sessions`, `api_tokens`, `auth_one_time_tokens`, `auth_passkey_challenges`, `strata_outbox_event`, `failed_job`, `webhook_deliveries`, `stripe_webhook_event`; `SELECT ON strata_outbox_delivery`   |
-| `outbox:forget`                             | `UPDATE, DELETE ON strata_outbox_event`; `DELETE ON strata_outbox_delivery`                                                                                                                                                      |
-| [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                              |
-| [Audit export](audit.md)                    | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                                                                                       |
-| `workspace:create`                          | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`; with `--owner`, `SELECT (id, email, email_lookup, is_active) ON users` and `INSERT, SELECT (user_id) ON workspace_memberships`                                     |
-| First administrator                         | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships`                                                              |
-| The server and workers, with `encryptEmail` | `SELECT (id, email, email_lookup) ON users`                                                                                                                                                                                      |
-| [Encryption rotation](encryption.md)        | `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, email_lookup, mfa_secret) ON users`; `SELECT (id, tenant_id, secret), UPDATE (secret) ON webhooks`; `SELECT, UPDATE` on each of your tables with encrypted columns |
+| For                                         | Grant to `shop_operations`                                                                                                                                                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed jobs                                 | `SELECT, INSERT, UPDATE, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                               |
+| [Schedule](schedule.md)                     | `SELECT, INSERT, UPDATE ON scheduled_run`                                                                                                                                                                                           |
+| Durable events                              | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                                                                                         |
+| [Pruning](schedule.md#built-in-tasks)       | `SELECT, UPDATE, DELETE` on `sessions`, `api_tokens`, `auth_one_time_tokens`, `auth_passkey_challenges`, `strata_outbox_event`, `failed_job`, `webhook_deliveries`, `stripe_webhook_event`; `SELECT ON strata_outbox_delivery`      |
+| `outbox:forget`                             | `UPDATE, DELETE ON strata_outbox_event`; `DELETE ON strata_outbox_delivery`                                                                                                                                                         |
+| [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                                 |
+| [Audit export](audit.md)                    | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                                                                                          |
+| `workspace:create`                          | `INSERT (slug) ON workspaces`; `USAGE ON SEQUENCE workspaces_id_seq`; with `--owner`, `SELECT (id, email, email_lookup, is_active) ON users` and `INSERT, SELECT (user_id) ON workspace_memberships`                                |
+| First administrator                         | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships`                                                                 |
+| The server and workers, with `encryptEmail` | `SELECT (id, email, email_lookup) ON users`                                                                                                                                                                                         |
+| [Encryption rotation](encryption.md)        | `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, email_lookup, mfa_secret) ON users`; `SELECT (id, workspace_id, secret), UPDATE (secret) ON webhooks`; `SELECT, UPDATE` on each of your tables with encrypted columns |
 
 Grant again after you recreate a table. `bun strata doctor` warns about missing failed-job, schedule, event and pruning grants; a refused command names the table and login.
 
@@ -62,9 +62,9 @@ Grant again after you recreate a table. `bun strata doctor` warns about missing 
 
 Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every table, plus its sequences. It never grants `CREATE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`.
 
-With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant`, `failed_job` and `scheduled_run`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
+With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `workspaces`, `failed_job` and `scheduled_run`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
 
-The runtime login may also run `strata_create_workspace`, as it cannot write `tenant`. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
+The runtime login may also run `strata_create_workspace`, as it cannot write `workspaces`. The function creates up to 10 workspaces for any active account id it is given: the database does not know who is signed in, so code that can run SQL as this login can choose the owner. `services.workspaces.create` always names the signed-in account.
 
 ## Startup checks
 

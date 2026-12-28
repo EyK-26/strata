@@ -155,7 +155,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const auth = new CookieSessionAuthManager(store, (sessionUser) => ({
@@ -194,14 +194,14 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const auth = createCookieSessionAuthManager({
 				selected: database,
 				policy,
 				production: false,
-				rls: false,
+				workspaces: false,
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 			});
@@ -236,7 +236,7 @@ describe('CookieSessionGuard', () => {
 				selected: database,
 				policy,
 				production: false,
-				rls: false,
+				workspaces: false,
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 			});
@@ -287,7 +287,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: true,
+				workspaces: true,
 			});
 
 			const auth = new CookieSessionAuthManager(store);
@@ -325,7 +325,7 @@ describe('CookieSessionGuard', () => {
 				selected: database,
 				policy,
 				production: false,
-				rls: false,
+				workspaces: false,
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 			});
@@ -376,7 +376,7 @@ describe('CookieSessionGuard', () => {
 				selected: database,
 				policy,
 				production: false,
-				rls: false,
+				workspaces: false,
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 				mapUser: (sessionUser) => ({
@@ -428,7 +428,7 @@ describe('CookieSessionGuard', () => {
 				selected: database,
 				policy,
 				production: false,
-				rls: false,
+				workspaces: false,
 				secret: 'session-secret',
 			});
 
@@ -456,7 +456,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const sessionId = await store.create(user, {
@@ -492,7 +492,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const keep = await store.create(user, { userAgent: 'ThisDevice/1.0' });
@@ -523,7 +523,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const cookie = store.cookieHeader(await store.create(user)).split(';')[0] ?? '';
@@ -567,7 +567,7 @@ describe('CookieSessionGuard', () => {
 					policy,
 					secret: 'session-secret',
 					production: false,
-					rls: false,
+					workspaces: false,
 				});
 
 				const auth = new CookieSessionAuthManager(store);
@@ -605,7 +605,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const auth = new CookieSessionAuthManager(store);
@@ -651,7 +651,7 @@ describe('CookieSessionGuard', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			for (const state of states) {
@@ -712,12 +712,12 @@ describe('CookieSessionGuard', () => {
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 				production: false,
-				rls: true,
+				workspaces: true,
 			});
 
 			await auth.signIn(user);
 			expect(calls).toContain('begin');
-			expect(calls.some((line) => line.includes("set_config('app.bypass_identifier'"))).toBe(true);
+			expect(calls.some((line) => line.includes("set_config('app.account_identifier'"))).toBe(true);
 			expect(
 				calls.some((line) => line.startsWith('tx:') && line.includes('INSERT INTO sessions')),
 			).toBe(true);
@@ -763,7 +763,7 @@ describe('CookieSessionStore boundaries', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const cookie = store.cookieHeader('sid').split(';')[0];
@@ -804,7 +804,7 @@ describe('CookieSessionStore boundaries', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			const cookie = store.cookieHeader('sid').split(';')[0];
@@ -837,7 +837,7 @@ describe('CookieSessionStore boundaries', () => {
 				policy,
 				secret: 'session-secret',
 				production: true,
-				rls: false,
+				workspaces: false,
 			});
 
 			const set = store.cookieHeader('sid');
@@ -851,7 +851,7 @@ describe('CookieSessionStore boundaries', () => {
 				policy,
 				secret: 'session-secret',
 				production: true,
-				rls: false,
+				workspaces: false,
 				cookieName: 'Secure_session',
 			});
 
@@ -894,7 +894,7 @@ describe('CookieSessionStore boundaries', () => {
 				policy,
 				secret: 'session-secret',
 				production: false,
-				rls: false,
+				workspaces: false,
 			});
 
 			await store.destroyAllSessions(41);
@@ -913,7 +913,7 @@ describe('CookieSessionStore boundaries', () => {
 					policy,
 					secret: '',
 					production: false,
-					rls: false,
+					workspaces: false,
 				}),
 			).toThrow('An explicit session secret is required.');
 		});
@@ -933,7 +933,7 @@ test('scoped session cookies preserve the absolute expiry and detect changes to 
 				policy,
 				secret: 'session-secret',
 				production: true,
-				rls: false,
+				workspaces: false,
 			});
 
 			const user = {

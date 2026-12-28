@@ -131,18 +131,18 @@ type ExecutionActor =
 	| { readonly kind: 'system'; readonly policy: string };
 
 /**
- * The tenant an execution acts for, by identity only. The runtime resolves the full tenant
- * from the application's tenant source where it needs one; envelopes never carry copies of
- * mutable tenant data such as the slug.
+ * The workspace an execution acts for, by identity only. The runtime resolves the full workspace
+ * from the application's workspace source where it needs one; envelopes never carry copies of
+ * mutable workspace data such as the slug.
  */
-interface TenantRef {
+interface WorkspaceRef {
 	readonly id: number;
 }
 
 interface ExecutionEnvelopeFields {
 	readonly externalId?: string;
 	readonly metadata?: ApplicationConfig;
-	readonly tenant?: TenantRef;
+	readonly workspace?: WorkspaceRef;
 	readonly signal?: AbortSignal;
 	readonly deadlineAtMs?: number;
 }
@@ -229,6 +229,6 @@ export type {
 	ResourcePhase,
 	ResourceSpec,
 	StopResult,
-	TenantRef,
+	WorkspaceRef,
 	TransportDefinition,
 };

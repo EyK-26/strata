@@ -472,13 +472,13 @@ describe('uniqueFieldError', () => {
 
 	test.each([
 		[{ detail: 'Key (slug)=(a) already exists.' }, ['slug']],
-		[{ detail: 'Key (tenant_id, slug)=(1, a) already exists.' }, ['slug']],
+		[{ detail: 'Key (workspace_id, slug)=(1, a) already exists.' }, ['slug']],
 		[{ detail: 'Key ("order")=(1) already exists.' }, ['order']],
 		// Row-level security leaves the detail out.
 		[{ constraint: 'products_slug_key' }, ['slug']],
-		[{ constraint: 'products_tenant_id_slug_key' }, ['slug']],
+		[{ constraint: 'products_workspace_id_slug_key' }, ['slug']],
 		[{ constraint: 'idx_products_slug_unique' }, ['slug']],
-		[{ constraint: 'idx_products_tenant_id_name_unique' }, ['name']],
+		[{ constraint: 'idx_products_workspace_id_name_unique' }, ['name']],
 		[{ detail: 'Key (slug, name)=(a, b) already exists.' }, []],
 		[{ detail: 'Key (sku)=(a) already exists.' }, []],
 		[{ detail: 'Key (lower(slug))=(a) already exists.' }, []],

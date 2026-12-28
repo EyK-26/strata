@@ -17,7 +17,7 @@ describe('cacheTagsForModelWrite', () => {
 		]);
 	});
 
-	test('adds project tags when an organization is deleted', () => {
+	test('adds project tags when a workspace is deleted', () => {
 		expect(cacheTagsForModelWrite('organization', 'deleted', modules)).toEqual([
 			'organizations',
 			'reports',

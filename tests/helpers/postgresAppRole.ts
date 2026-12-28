@@ -1,9 +1,12 @@
-import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
+import {
+	type LivePostgresRole,
+	POSTGRES_RUNTIME_ROLE_SQL,
+} from '#core/workspace/enableWorkspaceRls';
 import {
 	grantPostgresAppRolePrivileges,
 	postgresAppRoleCreateSql,
 	type PostgresSql,
-} from '#core/tenant/postgresAppRole';
+} from '#core/workspace/postgresAppRole';
 
 /** The restricted role and its grants on the connection's database, as `migrate` leaves them. */
 export async function ensurePostgresAppRole(

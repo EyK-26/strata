@@ -37,7 +37,7 @@ class User extends defineModel({
 }) {}
 
 function directory(options: {
-	rls: boolean;
+	workspaces: boolean;
 	encryptEmail?: boolean;
 	mfa?: boolean;
 	passkeys?: boolean;
@@ -87,11 +87,11 @@ function fakeBoot(
 				policy: {
 					run: (
 						_selected: unknown,
-						scope: { kind: string; tenantId: number },
+						scope: { kind: string; workspaceId: number },
 						run: (db: typeof session) => unknown,
 					) => {
-						expect(scope.kind).toBe('tenant');
-						expect(envelope.tenant?.id).toBe(scope.tenantId);
+						expect(scope.kind).toBe('workspace');
+						expect(envelope.workspace?.id).toBe(scope.workspaceId);
 
 						return run(session);
 					},
@@ -130,7 +130,7 @@ test('MFA recovery uses the operations role and discards the old credential epoc
 
 	await resetAccountMfa(
 		{
-			accounts: directory({ rls: true, mfa: true }),
+			accounts: directory({ workspaces: true, mfa: true }),
 			environment: { APP_ENV: 'local' },
 			boot: fixture.boot,
 		},
@@ -156,21 +156,21 @@ describe('initial admin provisioning', () => {
 
 			await expect(
 				provisionInitialAdmin(
-					{ accounts: directory({ rls: true, mfa: true }), environment, boot: fake.boot },
-					{ ...admin, tenantId: 1, localMfa: true },
+					{ accounts: directory({ workspaces: true, mfa: true }), environment, boot: fake.boot },
+					{ ...admin, workspaceId: 1, localMfa: true },
 				),
 			).rejects.toThrow('only in a local or test environment');
 			expect(fake.booted).toHaveLength(0);
 		},
 	);
 
-	test('without tenancy it claims, checks and inserts through the runtime authority', async () => {
+	test('without workspaces it claims, checks and inserts through the runtime authority', async () => {
 		const fake = fakeBoot({});
 
 		await provisionInitialAdmin(
-			{ accounts: directory({ rls: false }), environment: plaintext, boot: fake.boot },
+			{ accounts: directory({ workspaces: false }), environment: plaintext, boot: fake.boot },
 			// Without workspaces the named one is not stored.
-			{ ...admin, tenantId: 9 },
+			{ ...admin, workspaceId: 9 },
 		);
 
 		expect(fake.booted).toEqual([true]);
@@ -197,9 +197,9 @@ describe('initial admin provisioning', () => {
 		expect(fake.disposed()).toBe(1);
 	});
 
-	test('with tenancy it writes through operations into the named tenant and makes the admin its owner', async () => {
+	test('with workspaces it writes through operations into the named workspace and makes the admin its owner', async () => {
 		const fake = fakeBoot({
-			'FROM tenant': [{ id: 4 }],
+			'FROM workspaces': [{ id: 4 }],
 			'INSERT INTO users (': [{ id: 1 }],
 			'INSERT INTO workspace_memberships': [{ user_id: 1 }],
 		});
@@ -208,23 +208,23 @@ describe('initial admin provisioning', () => {
 
 		await provisionInitialAdmin(
 			{
-				accounts: directory({ rls: true, encryptEmail: true }),
+				accounts: directory({ workspaces: true, encryptEmail: true }),
 				environment,
 				boot: fake.boot,
 			},
-			{ ...admin, tenantId: 4 },
+			{ ...admin, workspaceId: 4 },
 		);
 
 		expect(fake.authorities.map(({ authority }) => authority)).toEqual(['operations']);
 		const texts = fake.statements.map(({ text }) => text);
 
 		expect(texts[2]).toBe('SELECT id FROM users WHERE email_lookup = $1');
-		expect(texts[3]).toBe('SELECT id FROM tenant WHERE id = $1');
+		expect(texts[3]).toBe('SELECT id FROM workspaces WHERE id = $1');
 		expect(texts[4]).toBe(
 			'INSERT INTO users (name, email, password, is_admin, email_lookup) VALUES ($1, $2, $3, $4, $5) RETURNING id',
 		);
 		expect(texts[5]).toContain(
-			'INSERT INTO workspace_memberships (tenant_id, user_id, role, status)',
+			'INSERT INTO workspace_memberships (workspace_id, user_id, role, status)',
 		);
 		const [, email, , , lookup] = fake.statements[4]?.params ?? [];
 
@@ -247,31 +247,31 @@ describe('initial admin provisioning', () => {
 			false,
 		],
 		['The workspace does not exist.', {}, true],
-		['Initial workspace membership is missing.', { 'FROM tenant': [{ id: 1 }] }, true],
+		['Initial workspace membership is missing.', { 'FROM workspaces': [{ id: 1 }] }, true],
 	] as const) {
 		test(`refuses inside the transaction: ${refusal}`, async () => {
 			const fake = fakeBoot(rows);
 
 			await expect(
 				provisionInitialAdmin(
-					{ accounts: directory({ rls }), environment: plaintext, boot: fake.boot },
-					{ ...admin, tenantId: 1 },
+					{ accounts: directory({ workspaces: rls }), environment: plaintext, boot: fake.boot },
+					{ ...admin, workspaceId: 1 },
 				),
 			).rejects.toThrow(refusal);
 			expect(fake.disposed()).toBe(1);
 		});
 	}
 
-	test('with tenancy and no operations authority it refuses before any statement', async () => {
+	test('with workspaces and no operations authority it refuses before any statement', async () => {
 		const fake = fakeBoot({}, { operations: false });
 
 		await expect(
 			provisionInitialAdmin(
-				{ accounts: directory({ rls: true }), environment: plaintext, boot: fake.boot },
-				{ ...admin, tenantId: 1 },
+				{ accounts: directory({ workspaces: true }), environment: plaintext, boot: fake.boot },
+				{ ...admin, workspaceId: 1 },
 			),
 		).rejects.toThrow(
-			'RLS initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.',
+			'With workspaces, initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.',
 		);
 		expect(fake.statements).toEqual([]);
 		expect(fake.disposed()).toBe(1);
@@ -284,7 +284,7 @@ describe('workspace commands', () => {
 	const workspace = { id: 7, slug: 'north-east' };
 
 	const records = {
-		'INSERT INTO tenant': [workspace],
+		'INSERT INTO workspaces': [workspace],
 		'INSERT INTO users': [{ id: 20 }],
 		'INSERT INTO workspace_memberships': [{ user_id: 20 }],
 	};
@@ -292,7 +292,7 @@ describe('workspace commands', () => {
 	test('the workspace command checks its slug and writes through the operations role', async () => {
 		const fake = fakeBoot(records);
 
-		const command = { boot: fake.boot, accounts: directory({ rls: true }), environment };
+		const command = { boot: fake.boot, accounts: directory({ workspaces: true }), environment };
 
 		expect(await createWorkspace(command, 'north-east')).toEqual(workspace);
 		expect(fake.disposed()).toBe(1);
@@ -315,16 +315,16 @@ describe('workspace commands', () => {
 	test('an owner is an existing account, joined in the same transaction', async () => {
 		const fake = fakeBoot(records);
 
-		const command = { boot: fake.boot, accounts: directory({ rls: true }), environment };
+		const command = { boot: fake.boot, accounts: directory({ workspaces: true }), environment };
 
 		expect(await createWorkspace(command, 'north-east', 'Owner@example.test')).toEqual(workspace);
 		expect(fake.statements.map(({ text }) => text.trim().split(/\s+/)[2])).toEqual([
-			'tenant',
+			'workspaces',
 			'workspace_memberships',
 		]);
 		expect(fake.statements[1]?.params).toEqual([workspace.id, 'owner@example.test']);
 
-		const unknown = fakeBoot({ 'INSERT INTO tenant': [workspace] });
+		const unknown = fakeBoot({ 'INSERT INTO workspaces': [workspace] });
 
 		await expect(
 			createWorkspace({ ...command, boot: unknown.boot }, 'north-east', 'nobody@example.test'),
@@ -334,9 +334,13 @@ describe('workspace commands', () => {
 	test('local administrator enrollment returns the same factor stored under encryption', async () => {
 		const fake = fakeBoot({});
 
-		const config = { environment, boot: fake.boot, accounts: directory({ rls: false, mfa: true }) };
+		const config = {
+			environment,
+			boot: fake.boot,
+			accounts: directory({ workspaces: false, mfa: true }),
+		};
 
-		const withoutMfa = { ...config, accounts: directory({ rls: false, mfa: false }) };
+		const withoutMfa = { ...config, accounts: directory({ workspaces: false, mfa: false }) };
 
 		await expect(provisionInitialAdmin(withoutMfa, { ...admin, localMfa: true })).rejects.toThrow(
 			'active application MFA',
@@ -349,7 +353,7 @@ describe('workspace commands', () => {
 			runInitialAdminCommand(
 				{ email: admin.email, name: admin.name, localMfa: true },
 				{
-					tenantRequired: false,
+					workspaceRequired: false,
 					input: passwordInput(),
 					provision: (input) => provisionInitialAdmin(withoutMfa, input),
 				},
@@ -376,11 +380,14 @@ describe('workspace commands', () => {
 		const config = {
 			environment,
 			boot: fake.boot,
-			accounts: directory({ rls: false, mfa: true, passkeys: true }),
+			accounts: directory({ workspaces: false, mfa: true, passkeys: true }),
 		};
 
 		await expect(
-			resetAccountMfa({ ...config, accounts: directory({ rls: false, mfa: false }) }, admin.email),
+			resetAccountMfa(
+				{ ...config, accounts: directory({ workspaces: false, mfa: false }) },
+				admin.email,
+			),
 		).rejects.toThrow('no MFA enrollment');
 		expect(fake.booted).toHaveLength(0);
 		await resetAccountMfa(config, admin.email);

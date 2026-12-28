@@ -63,8 +63,8 @@ const PROGRAM_SOURCES = new Set([
 	'src/core/security/safeUrl.ts',
 	'src/core/security/stripeWebhook.ts',
 	'src/core/security/webhookSignature.ts',
-	'src/core/tenant/postgresAppRole.ts',
-	'src/core/tenant/publicTenantHost.ts',
+	'src/core/workspace/postgresAppRole.ts',
+	'src/core/workspace/publicWorkspaceHost.ts',
 ]);
 
 /** Errors and refusals whose message is answered to the client. */
@@ -250,10 +250,10 @@ const ENGLISH_ON_PURPOSE: readonly string[] = [
 	'If-Match header is required.',
 	'Resource ETag does not match If-Match.',
 	'Resource ETag matches If-None-Match.',
-	// Tenant headers and their configuration.
-	'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
-	'Tenant header does not match the selected workspace.',
-	'Public tenant host resolver is required.',
+	// Workspace headers and their configuration.
+	'Invalid x-workspace-id header. Expected a positive integer workspace ID.',
+	'Workspace header does not match the selected workspace.',
+	'Public workspace host resolver is required.',
 	'Default workspace is unavailable. Run bun strata migrate locally or bun strata migrate --test for the test database.',
 	// Stripe webhooks: the client is a program.
 	'Invalid Stripe JSON.',

@@ -17,13 +17,13 @@ import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import type { BufferedLogSink, LogWriter } from '#core/logging/logger';
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
-import type { QueueTenantResolver } from '#core/queue/queueServices';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
 import { AuthEvents } from '#core/security/securityEvents';
 import { resolveStorageConfig } from '#core/storage/storage';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { resolveTracingEndpoint } from '#core/tracing/tracingMiddleware';
+import type { WorkspaceSelection } from '#core/workspace/publicWorkspaceHost';
+import type { WorkspaceResolver } from '#core/workspace/requestWorkspace';
 
 import {
 	accountMailMaxPending,
@@ -37,9 +37,9 @@ import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { resolveOperationsDatabase } from '../operationsDatabase';
 import { assertRuntimeConnection, suppliedEnvironment } from '../resolvedDatabase';
 import { assertProductionSecrets } from '../secretsGuard';
-import { createPrivilegedTenantResolver } from '../tenantResolution';
 import { assertTestMigrationLogin, selectedTestDatabase } from '../testDatabase';
 import { createWorkspaceOrigin, type WorkspaceOrigin } from '../workspaceOrigin';
+import { createPrivilegedWorkspaceResolver } from '../workspaceResolution';
 
 import type { BootMode, BootstrapOptions } from './boot';
 import { selectedCapabilities, unmetCapabilities } from './capabilities';
@@ -49,11 +49,11 @@ import { createApplicationLogging } from './logging';
 import { type ApplicationPersistence, createApplicationPersistence } from './persistence';
 import { bootProfile } from './profiles';
 import type { BootDefinition, ResolvedDefinition } from './resolvedDefinition';
-import { createTenantHosts, resolveApplicationHostname } from './tenantHosts';
+import { createWorkspaceHosts, resolveApplicationHostname } from './workspaceHosts';
 
 /** The definition's defaults under what the caller supplied, and its choices over it. */
 export function resolveBootEnvironment(
-	definition: Pick<BootDefinition, 'name' | 'tenancy' | 'frontend'>,
+	definition: Pick<BootDefinition, 'name' | 'frontend'>,
 	environment: Readonly<Record<string, string | undefined>>,
 ) {
 	const supplied = suppliedEnvironment(environment);
@@ -65,7 +65,6 @@ export function resolveBootEnvironment(
 		APP_KEY_PREFIX: definition.name,
 		...supplied,
 		FRONTEND_MODE: definition.frontend,
-		TENANCY_DRIVER: definition.tenancy,
 	});
 
 	return { env, supplied, production: isProductionEnv(env) };
@@ -101,18 +100,10 @@ export function resolveBootConfiguration(
 		customMail: definition.mail !== undefined,
 		customStorage: definition.storage !== undefined,
 		auth: definition.signIn,
-		requireOperations: true,
+		workspaces: definition.workspaces,
 	});
 
 	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
-
-	if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
-		const shown = displayableValue(supplied.TENANCY_DRIVER);
-
-		throw new TypeError(
-			`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
-		);
-	}
 
 	if (supplied.FRONTEND_MODE && supplied.FRONTEND_MODE !== definition.frontend) {
 		const shown = displayableValue(supplied.FRONTEND_MODE);
@@ -127,7 +118,7 @@ export function resolveBootConfiguration(
 	const serviceConfig = resolveApplicationServiceConfig(
 		env,
 		definition.root,
-		definition.cache.tenantScoped,
+		definition.cache.workspaceScoped ?? definition.workspaces,
 	);
 
 	const responsePolicy = resolveHttpResponsePolicy(env);
@@ -144,7 +135,7 @@ export function resolveBootConfiguration(
 
 	const hostname = resolveApplicationHostname(config.appUrl, {
 		production,
-		subdomains: definition.tenants?.subdomains === true,
+		subdomains: definition.workspaceOptions.subdomains === true,
 	});
 
 	const dbOptions = resolveDatabaseOptions(env);
@@ -155,9 +146,9 @@ export function resolveBootConfiguration(
 		assertTestMigrationLogin(testUrl, env);
 	}
 
-	assertRuntimeConnection(env, dbOptions);
+	assertRuntimeConnection(env, dbOptions, definition.workspaces);
 
-	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
+	const privileged = resolveOperationsDatabase(env, dbOptions, definition.workspaces);
 
 	validateApplicationDriverSettings(env, definition);
 
@@ -194,7 +185,7 @@ export type ApplicationServiceConfig = Readonly<{
 export function resolveApplicationServiceConfig(
 	env: Readonly<Record<string, string | undefined>>,
 	root: string,
-	tenantScoped?: boolean,
+	workspaceScoped: boolean,
 ): ApplicationServiceConfig {
 	const retryPolicy = resolveQueueConfig(env);
 
@@ -211,9 +202,7 @@ export function resolveApplicationServiceConfig(
 			...env,
 			STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
 		}),
-		cacheOptions: cacheStoreOptionsFromEnvironment(env, {
-			tenantScoped,
-		}),
+		cacheOptions: cacheStoreOptionsFromEnvironment(env, workspaceScoped),
 		redisUrl: env.REDIS_URL,
 	});
 }
@@ -246,10 +235,10 @@ export interface Configured extends ReturnType<typeof resolveBootConfiguration> 
 	readonly persistence: ApplicationPersistence;
 	/** The second connection of an application with workspaces, and its session. */
 	readonly operationsDatabase: DatabaseDefinition['operations'];
-	readonly tenantHosts: PublicTenancyOptions | undefined;
+	readonly workspaceHosts: WorkspaceSelection | undefined;
 	readonly workspaceOrigin: WorkspaceOrigin;
 	/** Reads a workspace by its id before a request has one. */
-	readonly requestTenant: QueueTenantResolver | undefined;
+	readonly requestWorkspace: WorkspaceResolver | undefined;
 	readonly accountMail: ObservedAccountMailDispatcher;
 }
 
@@ -323,11 +312,11 @@ export function configure(
 
 	const persistence = createApplicationPersistence(services, logger, privileged !== undefined);
 
-	const tenantHosts = createTenantHosts({
+	const workspaceHosts = createWorkspaceHosts({
 		hostname,
-		tenants: definition.tenants,
+		workspaces: definition.workspaceOptions,
 		environment: env,
-		invoke: persistence.tenancy,
+		invoke: persistence.workspaceLookup,
 	});
 
 	return Object.freeze({
@@ -349,11 +338,14 @@ export function configure(
 			connection: privileged,
 			token: createServiceToken<DatabaseSession>('app.operations'),
 		},
-		tenantHosts,
-		workspaceOrigin: createWorkspaceOrigin(config.appUrl, tenantHosts),
-		requestTenant:
+		workspaceHosts,
+		workspaceOrigin: createWorkspaceOrigin(config.appUrl, workspaceHosts),
+		requestWorkspace:
 			privileged &&
-			createPrivilegedTenantResolver(persistence.tenancy, definition.tenants?.resolve),
+			createPrivilegedWorkspaceResolver(
+				persistence.workspaceLookup,
+				definition.workspaceOptions.resolve,
+			),
 		accountMail: createAccountMailDispatcher(persistence.run, logger, {
 			maxPending: accountMailMaxPending(env),
 			production,

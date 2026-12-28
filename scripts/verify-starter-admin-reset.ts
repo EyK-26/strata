@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
@@ -9,12 +10,13 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
+const {
+	values: { workspaces },
+} = parseArgs({ options: { workspaces: { type: 'boolean', default: false } } });
 
-assert.ok(tenancy === 'none' || tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, [
+const fixture = await createGeneratedSecurityApp(workspaces, [
 	'--frontend=react',
-	`--tenancy=${tenancy}`,
+	...(workspaces ? ['--workspaces'] : []),
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
@@ -32,7 +34,6 @@ const env = {
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };
 
@@ -74,18 +75,18 @@ import {bootApplication,type BootstrappedApp} from '@getstrata/framework/applica
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const claims=defineTable<{id:number;email:string;provisioned_at:Date|string},'id'>({name:'initial_admin_provisioning',primaryKey:'id',columns:['id','email','provisioned_at']});
-const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
+const workspaces=defineTable<{id:number;slug:string},'id'>({name:'workspaces',primaryKey:'id',columns:['id','slug']});
 let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];let result:unknown;
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
  assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
- const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
- ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
+ const invoke=${workspaces ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
+ ${workspaces ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
  result=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database})=>{
   const inspect=async(selected:Database)=>{
    if(process.argv[2]==='prepare'){
-    const tenant=await selected.table(tenants).findById(1);assert.equal(tenant?.slug,'default');return null;
+    const workspace=await selected.table(workspaces).findById(1);assert.equal(workspace?.slug,'default');return null;
    }
    assert.equal(process.argv[2],'counts');
    const users=selected.model(User);const claimTable=selected.table(claims);
@@ -105,7 +106,7 @@ console.log(JSON.stringify(result));
 `;
 
 async function verifyLocalWorkspace() {
-	if (tenancy !== 'none') {
+	if (workspaces) {
 		await successful(['admin-data-probe.ts', 'prepare']);
 	}
 }
@@ -124,7 +125,7 @@ function provision(email: string) {
 			'--name',
 			'Owned Test Admin',
 			'--password-stdin',
-			...(tenancy === 'none' ? [] : ['--tenant', '1']),
+			...(workspaces ? ['--workspace', '1'] : []),
 		],
 		{ input: 'OwnedQualificationPassword!123\n' },
 	);
@@ -222,5 +223,5 @@ try {
 }
 throwFailures(failures, 'Admin reset verification and cleanup failed.');
 console.log(
-	`PASS postgres/${tenancy}: real admin provisioning, protected rollback, production/staging refusal, explicit local reset and concurrent claim`,
+	`PASS postgres${workspaces ? ' with workspaces' : ''}: real admin provisioning, protected rollback, production/staging refusal, explicit local reset and concurrent claim`,
 );

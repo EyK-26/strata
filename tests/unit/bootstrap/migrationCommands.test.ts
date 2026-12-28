@@ -35,8 +35,8 @@ function expectUntouched(): void {
 	}
 }
 
-const commands = (tenancy: 'none' | 'rls' = 'rls') =>
-	composeMigrationCommands({ directory: '/nonexistent/migrations', tenancy }).commands;
+const commands = (workspaces = true) =>
+	composeMigrationCommands({ directory: '/nonexistent/migrations', workspaces }).commands;
 
 const LOCAL = { APP_ENV: 'local', DATABASE_URL: 'postgres://runtime@db/app' };
 
@@ -48,12 +48,12 @@ const OPERATIONS = ['migrate', 'rollback', 'status', 'fresh', 'withDatabase'] as
 function run(
 	operation: (typeof OPERATIONS)[number],
 	environment: Environment,
-	tenancy: 'none' | 'rls',
+	workspaces: boolean,
 	started: () => void = () => {},
 ) {
 	return operation === 'withDatabase'
-		? commands(tenancy).withDatabase(environment, async () => started())
-		: commands(tenancy)[operation](environment);
+		? commands(workspaces).withDatabase(environment, async () => started())
+		: commands(workspaces)[operation](environment);
 }
 
 describe('rollback confirmation', () => {
@@ -141,15 +141,8 @@ describe('environment resolution', () => {
 
 		const environment = database.connect.mock.calls[0]?.[2]?.environment;
 
-		expect(environment).toEqual({ ...LOCAL, TENANCY_DRIVER: 'rls' });
+		expect(environment).toEqual({ ...LOCAL });
 		expect(Object.isFrozen(environment)).toBe(true);
-	});
-
-	test('the tenancy driver comes from the application, not from the environment', async () => {
-		await expect(
-			commands().status({ ...PRODUCTION, TENANCY_DRIVER: 'none' }),
-		).rejects.toBeInstanceOf(Stopped);
-		expect(database.inspect.mock.calls[0]?.[1].TENANCY_DRIVER).toBe('rls');
 	});
 });
 
@@ -174,48 +167,48 @@ describe('test runs', () => {
 					[
 						'another migration server',
 						{ MIGRATION_DATABASE_URL: 'postgres://owner@production/postgres' },
-						'none',
+						false,
 						'Test migrations must use TEST_MIGRATION_DATABASE_URL',
 					],
 					[
 						'another migration login',
 						{ MIGRATION_DATABASE_URL: 'postgres://other@direct/postgres' },
-						'none',
+						false,
 						'Test migrations must use TEST_MIGRATION_DATABASE_URL',
 					],
-					['no operations login', {}, 'rls', 'explicit OPERATIONS_DATABASE_URL'],
+					['no operations login', {}, true, 'explicit OPERATIONS_DATABASE_URL'],
 				] as const
-			).map(([name, settings, tenancy, message]) => ({
+			).map(([name, settings, workspaces, message]) => ({
 				operation,
 				name,
 				settings,
-				tenancy,
+				workspaces,
 				message,
 			})),
 		),
 	)(
 		'$operation refuses $name before connecting or running its work',
-		async ({ operation, settings, tenancy, message }) => {
+		async ({ operation, settings, workspaces, message }) => {
 			let started = 0;
 
 			await expect(
-				run(operation, { ...selected, ...settings }, tenancy, () => started++),
+				run(operation, { ...selected, ...settings }, workspaces, () => started++),
 			).rejects.toThrow(message);
 			expect(started).toBe(0);
 			expectUntouched();
 		},
 	);
 
-	test.each(['none', 'rls'] as const)(
-		'a selected test database is the only one a %s command names',
-		async (tenancy) => {
+	test.each([false, true])(
+		'a selected test database is the only one a command names, workspaces %s',
+		async (workspaces) => {
 			const environment = testEnvironment(
 				{
 					DATABASE_URL: 'postgres://runtime@db/development',
 					TEST_DATABASE_URL: 'postgres://runtime@db/isolated',
 					TEST_OPERATIONS_DATABASE_URL: 'postgres://operations@db/isolated',
 				},
-				{ tenancy: tenancy === 'rls' ? 'rls' : undefined },
+				{ workspaces: workspaces || undefined },
 			);
 
 			if (!environment) {
@@ -223,7 +216,7 @@ describe('test runs', () => {
 			}
 
 			for (const operation of OPERATIONS) {
-				await expect(run(operation, environment, tenancy)).rejects.toBeInstanceOf(Stopped);
+				await expect(run(operation, environment, workspaces)).rejects.toBeInstanceOf(Stopped);
 			}
 
 			const urls = [

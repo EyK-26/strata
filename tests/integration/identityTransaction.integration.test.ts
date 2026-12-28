@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
-import { resolveTenant } from '#core/tenant/resolveTenant';
-import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
+import { resolveWorkspace } from '#core/workspace/resolveWorkspace';
+import { createIdentifierLookups } from '#core/workspace/scopedDatabasePolicy';
 
 import { runSelectedModelSession } from '../../src/core/database/ormInternal';
 import { User } from '../helpers/accountFlowFixture';
@@ -12,7 +12,7 @@ import { useRlsRequestApplication } from '../helpers/rlsRequestApplication';
 
 // What resolving the identity of a request guarantees under row-level security.
 
-/** Work the application's own tenant hooks do on the request's pool, which holds one connection. */
+/** Work the application's own workspace hooks do on the request's pool, which holds one connection. */
 let onTheSamePool: () => Promise<unknown> = async () => {};
 
 const hooks: string[] = [];
@@ -22,19 +22,19 @@ const fixture = useRlsRequestApplication({
 	poolTimeout: 60,
 	environment: { AUTH_BASIC_ENABLED: 'true' },
 	services: {
-		resolveTenant: async (id) => {
-			hooks.push('tenant');
+		resolveWorkspace: async (id) => {
+			hooks.push('workspace');
 			await onTheSamePool();
 
 			return fixture.invoke(
-				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.tenant' } },
-				({ database }) => resolveTenant(database, id),
+				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.workspace' } },
+				({ database }) => resolveWorkspace(database, id),
 			);
 		},
 	},
 	http: {
-		publicTenancy: {
-			async resolveTenantId() {
+		workspaceSelection: {
+			async resolveWorkspaceId() {
 				hooks.push('host');
 				await onTheSamePool();
 
@@ -79,17 +79,17 @@ async function leftOnTheConnection() {
 	const [row] = await fixture.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture.probe' } },
 		({ database }) =>
-			database.execute<{ tenant: string | null; identifier: string | null }>({
-				text: `SELECT current_setting('app.tenant_id', true) AS tenant,
-          current_setting('app.bypass_identifier', true) AS identifier`,
+			database.execute<{ workspace: string | null; identifier: string | null }>({
+				text: `SELECT current_setting('app.workspace_id', true) AS workspace,
+          current_setting('app.account_identifier', true) AS identifier`,
 				params: [],
 			}),
 	);
 
-	return { tenant: row?.tenant ?? '', identifier: row?.identifier ?? '' };
+	return { workspace: row?.workspace ?? '', identifier: row?.identifier ?? '' };
 }
 
-const clean = { tenant: '', identifier: '' };
+const clean = { workspace: '', identifier: '' };
 
 /** The role the application connects as, for revoking what one lookup needs. */
 async function runtimeRole() {
@@ -115,7 +115,7 @@ function tables(statements: readonly string[]): string[] {
 	return statements.flatMap((sql) =>
 		[
 			...sql.matchAll(
-				/\b(?:FROM|UPDATE)\s+"?(sessions|api_tokens|users|workspace_memberships|tenant)\b/gi,
+				/\b(?:FROM|UPDATE)\s+"?(sessions|api_tokens|users|workspace_memberships|workspaces)\b/gi,
 			),
 		].map((match) => match[1]?.toLowerCase() ?? ''),
 	);
@@ -153,7 +153,7 @@ describe('a credential is verified before anything it selects is read', () => {
 
 				expect(exchange.result.status).toBe(401);
 				// The host's workspace is read as for an anonymous visitor, whose limit this counts in.
-				expect([...new Set(tables(exchange.statements))]).toEqual([only, 'tenant']);
+				expect([...new Set(tables(exchange.statements))]).toEqual([only, 'workspaces']);
 			}));
 	}
 });
@@ -180,8 +180,8 @@ describe('a change to the account applies to the next request', () => {
 		},
 		{
 			name: 'a suspended workspace',
-			change: "UPDATE tenant SET status = 'suspended' WHERE id = 1",
-			undo: "UPDATE tenant SET status = 'active' WHERE id = 1",
+			change: "UPDATE workspaces SET status = 'suspended' WHERE id = 1",
+			undo: "UPDATE workspaces SET status = 'active' WHERE id = 1",
 			status: { session: 403, bearer: 403 },
 		},
 	];
@@ -338,7 +338,7 @@ describe('the pooled connection and the identifier settings', () => {
 		expect(await leftOnTheConnection()).toEqual(clean);
 	});
 
-	test('each identity statement runs under the identifier of its own lookup, with no tenant', async () => {
+	test('each identity statement runs under the identifier of its own lookup, with no workspace', async () => {
 		await session();
 		const exchange = await fixture.counter.record(session);
 
@@ -351,8 +351,8 @@ describe('the pooled connection and the identifier settings', () => {
 		for (const [index, sql] of exchange.statements.entries()) {
 			const bound = exchange.parameters[index] ?? [];
 
-			if (sql.startsWith("SELECT set_config('app.bypass_identifier'")) {
-				expect(sql).toContain("set_config('app.tenant_id', '', true)");
+			if (sql.startsWith("SELECT set_config('app.account_identifier'")) {
+				expect(sql).toContain("set_config('app.workspace_id', '', true)");
 				identifier = bound[0];
 			} else if (/^(BEGIN|COMMIT)/.test(sql)) {
 				identifier = undefined;
@@ -383,7 +383,7 @@ describe('the pooled connection and the identifier settings', () => {
 			);
 
 			expect(responses.map((response) => response.status)).toEqual(Array(50).fill(200));
-			expect(new Set(hooks)).toEqual(new Set(['host', 'tenant']));
+			expect(new Set(hooks)).toEqual(new Set(['host', 'workspace']));
 		} finally {
 			onTheSamePool = async () => {};
 		}
@@ -410,7 +410,7 @@ test('a credential that no lookup can verify reads the host workspace alone, in 
 
 		expect(exchange.result.status).toBe(401);
 		expect(exchange.statements).toHaveLength(1);
-		expect(tables(exchange.statements)).toEqual(['tenant']);
+		expect(tables(exchange.statements)).toEqual(['workspaces']);
 	}
 });
 

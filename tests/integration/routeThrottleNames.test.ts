@@ -78,7 +78,7 @@ function kernelWith(
 			authenticate: (request) => guest.authenticate(request),
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => null,
+			workspace: async () => null,
 		}),
 		responsePolicy: resolveHttpResponsePolicy({
 			APP_KEY_PREFIX: 'throttle-app',
@@ -88,9 +88,9 @@ function kernelWith(
 			REGISTER_RATE_LIMIT_WINDOW_SECONDS: '90',
 			...environment,
 		}),
-		tenancy: 'none',
+		workspaces: false,
 		production: false,
-		allowTenantDevHeaders: false,
+		allowWorkspaceDevHeaders: false,
 	});
 
 	return createHttpKernel(dependencies);
@@ -107,12 +107,12 @@ const post = (path: string) =>
 const fromClient = (template: string, route: (request: Request) => Response | Promise<Response>) =>
 	enterTransport(route, { template, address: ADDRESS })(post(template));
 
-/** A no-tenancy application establishes its single tenant for every request. */
-const TENANT = { id: 1, slug: 'default' };
+/** An application without workspaces establishes workspace 1 for every request. */
+const WORKSPACE = { id: 1, slug: 'default' };
 
 /** The stored key layout, spelled out independently of the code. */
 function storedKey(prefix: string, routeTemplate: string, identity: string): string {
-	const bucket = JSON.stringify([TENANT.id, 'POST', routeTemplate, identity]);
+	const bucket = JSON.stringify([WORKSPACE.id, 'POST', routeTemplate, identity]);
 
 	return `throttle-app:${prefix}:${createHash('sha256').update(bucket).digest('hex')}`;
 }

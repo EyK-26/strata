@@ -5,7 +5,7 @@ import {
 	type JobAttemptContext,
 	type JobContext,
 	type JobMiddleware,
-	type JobTenantScope,
+	type JobWorkspaceScope,
 	type QueuePriority,
 } from '#core/queue/job';
 import { readJobLimits } from '#core/queue/jobLimits';
@@ -20,7 +20,7 @@ interface JobDefinition<P extends object> {
 	/** How long one attempt may take; without it there is no limit. */
 	readonly timeoutMs?: number;
 	readonly priority?: QueuePriority;
-	readonly tenantScope?: JobTenantScope;
+	readonly workspaceScope?: JobWorkspaceScope;
 	readonly middleware?: readonly JobMiddleware[];
 	readonly handle: (
 		payload: P,
@@ -33,7 +33,7 @@ type DefinedJob<P extends object> = (new () => Job<P>) & { readonly jobName: str
 
 /** Construct a dispatchable job class whose handler receives the application's services. */
 function defineJob<P extends object>(definition: JobDefinition<P>): DefinedJob<P> {
-	const { name, handle, priority, tenantScope } = definition;
+	const { name, handle, priority, workspaceScope } = definition;
 
 	if (typeof name !== 'string' || !name.trim() || typeof handle !== 'function') {
 		throw new TypeError('Job definitions require a nonempty name and a handler.');
@@ -49,7 +49,7 @@ function defineJob<P extends object>(definition: JobDefinition<P>): DefinedJob<P
 		override readonly backoffMs = backoffMs;
 		override readonly timeoutMs = timeoutMs;
 		override readonly priority = priority;
-		override readonly tenantScope = tenantScope;
+		override readonly workspaceScope = workspaceScope;
 		override readonly middleware = middleware;
 
 		override async handle(payload: P, context?: JobContext, execution?: ExecutionContext) {

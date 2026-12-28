@@ -29,7 +29,7 @@ import { csrfOptionsFromEnvironment } from '../helpers/csrf';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
-const defaultTestTenant = {
+const defaultTestWorkspace = {
 	id: 1,
 	slug: 'acme',
 	plan: 'free' as const,
@@ -183,9 +183,9 @@ function createMockDependencies(
 						}),
 					}
 				: {}),
-			tenancy: 'none',
+			workspaces: false,
 			production: false,
-			allowTenantDevHeaders: false,
+			allowWorkspaceDevHeaders: false,
 			metadata: () => ({
 				authenticate: async (request) => {
 					const manager = container.has(CORE_AUTH_TOKEN)
@@ -196,7 +196,7 @@ function createMockDependencies(
 				},
 				memberships: async () => [],
 				workspaceAbilities: () => [],
-				tenant: async (id) => (id === defaultTestTenant.id ? defaultTestTenant : null),
+				workspace: async (id) => (id === defaultTestWorkspace.id ? defaultTestWorkspace : null),
 			}),
 		};
 
@@ -210,4 +210,4 @@ function mockFetch(implementation: (...args: never[]) => unknown): typeof fetch 
 	return implementation as unknown as typeof fetch;
 }
 
-export { createMockCache, createMockDependencies, defaultTestTenant, mockFetch };
+export { createMockCache, createMockDependencies, defaultTestWorkspace, mockFetch };

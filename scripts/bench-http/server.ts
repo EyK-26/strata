@@ -49,9 +49,9 @@ const options: HttpPersistenceOptions = {
 		},
 		{ standardCredentials: true as const },
 	),
-	tenancy: 'none',
+	workspaces: false,
 	production: true,
-	allowTenantDevHeaders: false,
+	allowWorkspaceDevHeaders: false,
 	responsePolicy: {
 		rateLimitPerMinute: 10_000_000,
 		securityHeaders: { production: true, frontendMode: 'api' },

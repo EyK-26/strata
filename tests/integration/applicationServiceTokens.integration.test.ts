@@ -34,7 +34,7 @@ import type { MailSender } from '#core/mail/mailer';
 import { Job, type JobContext, rateLimited, withoutOverlapping } from '#core/queue/job';
 import { JOB_LOCK_TOKEN } from '#core/queue/jobMiddleware';
 import { LocalStorageDriver } from '#core/storage/storage';
-import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { currentWorkspace, runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { composeApplication } from '../../src/bootstrap/application/compose';
 import {
@@ -304,7 +304,7 @@ async function fixture({ providers = [], workspaces: partitioned = false }: Fixt
 					}),
 				],
 			},
-			cache: { tenantScoped: partitioned },
+			cache: { workspaceScoped: partitioned },
 			auth: defineAuth({ model: User, guards: ['api'], mfa: false }),
 		},
 		{ root },
@@ -404,7 +404,7 @@ test('every framework and application token resolves wherever the application ru
 		database.transaction((tx) =>
 			boot.context.container
 				.resolve(OUTBOX_TOKEN)
-				.publish(tx, 'probe.published', {}, { tenantId: null }),
+				.publish(tx, 'probe.published', {}, { workspaceId: null }),
 		),
 	);
 
@@ -448,7 +448,7 @@ test('every listener acts for the workspace of what it listens to', async () => 
 	const acted = (service: string) => {
 		const listener = seenBy.at(-1) ?? '';
 
-		Object.assign(workspaces[listener] ?? {}, { [service]: currentTenant()?.id });
+		Object.assign(workspaces[listener] ?? {}, { [service]: currentWorkspace()?.id });
 	};
 
 	const seenBy: string[] = [];
@@ -494,15 +494,15 @@ test('every listener acts for the workspace of what it listens to', async () => 
 	// The commit is outside the workspace, as that of a request with row-level security is.
 	await boot.invoke({ kind: 'command', actor }, ({ database }) =>
 		database.transaction(async (tx) => {
-			await runWithTenant(workspace, () => tx.model(Note).create({ body: 'x' }));
+			await runWithWorkspace(workspace, () => tx.model(Note).create({ body: 'x' }));
 		}),
 	);
-	await boot.invoke({ kind: 'command', actor, tenant: { id: workspace.id } }, ({ database }) =>
+	await boot.invoke({ kind: 'command', actor, workspace: { id: workspace.id } }, ({ database }) =>
 		database.transaction((tx) =>
-			boot.outbox.publish(tx, 'probe.workspaced', {}, { tenantId: workspace.id }),
+			boot.outbox.publish(tx, 'probe.workspaced', {}, { workspaceId: workspace.id }),
 		),
 	);
-	await runWithTenant(workspace, () =>
+	await runWithWorkspace(workspace, () =>
 		boot.context.container.resolve(EVENTS_TOKEN).dispatch('probe.workspace', {}),
 	);
 	const polling = boot.outboxWorker.start();
@@ -517,7 +517,7 @@ test('every listener acts for the workspace of what it listens to', async () => 
 	const cache = boot.context.container.resolve(CACHE_TOKEN);
 
 	for (const listener of ['model listener', 'event listener', 'durable listener']) {
-		const cached = await runWithTenant(workspace, () => cache.get(`probe:${listener}`));
+		const cached = await runWithWorkspace(workspace, () => cache.get(`probe:${listener}`));
 
 		expect<unknown>({ listener, cached, ...workspaces[listener] }).toEqual({
 			listener,

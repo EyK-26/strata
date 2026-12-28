@@ -108,7 +108,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			}
 
 			await mkdir('src/config', { recursive: true });
-			await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };\n');
+			await writeFile('src/app.ts', 'export default { auth: {}, workspaces: true };\n');
 			await makeResourceCommand('Ticket', '--crud');
 			await makeResourceCommand(
 				'Locker',

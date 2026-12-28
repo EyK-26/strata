@@ -6,24 +6,18 @@ import {
 } from '#core/cache/createCacheStore';
 import { resolveEnv } from '#core/config/envSchema';
 import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
-import { isRlsTenancy } from '#core/tenant/tenancyConfig';
 
 /**
  * The application cache options an environment selects, shared by every construction path.
  *
- * Tenant partitions apply only when tenancy is enabled. A single-tenant application runs
- * HTTP as its one tenant while commands and jobs run outside it, so partitioning would
+ * A workspace has its own part of the cache. An application without workspaces runs
+ * HTTP as workspace 1 while commands and jobs run outside it, so partitioning would
  * split their caches and leave invalidations from one side unseen by the other.
  */
 function cacheStoreOptionsFromEnvironment(
 	env: Readonly<Record<string, string | undefined>>,
-	overrides: Readonly<{ tenantScoped?: boolean }> = {},
+	workspaceScoped: boolean,
 ): Readonly<CreateCacheStoreOptions> {
-	// Read first: an invalid tenancy driver is reported before an unknown cache driver.
-	const rls = isRlsTenancy(env);
-
-	const tenantScoped = overrides.tenantScoped ?? rls;
-
 	const values = resolveEnv(cacheEnvSchema, env);
 
 	return snapshotCacheStoreOptions({
@@ -32,7 +26,7 @@ function cacheStoreOptionsFromEnvironment(
 		maxEntries: values.CACHE_MAX_ENTRIES,
 		redisUrl: env.REDIS_URL || undefined,
 		namespace: cacheNamespace(appKeyPrefix(env)),
-		tenantScoped,
+		workspaceScoped,
 	});
 }
 

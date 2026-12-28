@@ -236,14 +236,17 @@ class HttpKernel {
 			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
 		}
 
-		if (captured.verifiedTenant !== undefined && typeof captured.verifiedTenant !== 'function') {
-			throw new TypeError('Verified tenant routes require a resolver function.');
+		if (
+			captured.verifiedWorkspace !== undefined &&
+			typeof captured.verifiedWorkspace !== 'function'
+		) {
+			throw new TypeError('Verified workspace routes require a resolver function.');
 		}
 
-		const verifiedTenant = captured.verifiedTenant;
+		const verifiedWorkspace = captured.verifiedWorkspace;
 
 		if (
-			verifiedTenant &&
+			verifiedWorkspace &&
 			(identity ||
 				scim ||
 				captured.auth ||
@@ -254,7 +257,7 @@ class HttpKernel {
 				captured.csrf !== 'exempt')
 		) {
 			throw new TypeError(
-				'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+				'Verified workspace routes require exclusive external authentication and explicit CSRF exemption.',
 			);
 		}
 
@@ -301,12 +304,14 @@ class HttpKernel {
 			formCheck: compiled.formCheck,
 			guestRedirect: compiled.guest,
 			limit,
-			verifiedTenant,
+			verifiedWorkspace,
 		});
 
 		const enter = composeMiddleware(
 			...this.responses[format],
-			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
+			...(this.beforeAuthentication && !scim && !verifiedWorkspace
+				? [this.beforeAuthentication]
+				: []),
 			...(scim ?? []),
 		)((request: T, entry: RouteEntry<T>) =>
 			this.requirePersistence()(request, entry, record, admission),

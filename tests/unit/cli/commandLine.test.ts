@@ -47,7 +47,10 @@ test.each([
 	['down --retry 120', accepted({}, { retry: '120' })],
 	['down --retry -1', accepted({}, { retry: '-1' })],
 	['down --retry 1 --retry 2', 'down option --retry was given more than once.'],
-	['db:seed Sales/Demo --tenant 1', accepted({ 'Group/Name': 'Sales/Demo' }, { tenant: '1' })],
+	[
+		'db:seed Sales/Demo --workspace 1',
+		accepted({ 'Group/Name': 'Sales/Demo' }, { workspace: '1' }),
+	],
 	['db:seed a b', 'db:seed received too many arguments.'],
 	['migrate --seed=1', 'migrate option --seed does not take a value; pass --seed on its own.'],
 	['queue:flush-failed', 'queue:flush-failed requires --force.'],

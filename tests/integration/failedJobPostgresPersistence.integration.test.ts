@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import FailedJobService from '#core/queue/failedJobService';
-import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';

@@ -56,7 +56,7 @@ export function readStored(
 export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
 	/** Workspaces and row-level security: an account is written under its own id or address. */
-	readonly rls: boolean;
+	readonly workspaces: boolean;
 	/** `users.email` is an encrypted column, found through `email_lookup`. */
 	readonly encryptEmail?: boolean;
 	/** The users table has the MFA columns (`mfa_secret`, `mfa_enabled`, ...). */
@@ -160,7 +160,7 @@ export interface AccountPersistence {
 
 export function defineAccountDirectory({
 	model: User,
-	rls,
+	workspaces,
 	encryptEmail = false,
 	mfa = false,
 	passkeys = false,
@@ -183,7 +183,7 @@ export function defineAccountDirectory({
 			throw new TypeError('Auth operation requires a validated row identifier.');
 		}
 
-		return rls
+		return workspaces
 			? ports.policy.run(ports.database, { kind: 'identifier', identifier }, work)
 			: ports.database.transaction(work);
 	}
@@ -196,7 +196,7 @@ export function defineAccountDirectory({
 		database: SelectedSession,
 		identifier: number | string,
 		work: () => Promise<T>,
-	): Promise<T> => (rls ? inAccountScope(database, identifier, work) : work());
+	): Promise<T> => (workspaces ? inAccountScope(database, identifier, work) : work());
 
 	/** The columns of a model write: the model layer encrypts an encrypted address. */
 	function emailColumns(email: string, cipher: TableCipher | undefined): AccountEmailColumns {
@@ -393,7 +393,7 @@ export function defineAccountDirectory({
 		inAccount,
 		bindEmails,
 		bindAccounts,
-		rls,
+		workspaces,
 		encryptEmail,
 		schema: Object.freeze({ mfa, passkeys }),
 		models: Object.freeze({ user: User, apiToken: ApiToken, oneTimeToken: AuthOneTimeToken }),

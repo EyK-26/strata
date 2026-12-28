@@ -4,7 +4,7 @@ import type { Flags } from './flags.ts';
 
 const FRONTEND_ANSWERS = { '': 'react', react: 'react', api: 'api' } as const;
 
-const WORKSPACE_ANSWERS = { '': 'none', n: 'none', no: 'none', y: 'rls', yes: 'rls' } as const;
+const WORKSPACE_ANSWERS = { '': false, n: false, no: false, y: true, yes: true } as const;
 
 /**
  * Ask for the directory, the frontend and the workspaces, each only if no flag set it. A
@@ -28,10 +28,7 @@ async function askQuestions(
 	const ask = async (question: string) =>
 		(await terminal.question(question, { signal: ended.signal })).trim();
 
-	async function choose<T extends string>(
-		question: string,
-		answers: Readonly<Record<string, T>>,
-	): Promise<T> {
+	async function choose<T>(question: string, answers: Readonly<Record<string, T>>): Promise<T> {
 		for (;;) {
 			const answer = (await ask(question)).toLowerCase();
 
@@ -68,10 +65,10 @@ async function askQuestions(
 				? 'react'
 				: await choose('React pages or JSON API only? [react/api] (react): ', FRONTEND_ANSWERS));
 
-		const tenancy =
-			flags.tenancy ?? (await choose('Separate workspaces (tenants)? [y/N]: ', WORKSPACE_ANSWERS));
+		const workspaces =
+			flags.workspaces ?? (await choose('Separate workspaces? [y/N]: ', WORKSPACE_ANSWERS));
 
-		return { ...flags, directory, frontend, tenancy };
+		return { ...flags, directory, frontend, workspaces };
 	} catch (error) {
 		if (ended.signal.aborted) {
 			return undefined;

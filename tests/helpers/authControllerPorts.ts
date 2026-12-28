@@ -5,7 +5,7 @@ export const authControllerPorts: BusinessRequestPorts = {
 	auth: establishedAuthReader,
 	established: {
 		auth: { user: null, credentialSource: null },
-		tenant: { id: 1, slug: 'test' },
+		workspace: { id: 1, slug: 'test' },
 		memberships: [],
 	},
 	database: undefined as never,

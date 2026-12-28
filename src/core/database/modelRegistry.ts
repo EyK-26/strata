@@ -4,7 +4,7 @@ import { assertServicePayload } from '../contracts/services';
 import type { AnyServiceToken } from '../contracts/token';
 import { serviceTokenKey } from '../contracts/token';
 import type { FieldEncryptionKeyring } from '../crypto/fieldEncryption';
-import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
+import { createScopedPolicy } from '../workspace/scopedDatabasePolicy';
 
 import { snapshotTable } from './definitionSnapshot';
 import type {
@@ -471,7 +471,7 @@ function createBoundRegistryFactory(
 
 			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
-			const tenant = context.tenant;
+			const workspace = context.workspace;
 
 			const schedule: AfterCommitModelScheduler = async (work, batch) => {
 				if (transaction) {
@@ -583,7 +583,7 @@ function createBoundRegistryFactory(
 					pool: authority.pool,
 					branch: authority.branch,
 					transactional,
-					tenant,
+					workspace,
 					onSession(selected) {
 						return model
 							? modelStatics(selected.model(model.definition.model)).binding
@@ -719,7 +719,7 @@ function createBoundRegistryFactory(
 				configuredPool: configuredPool(authority.pool),
 				transactional,
 				modelSelection,
-				tenant: context.tenant,
+				workspace: context.workspace,
 				signal: context.signal,
 				assertActive: authority.assertActive,
 				run: authority.run,

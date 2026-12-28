@@ -10,7 +10,7 @@ class ProductEntity extends defineModel({
 	table: 'projection_products',
 	fields: {
 		id: field.number(),
-		tenant_id: field.number(),
+		workspace_id: field.number(),
 		title: field.string(),
 		price: field.number(),
 		active: field.boolean(),
@@ -62,7 +62,7 @@ async function fixture(
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE projection_products(id SERIAL PRIMARY KEY,tenant_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active BOOLEAN DEFAULT TRUE,meta JSONB DEFAULT \'{"tags":[]}\',note TEXT,archived_at TEXT)',
+				text: 'CREATE TABLE projection_products(id SERIAL PRIMARY KEY,workspace_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active BOOLEAN DEFAULT TRUE,meta JSONB DEFAULT \'{"tags":[]}\',note TEXT,archived_at TEXT)',
 				params: [],
 			});
 			await db.execute({

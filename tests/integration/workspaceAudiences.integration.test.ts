@@ -29,7 +29,7 @@ import {
 	view,
 } from '../../src/bootstrap/routes';
 import { WebFormRequest } from '../../src/core/http/webFormRequest';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -96,12 +96,12 @@ class ProjectPolicy extends Policy {
 	}
 }
 
-const answer = async ({ visitor, tenant }: Context) => ({
+const answer = async ({ visitor, workspace }: Context) => ({
 	who: visitor ? (visitor.name ?? 'unnamed') : null,
 	role: visitor?.role ?? null,
 	abilities: Boolean(visitor?.abilities?.length),
 	admin: isWorkspaceAdmin(visitor),
-	workspace: tenant.id,
+	workspace: workspace.id,
 	projects: (await Project.query().get()).map((project) => project.get('name')),
 });
 
@@ -274,11 +274,11 @@ function visit(
 		};
 	};
 
-	const member = async (name: string, tenant: number, status = 'active') =>
+	const member = async (name: string, workspace: number, status = 'active') =>
 		fixture.admin.unsafe(
-			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 						SELECT $1, id, 'member', $2 FROM users WHERE name = $3`,
-			[tenant, status, name],
+			[workspace, status, name],
 		);
 
 	const read = async (path: string, headers: Record<string, string>) => {
@@ -326,7 +326,7 @@ function visit(
 
 	const invite = (name: string, expires = '1 day') =>
 		fixture.admin.unsafe(
-			`INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+			`INSERT INTO workspace_invitations (workspace_id, email_lookup, email, role, created_at, expires_at)
 						SELECT 1, email_lookup, email, 'member', now(), now() + $2::interval FROM users WHERE name = $1`,
 			[name, expires],
 		);
@@ -357,7 +357,7 @@ function visit(
 	const owned = async (name: string) =>
 		(
 			await fixture.admin.unsafe(
-				`SELECT t.slug FROM workspace_memberships m JOIN tenant t ON t.id = m.tenant_id
+				`SELECT t.slug FROM workspace_memberships m JOIN workspaces t ON t.id = m.workspace_id
 							JOIN users u ON u.id = m.user_id
 							WHERE u.name = $1 AND m.role = 'owner' AND m.status = 'active' ORDER BY t.id`,
 				[name],
@@ -388,13 +388,13 @@ async function seed(site: ReturnType<typeof visit>) {
 	const { fixture, account, session, token, member } = site;
 
 	await fixture.admin.unsafe(
-		"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'two') ON CONFLICT DO NOTHING",
+		"INSERT INTO workspaces (id, slug) VALUES (1, 'first'), (2, 'two') ON CONFLICT DO NOTHING",
 	);
 	await fixture.admin.unsafe(
-		"INSERT INTO projects (name, tenant_id) VALUES ('mine', 1), ('theirs', 2)",
+		"INSERT INTO projects (name, workspace_id) VALUES ('mine', 1), ('theirs', 2)",
 	);
 	await fixture.admin.unsafe(
-		"INSERT INTO tasks (project_id, tenant_id) SELECT id, 1 FROM projects WHERE name = 'mine'",
+		"INSERT INTO tasks (project_id, workspace_id) SELECT id, 1 FROM projects WHERE name = 'mine'",
 	);
 
 	for (const name of ['ada', 'sue', 'rem', 'olga']) {
@@ -407,12 +407,12 @@ async function seed(site: ReturnType<typeof visit>) {
 	await member('sue', 1, 'suspended');
 	// An owner without a second factor, whose rights are withheld.
 	await fixture.admin.unsafe(
-		`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+		`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 					SELECT 1, id, 'owner', 'active' FROM users WHERE name = 'olga'`,
 	);
 	await member('bob', 2);
 	await fixture.admin.unsafe(
-		`INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
+		`INSERT INTO workspace_removals (workspace_id, user_id, removed_at)
 					SELECT 1, id, now() FROM users WHERE name = 'rem'`,
 	);
 
@@ -489,18 +489,18 @@ async function boot() {
 				`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
 		);
 
-		const rls = resolve(import.meta.dir, '../../src/core/tenant/tenantRlsPolicy.ts');
+		const rls = resolve(import.meta.dir, '../../src/core/workspace/workspaceRlsPolicy.ts');
 
 		await Bun.write(
 			join(root, 'src/db/migrations/0002_projects.ts'),
-			`import { enableTenantRlsSql } from ${JSON.stringify(rls)};\n` +
+			`import { enableWorkspaceRlsSql } from ${JSON.stringify(rls)};\n` +
 				`export default {\n` +
 				`  name: '0002_projects',\n` +
 				`  async up(db) {\n` +
-				`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES tenant(id))');\n` +
-				`    await db.unsafe(enableTenantRlsSql('projects'));\n` +
-				`    await db.unsafe('CREATE TABLE tasks (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, tenant_id INTEGER NOT NULL DEFAULT app_current_tenant_id() REFERENCES tenant(id))');\n` +
-				`    await db.unsafe(enableTenantRlsSql('tasks'));\n` +
+				`    await db.unsafe('CREATE TABLE projects (id SERIAL PRIMARY KEY, name TEXT NOT NULL, workspace_id INTEGER NOT NULL DEFAULT app_current_workspace_id() REFERENCES workspaces(id))');\n` +
+				`    await db.unsafe(enableWorkspaceRlsSql('projects'));\n` +
+				`    await db.unsafe('CREATE TABLE tasks (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, workspace_id INTEGER NOT NULL DEFAULT app_current_workspace_id() REFERENCES workspaces(id))');\n` +
+				`    await db.unsafe(enableWorkspaceRlsSql('tasks'));\n` +
 				`  },\n` +
 				`  async down() {},\n` +
 				`};\n`,
@@ -531,9 +531,8 @@ async function boot() {
 			defineApplication({
 				name: 'test',
 				frontend: 'react',
-				tenancy: 'rls',
 				// Each workspace is served on the subdomain its slug names; `localhost` is workspace 1.
-				tenants: { subdomains: true },
+				workspaces: { subdomains: true },
 				register: {
 					models: [User, Project, Task],
 					policies: [ProjectPolicy, TaskPolicy],
@@ -947,7 +946,7 @@ describe('who a request is on a workspace host', () => {
 
 		const standing = () =>
 			fixture.admin.unsafe(
-				'SELECT user_id, role, status FROM workspace_memberships WHERE tenant_id = 1 ORDER BY user_id',
+				'SELECT user_id, role, status FROM workspace_memberships WHERE workspace_id = 1 ORDER BY user_id',
 			);
 
 		// An invitation older than the account's removal, and one for a suspended member.
@@ -980,7 +979,7 @@ describe('who a request is on a workspace host', () => {
 		const { account, session, post, read, create, owned, environment, fixture } = site;
 
 		// The workspaces above were inserted with their ids.
-		await fixture.admin.unsafe("SELECT setval('tenant_id_seq', 2)");
+		await fixture.admin.unsafe("SELECT setval('workspaces_id_seq', 2)");
 
 		await account('eve');
 		const eve = (await session('eve')).cookie;
@@ -1074,12 +1073,12 @@ describe('who a request is on a workspace host', () => {
 		expect((await create(eve, 'twelfth')).body.code).toBe('workspace_limit');
 		expect(await owned('eve')).toHaveLength(10);
 
-		// The runtime login still cannot write `tenant`.
+		// The runtime login still cannot write `workspaces`.
 		const runtime = new SQL(environment.APP_DATABASE_URL);
 
 		try {
 			await expect(
-				runtime.unsafe("INSERT INTO tenant (slug) VALUES ('forged')").execute(),
+				runtime.unsafe("INSERT INTO workspaces (slug) VALUES ('forged')").execute(),
 			).rejects.toThrow('permission denied');
 		} finally {
 			await runtime.close();
@@ -1101,11 +1100,11 @@ describe('who a request is on a workspace host', () => {
 
 			await expect(
 				runtime.begin(async (transaction) => {
-					await transaction`SELECT set_config('app.bypass_identifier', 'kept', true)`;
+					await transaction`SELECT set_config('app.account_identifier', 'kept', true)`;
 					await transaction`SELECT strata_create_workspace(${slug}, ${id})`;
 
 					[{ kept }] =
-						await transaction`SELECT current_setting('app.bypass_identifier', true) AS kept`;
+						await transaction`SELECT current_setting('app.account_identifier', true) AS kept`;
 
 					throw new Error('rolled back');
 				}),
@@ -1152,9 +1151,9 @@ describe('who a request is on a workspace host', () => {
 		await expect(
 			commands?.createWorkspace?.('nobody', environment, 'nobody@example.test'),
 		).rejects.toThrow('No active account has the email nobody@example.test.');
-		expect(await fixture.admin.unsafe("SELECT 1 FROM tenant WHERE slug = 'nobody'")).toHaveLength(
-			0,
-		);
+		expect(
+			await fixture.admin.unsafe("SELECT 1 FROM workspaces WHERE slug = 'nobody'"),
+		).toHaveLength(0);
 
 		await fixture.admin.unsafe("UPDATE users SET is_active = false WHERE name = 'olga'");
 		await expect(

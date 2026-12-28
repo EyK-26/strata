@@ -28,7 +28,7 @@ for (const api of [false, true]) {
 	test(
 		api ? 'passkey ceremonies on API' : 'passkey ceremonies on React and RLS',
 		async () => {
-			const fixture = await createGeneratedSecurityApp(api ? 'none' : 'rls', [
+			const fixture = await createGeneratedSecurityApp(!api, [
 				...publicAuthFlags(api ? 'token' : 'cookie-token'),
 				'--passkeys',
 				'--queue=sync',
@@ -68,7 +68,6 @@ for (const api of [false, true]) {
 						},
 						lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
 					}),
-					TENANCY_DRIVER: api ? 'none' : 'rls',
 					OTEL_SDK_DISABLED: 'true',
 				};
 

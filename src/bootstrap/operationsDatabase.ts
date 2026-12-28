@@ -1,6 +1,6 @@
 import { createBunSqlPool } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
-import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/tenant/enableTenantRls';
+import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/workspace/enableWorkspaceRls';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -75,40 +75,28 @@ export function connectionIdentity(
 	}
 }
 
-/** RLS requires an isolated login; none cannot select one. */
+/** Workspaces require an isolated login; without them there is none to select. */
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
-	tenancy?: 'rls',
-): DatabaseConnectionOptions;
-
-export function resolveOperationsDatabase(
-	env: Environment,
-	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'rls',
-): DatabaseConnectionOptions | undefined;
-
-export function resolveOperationsDatabase(
-	env: Environment,
-	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'rls' = 'rls',
+	workspaces: boolean,
 ): DatabaseConnectionOptions | undefined {
-	if (!['none', 'rls'].includes(tenancy)) {
-		throw new TypeError('Application tenancy must be none or rls.');
-	}
-
 	const url = env.OPERATIONS_DATABASE_URL?.trim();
 
-	if (tenancy !== 'rls') {
+	if (!workspaces) {
 		if (url) {
-			throw new TypeError('OPERATIONS_DATABASE_URL is only supported by RLS applications.');
+			throw new TypeError(
+				'OPERATIONS_DATABASE_URL is only supported in an application with workspaces.',
+			);
 		}
 
 		return undefined;
 	}
 
 	if (!url) {
-		throw new TypeError('RLS applications require an explicit OPERATIONS_DATABASE_URL.');
+		throw new TypeError(
+			'An application with workspaces requires an explicit OPERATIONS_DATABASE_URL.',
+		);
 	}
 
 	const runtime = connectionIdentity(main.url);
@@ -136,7 +124,7 @@ type OperationsRole = Readonly<{
 	administrative: boolean;
 	role_admin: boolean;
 	session_role: boolean;
-	tenant_exists: boolean;
+	workspace_exists: boolean;
 }>;
 
 type OperationsSql = {
@@ -154,8 +142,8 @@ function connectOperationsDatabase(options: DatabaseConnectionOptions): Operatio
 	});
 }
 
-export const OPERATIONS_TENANT_ACCESS_SQL =
-	"SELECT id, slug FROM public.tenant WHERE status = 'active' LIMIT 0";
+export const OPERATIONS_WORKSPACE_ACCESS_SQL =
+	"SELECT id, slug FROM public.workspaces WHERE status = 'active' LIMIT 0";
 
 const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = session_user
@@ -170,8 +158,8 @@ SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
 	EXISTS (
 		SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = 'public' AND c.relname = 'tenant'
-	) AS tenant_exists,
+		WHERE n.nspname = 'public' AND c.relname = 'workspaces'
+	) AS workspace_exists,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
 		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}
@@ -199,7 +187,7 @@ export async function assertOperationsDatabase(
 	const expected = connectionIdentity(options.url);
 
 	if (main) {
-		resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: options.url }, main);
+		resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: options.url }, main, true);
 	}
 
 	const runtime = main ? connectionIdentity(main.url) : undefined;
@@ -215,12 +203,12 @@ export async function assertOperationsDatabase(
 
 		const problems = operationsRoleProblems(role, expected, runtime?.role);
 
-		if (problems.length === 0 && role?.tenant_exists) {
+		if (problems.length === 0 && role?.workspace_exists) {
 			try {
-				await sql.unsafe(OPERATIONS_TENANT_ACCESS_SQL);
+				await sql.unsafe(OPERATIONS_WORKSPACE_ACCESS_SQL);
 			} catch (error) {
 				problems.push(
-					`the login cannot read public.tenant${failureCode(error)}. Check the PostgreSQL provisioning guide for the required operations grants`,
+					`the login cannot read public.workspaces${failureCode(error)}. Check the PostgreSQL provisioning guide for the required operations grants`,
 				);
 			}
 		}

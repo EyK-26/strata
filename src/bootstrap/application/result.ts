@@ -99,7 +99,7 @@ function commandFields(
 		environment: env,
 		invoke: context.invoke,
 		accounts: definition.accounts.accounts,
-		resolveTenant: started.requestTenant,
+		resolveWorkspace: started.requestWorkspace,
 		linking: Object.freeze({
 			target: (workspaceId: number, mechanism: 'oidc' | 'saml') =>
 				auth.config.enterpriseLinkTarget?.(workspaceId, mechanism),
@@ -112,7 +112,7 @@ function commandFields(
 		unmetCapabilities: started.unmetCapabilities,
 		services,
 		commandScope: createCommandScope({ ...access, operations: persistence.operations }),
-		seed: createSeedRunner({ ...access, rls: privileged !== undefined, services }),
+		seed: createSeedRunner({ ...access, workspaces: privileged !== undefined, services }),
 		openScheduledRuns: () => openScheduledRuns(privileged ?? dbOptions),
 		schedule: () => applicationSchedule(started, services),
 		maintenanceRights: () => {
@@ -145,7 +145,7 @@ function sharedFields(started: Started) {
 						environment: env,
 						invoke: persistence.run,
 						operations: persistence.operations,
-						resolveTenant: definition.resolveTenant,
+						resolveWorkspace: definition.resolveWorkspace,
 						accounts: definition.accounts.accounts,
 						auth: started.auth,
 						outbox: services.resolve(started.outbox),

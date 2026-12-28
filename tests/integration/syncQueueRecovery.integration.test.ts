@@ -380,11 +380,11 @@ describe('inline application queue admission and recovery', () => {
 		});
 	});
 
-	test('signed tenant lookup retries and records permanent failure', async () => {
+	test('signed workspace lookup retries and records permanent failure', async () => {
 		await withQueuePersistence(async (fixture) => {
 			const handoff = createQueueHandoff({
 				key: new Uint8Array(32).fill(19),
-				audience: 'sync-tenant',
+				audience: 'sync-workspace',
 			});
 
 			let lookups = 0;
@@ -393,7 +393,7 @@ describe('inline application queue admission and recovery', () => {
 
 			const services = createSystemQueueServices(fixture.invoke, {
 				handoff,
-				resolveTenant: async (id) => {
+				resolveWorkspace: async (id) => {
 					lookups++;
 
 					if (missing) {
@@ -404,7 +404,7 @@ describe('inline application queue admission and recovery', () => {
 						throw new Error('transient lookup failure');
 					}
 
-					return { id, slug: 'tenant-two' };
+					return { id, slug: 'workspace-two' };
 				},
 			});
 
@@ -412,7 +412,7 @@ describe('inline application queue admission and recovery', () => {
 
 			class Work extends Job {
 				async handle(_payload: object, context?: JobContext) {
-					expect(context?.tenant?.id).toBe(2);
+					expect(context?.workspace?.id).toBe(2);
 					expect(context?.attempt).toBe(2);
 					handled++;
 				}
@@ -430,7 +430,7 @@ describe('inline application queue admission and recovery', () => {
 					{},
 					{
 						actor: { kind: 'system', policy: 'sync.test' },
-						tenant: { id: 2 },
+						workspace: { id: 2 },
 					},
 				),
 			};
@@ -447,7 +447,7 @@ describe('inline application queue admission and recovery', () => {
 				expect(await services.listRecent()).toEqual([
 					expect.objectContaining({
 						handoff: options.handoff,
-						exception: expect.stringContaining('tenant could not be resolved'),
+						exception: expect.stringContaining('workspace could not be resolved'),
 					}),
 				]);
 			} finally {

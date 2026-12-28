@@ -52,10 +52,9 @@ assert.ok(
 	'Scoped CRUD uses a session or an issued opaque fixture token and an app-owned module schema.',
 );
 const fixture = await createGeneratedSecurityApp(
-	'none',
+	false,
 	[
 		...publicAuthFlags(auth),
-		'--tenancy=none',
 		`--cache=${redisServices ? 'redis' : 'array'}`,
 		`--queue=${redisServices ? 'redis' : 'sync'}`,
 		'--mail=smtp',
@@ -83,10 +82,9 @@ const env = {
 	PORT: '0',
 	HOST: '127.0.0.1',
 	FRONTEND_MODE: frontend,
-	TENANCY_DRIVER: 'none',
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,
 	AUTH_DEV_HEADERS: 'false',
-	TENANT_DEV_HEADERS: 'false',
+	WORKSPACE_DEV_HEADERS: 'false',
 	SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({

@@ -156,18 +156,18 @@ describe('create-strata integration extras', () => {
 	});
 
 	test.each([
-		['bill-app', ['--billing'], 'none', ['0004_billing_schema'], [true, false]],
-		['hook-app', ['--webhooks'], 'none', ['0004_webhooks_schema'], [false, true]],
+		['bill-app', ['--billing'], false, ['0004_billing_schema'], [true, false]],
+		['hook-app', ['--webhooks'], false, ['0004_webhooks_schema'], [false, true]],
 		[
 			'both-app',
-			['--tenancy=rls', '--webhooks', '--billing'],
-			'rls',
+			['--workspaces', '--webhooks', '--billing'],
+			true,
 			['0004_webhooks_schema', '0005_billing_schema'],
 			[true, true],
 		],
 	])(
 		'%s switches the integrations on and owns only their migrations',
-		async (name, flags, tenancy, migrations, [billing, webhooks]) => {
+		async (name, flags, rls, migrations, [billing, webhooks]) => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [name, ...flags, '--yes']);
@@ -180,7 +180,7 @@ describe('create-strata integration extras', () => {
 			for (const migration of migrations) {
 				const source = await readFile(join(app, `src/db/migrations/${migration}.ts`), 'utf8');
 
-				expect(source).toContain(`("${migration}", {\n  rls: ${tenancy === 'rls'},\n});`);
+				expect(source).toContain(`("${migration}", {\n  rls: ${rls},\n});`);
 			}
 
 			for (const owned of ['src/billing', 'src/webhooks', 'src/jobs', 'src/http/controllers']) {

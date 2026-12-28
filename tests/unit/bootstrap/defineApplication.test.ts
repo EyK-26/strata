@@ -16,7 +16,6 @@ import {
 	findApplicationRoot,
 } from '../../../src/bootstrap/application';
 import { NO_AUTH } from '../../../src/bootstrap/application/accountServices';
-import type { ApplicationTenants } from '../../../src/bootstrap/application/definition';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -75,8 +74,8 @@ test('a definition is checked, copied and frozen', () => {
 	expect(() => defineApplication({ name: 'shop', auth, frontend: 'vue' as never })).toThrow(
 		'"frontend" is "react" or left out.',
 	);
-	expect(() => defineApplication({ name: 'shop', auth, tenancy: 'none' as never })).toThrow(
-		'"tenancy" is "rls" or left out.',
+	expect(() => defineApplication({ name: 'shop', auth, workspaces: 'yes' as never })).toThrow(
+		'"workspaces" is true, false or its options.',
 	);
 });
 
@@ -196,16 +195,21 @@ test('a definition passes its hosts, logging, cache and metrics on to the boot',
 		name: 'shop',
 		auth,
 		metrics: {},
-		cache: { tenantScoped: false, invalidateOnModelWrite: false },
-		tenants: { publicHost: async () => 1 },
+		cache: { workspaceScoped: false, invalidateOnModelWrite: false },
+		workspaces: { publicHost: async () => 1 },
 		logging: { authEvents: { info: () => {}, warn: () => {} } },
 	});
+
+	const withOperations = {
+		...environment,
+		OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/define',
+	};
 
 	try {
 		const composed = await buildApplication(app, { root });
 
-		expect(() => composed.checkEnvironment(environment)).not.toThrow();
-		expect((await composed.inspectRoutes(environment)).inventory.map((r) => r.path)).toContain(
+		expect(() => composed.checkEnvironment(withOperations)).not.toThrow();
+		expect((await composed.inspectRoutes(withOperations)).inventory.map((r) => r.path)).toContain(
 			'/metrics',
 		);
 	} finally {
@@ -261,9 +265,9 @@ test('the throttles of a definition are checked, frozen and name the throttles o
 	);
 });
 
-test('row-level security needs accounts', () => {
-	expect(() => defineApplication({ name: 'shop', tenancy: 'rls' })).toThrow(
-		'"tenancy" needs "auth".',
+test('workspaces need accounts', () => {
+	expect(() => defineApplication({ name: 'shop', workspaces: true })).toThrow(
+		'"workspaces" needs "auth".',
 	);
 });
 
@@ -431,7 +435,7 @@ test('an application without auth has no accounts, and its visitors stay anonymo
 
 	expect(await metadata.authenticate({} as never)).toMatchObject({ status: 'absent' });
 	expect(await metadata.memberships({} as never)).toEqual([]);
-	expect(await metadata.tenant({} as never)).toBeNull();
+	expect(await metadata.workspace({} as never)).toBeNull();
 	expect(metadata.workspaceAbilities('owner')).toEqual([]);
 });
 
@@ -445,16 +449,6 @@ test('inspection describes a value service without replacing it', async () => {
 	const { inventory } = await (await buildApplication(app, { root })).inspectRoutes(environment);
 
 	expect(inventory.length).toBeGreaterThan(0);
-});
-
-test.each<[string, ApplicationTenants]>([
-	['subdomains', { subdomains: true }],
-	['resolve', { resolve: async () => null }],
-])('tenants.%s is about workspaces, so it needs tenancy', (name, tenants) => {
-	expect(() => defineApplication({ name: 'shop', tenancy: 'rls', auth, tenants })).not.toThrow();
-	expect(() => defineApplication({ name: 'shop', auth, tenants })).toThrow(
-		`"tenants.${name}" needs "tenancy: 'rls'"`,
-	);
 });
 
 test('the language of a definition is a tag or a function', () => {

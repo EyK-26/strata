@@ -111,7 +111,7 @@ Outside a request, name the owner: without workspaces, pass the user id
 `withWorkspace(id, ...)`, without a user id. With workspaces, a webhook of your own must also call `linkCustomer` in a workspace job.
 
 `linkCustomer` never moves a link. Move one in the database: update `user_id` in `stripe_customer`,
-or with workspaces `tenant_id`, as the [operations login](database-roles.md). The subscriptions
+or with workspaces `workspace_id`, as the [operations login](database-roles.md). The subscriptions
 follow.
 
 ## Read the subscription

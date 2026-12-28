@@ -50,7 +50,7 @@ const request = new Request(app);
 const directory = {
 	encryptEmail: true,
 	model: User,
-	rls: true,
+	workspaces: true,
 	mfa: true,
 } as const;
 
@@ -63,7 +63,7 @@ const keys = { KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 const tokenConfig = {
 	token: true,
 	cookie: false,
-	tenantTable: true,
+	workspaces: true,
 	serverViews: false,
 	guards: ['api'],
 	registration: true,
@@ -142,14 +142,14 @@ function accountFixture(
 				mails.push(message);
 			},
 		},
-		runInTenant: async () => {},
+		runInWorkspace: async () => {},
 		dispatchAccountMail: Object.assign(
-			(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
+			(workspaceId: number, work: (ports: ExecutionPersistence) => Promise<void>) => {
 				dispatched.push(
 					invoke(
 						{
 							kind: 'command',
-							tenant: { id: tenantId },
+							workspace: { id: workspaceId },
 							actor: { kind: 'system', policy: 'integration.account-recovery' },
 						},
 						work,
@@ -162,7 +162,7 @@ function accountFixture(
 
 	function run<T>(
 		work: (ports: ExecutionPersistence & Pick<AccountRequestPorts, 'established'>) => Promise<T>,
-		tenantId = 1,
+		workspaceId = 1,
 		workspaceHostname?: string,
 	) {
 		return invoke(
@@ -175,7 +175,7 @@ function accountFixture(
 					...ports,
 					established: {
 						auth: { user: null, credentialSource: null },
-						tenant: { id: tenantId, slug: tenantId === 1 ? 'one' : 'two' },
+						workspace: { id: workspaceId, slug: workspaceId === 1 ? 'one' : 'two' },
 						memberships: [],
 						...(workspaceHostname ? { workspaceHostname } : {}),
 					},
@@ -193,10 +193,10 @@ function accountFixture(
 		options,
 		{
 			...tokenConfig,
-			tenantTable: false,
+			workspaces: false,
 			workspaceGrants: undefined,
 		},
-		defineAccountDirectory({ ...directory, encryptEmail, rls: false }),
+		defineAccountDirectory({ ...directory, encryptEmail, workspaces: false }),
 	);
 
 	async function register(address = email) {
@@ -358,7 +358,7 @@ test('a verified account joins the workspace that waits for it, and a link names
 
 		// What a first sign-in through the workspace's identity provider leaves.
 		await admin.unsafe(
-			`INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			`INSERT INTO workspace_memberships (workspace_id, user_id, role, status)
 				VALUES (1, $1, 'member', 'invited')`,
 			[user.id],
 		);
@@ -374,7 +374,7 @@ test('a verified account joins the workspace that waits for it, and a link names
 		});
 		await expect(
 			run((ports) => single.workflows.acceptWorkspaceInvitation(ports, request, user)),
-		).rejects.toThrow('workspace application');
+		).rejects.toThrow('an application with workspaces');
 		await expect(
 			run((ports) => flows.acceptWorkspaceInvitation(ports, request, { ...user, authVersion: 1 })),
 		).rejects.toBeInstanceOf(ConflictError);
@@ -403,8 +403,8 @@ test('a verified account joins the workspace that waits for it, and a link names
 		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, request, user))).toBe(true);
 		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, request, user))).toBe(false);
 		expect(
-			await admin.unsafe('SELECT tenant_id, user_id, role, status FROM workspace_memberships'),
-		).toEqual([{ tenant_id: 1, user_id: user.id, role: 'member', status: 'active' }]);
+			await admin.unsafe('SELECT workspace_id, user_id, role, status FROM workspace_memberships'),
+		).toEqual([{ workspace_id: 1, user_id: user.id, role: 'member', status: 'active' }]);
 	});
 });
 

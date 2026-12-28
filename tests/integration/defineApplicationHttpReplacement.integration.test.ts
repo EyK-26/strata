@@ -78,7 +78,6 @@ async function fixture(
 					APP_URL: 'http://test.local',
 					APP_KEY_PREFIX: 'replacement',
 					DATABASE_URL: database.url,
-					TENANCY_DRIVER: 'none',
 					FRONTEND_MODE: 'react',
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',

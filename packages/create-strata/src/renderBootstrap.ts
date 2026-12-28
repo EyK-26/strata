@@ -15,18 +15,18 @@ function renderApplicationTs(projectName: string, decisions: Decisions): string 
 	const entries = [
 		`name: ${JSON.stringify(applicationName(projectName))},`,
 		decisions.react ? 'frontend: "react",' : undefined,
-		decisions.rls ? 'tenancy: "rls",' : undefined,
+		decisions.workspaces ? 'workspaces: true,' : undefined,
 		'auth,',
 		decisions.react ? 'routes: { api: apiRoutes, web: webRoutes },' : 'routes: { api: apiRoutes },',
 		decisions.extras.metrics ? 'metrics: true,' : undefined,
 		decisions.extras.billing ? 'billing: true,' : undefined,
 		decisions.extras.webhooks ? 'webhooks: true,' : undefined,
-		decisions.rls ? 'runtimeGrants,' : undefined,
+		decisions.workspaces ? 'runtimeGrants,' : undefined,
 	].filter((entry) => entry !== undefined);
 
 	return `import { defineApplication } from "@getstrata/framework/application";
 import auth from "./config/auth.ts";
-${decisions.rls ? 'import { runtimeGrants } from "./db/runtimeGrants.ts";\n' : ''}import apiRoutes from "./routes/api.ts";
+${decisions.workspaces ? 'import { runtimeGrants } from "./db/runtimeGrants.ts";\n' : ''}import apiRoutes from "./routes/api.ts";
 ${decisions.react ? 'import webRoutes from "./routes/web.ts";\n' : ''}
 export default defineApplication({
 ${entries.map((entry) => `  ${entry}`).join('\n')}

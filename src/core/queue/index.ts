@@ -3,7 +3,7 @@ import {
 	type JobAttemptContext,
 	type JobContext,
 	type JobFactory,
-	type JobTenantScope,
+	type JobWorkspaceScope,
 	type QueuePriority,
 } from './job';
 import { snapshotQueuePayload } from './queuePayload';
@@ -62,7 +62,7 @@ export type {
 	JobAttemptContext,
 	JobContext,
 	JobFactory,
-	JobTenantScope,
+	JobWorkspaceScope,
 	QueueCapabilities,
 	QueueDispatcher,
 	QueueDispatchOptions,

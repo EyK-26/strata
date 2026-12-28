@@ -21,7 +21,7 @@ def run(quick=False, wire=0, fixed=False):
             for (group, name), (n, concurrency) in cases:
                 row = dict.fromkeys(fields.split(), 0) | {
                     "name": name, "group": group, "n": n, "concurrency": concurrency,
-                    "tenancy": "rls", "side": side, "round": round_number, "quick": quick,
+                    "workspaces": True, "side": side, "round": round_number, "quick": quick,
                     "fixed": fixed, "wire": wire, "shopOnly": True, "base": "a" * 40,
                     "packages": dict.fromkeys(runtime, f"sha512-{side * 86}==")
                     | dict.fromkeys(generators, f"sha512-{('A' if fixed else side) * 86}=="),
@@ -30,7 +30,7 @@ def run(quick=False, wire=0, fixed=False):
                 }
                 if name.startswith("redis-"):
                     row.update(dict.fromkeys("redisServerCpuUsPerOp redisEvalPerOp redisXackPerOp redisXaddPerOp".split(), 0))
-                if name in ("redis-tenant-db", "redis-retry", "redis-lease"):
+                if name in ("redis-workspace-db", "redis-retry", "redis-lease"):
                     row["retries"] = n if name == "redis-retry" else 0
                 if name.startswith("checkout"):
                     row.update(sqlPerOp=26, transactionStatementsPerOp=12, settingStatementsPerOp=4,
@@ -103,7 +103,7 @@ class ComparisonValidation(unittest.TestCase):
             BENCH["validate"](data)
 
     def test_rejects_unexpected_redis_retries(self):
-        for name, retries in (("redis-retry", 0), ("redis-tenant-db", 1), ("redis-lease", 1)):
+        for name, retries in (("redis-retry", 0), ("redis-workspace-db", 1), ("redis-lease", 1)):
             with self.subTest(name=name):
                 data = run(quick=True, wire=None)
                 next(row for row in data if row["name"] == name)["retries"] = retries

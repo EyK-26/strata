@@ -97,8 +97,8 @@ for (const baseline of baselines) {
 			}
 
 			expect(agents.includes('resources/js/pages/')).toBe(app.react);
-			expect(agents.includes('PostgreSQL RLS is selected')).toBe(app.rls);
-			expect(agents.includes('No tenancy is selected')).toBe(!app.rls);
+			expect(agents.includes('The application has workspaces')).toBe(app.workspaces);
+			expect(agents.includes('There are no workspaces')).toBe(!app.workspaces);
 			expect(agents).not.toContain('Development header auth is selected');
 			expect(agents.includes('Redis queued work needs')).toBe(app.redisQueue);
 			const readme = await readFile(join(directory, 'README.md'), 'utf8');

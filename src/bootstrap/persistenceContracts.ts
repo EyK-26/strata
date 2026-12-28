@@ -1,8 +1,8 @@
 import type { AuthUser, CredentialSource } from '#core/auth/authContext';
 import type { AuthOutcome } from '#core/auth/guard';
 import type { ExecutionContext } from '#core/contracts/application';
-import type { OrganizationMemberRole } from '#core/contracts/membership';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import type { WorkspaceRole } from '#core/contracts/membership';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 export type {
 	EstablishedDatabasePolicy,
@@ -21,26 +21,30 @@ type AuthResolution = Readonly<{
 
 export interface EstablishedRequest {
 	readonly auth: AuthResolution;
-	readonly tenant: TenantContext;
-	readonly workspaceMembershipRole?: OrganizationMemberRole;
+	readonly workspace: WorkspaceContext;
+	readonly workspaceMembershipRole?: WorkspaceRole;
 	readonly workspaceHostname?: string;
 	readonly memberships: readonly Readonly<{
-		organization_id: number;
-		role: OrganizationMemberRole;
+		workspace_id: number;
+		role: WorkspaceRole;
 	}>[];
 }
 
 export interface MetadataPorts {
 	authenticate(request: Request): Promise<AuthOutcome>;
-	/** Apply workspace authentication policy after the approved tenant has been selected. */
-	admitWorkspaceCredential?(request: Request, tenantId: number, source: CredentialSource): boolean;
+	/** Apply workspace authentication policy after the approved workspace has been selected. */
+	admitWorkspaceCredential?(
+		request: Request,
+		workspaceId: number,
+		source: CredentialSource,
+	): boolean;
 	/**
 	 * The abilities of a workspace role. Under row-level security every signed-in request is
 	 * authorized against the selected workspace's current membership.
 	 */
-	workspaceAbilities(role: OrganizationMemberRole): readonly string[];
+	workspaceAbilities(role: WorkspaceRole): readonly string[];
 	memberships(user: AuthUser): Promise<EstablishedRequest['memberships']>;
-	tenant(id: number): Promise<TenantContext | null>;
+	workspace(id: number): Promise<WorkspaceContext | null>;
 	/**
 	 * Runs one request's `authenticate` and `memberships` calls in one transaction when the
 	 * credential allows it. Absent where each lookup opens its own.
@@ -56,7 +60,7 @@ export interface MetadataFactory {
 
 import type { AuthReader } from '#core/auth/authReader';
 import type { DatabaseSession, TransactionSession } from '#core/database/session';
-import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+import type { WorkspaceSelection } from '#core/workspace/publicWorkspaceHost';
 
 export interface BusinessRequestPorts {
 	readonly execution?: ExecutionContext;
@@ -132,17 +136,17 @@ export interface HttpPersistenceOptions {
 	readonly scim?: (
 		request: Request,
 		database: DatabaseSession,
-	) => Promise<TenantContext | Response>;
-	readonly tenancy: 'none' | 'rls';
+	) => Promise<WorkspaceContext | Response>;
+	readonly workspaces: boolean;
 	readonly production: boolean;
-	readonly allowTenantDevHeaders: boolean;
-	readonly publicTenancy?: PublicTenancyOptions;
+	readonly allowWorkspaceDevHeaders: boolean;
+	readonly workspaceSelection?: WorkspaceSelection;
 	readonly signatureSecret?: string;
 	readonly passwordConfirmation?: import('#core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
 }
 
 /** Verifies an external request and returns its workspace id (or a terminal response). */
-export type VerifiedTenantResolver<T extends Request = Request> = (
+export type VerifiedWorkspaceResolver<T extends Request = Request> = (
 	request: T,
 	ports: ExecutionPersistence,
 ) => Promise<number | Response>;

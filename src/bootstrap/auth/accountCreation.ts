@@ -101,11 +101,11 @@ async function insertAccount(
 /** Make an account that was just inserted a member of the workspace. */
 async function insertMembership(
 	db: TransactionSession,
-	{ tenantId, userId, role }: { tenantId: number; userId: number; role: string },
+	{ workspaceId, userId, role }: { workspaceId: number; userId: number; role: string },
 ): Promise<void> {
 	await db.execute({
-		text: "INSERT INTO workspace_memberships (role, tenant_id, user_id, status) VALUES ($1, $2, $3, 'active')",
-		params: [role, tenantId, userId],
+		text: "INSERT INTO workspace_memberships (role, workspace_id, user_id, status) VALUES ($1, $2, $3, 'active')",
+		params: [role, workspaceId, userId],
 	});
 }
 
@@ -150,9 +150,9 @@ async function linkIdentity(
 
 	let member = user !== null && user !== undefined;
 
-	if (member && accounts.rls) {
+	if (member && accounts.workspaces) {
 		const [membership] = await db.execute<{ user_id: number }>({
-			text: 'SELECT user_id FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2',
+			text: 'SELECT user_id FROM workspace_memberships WHERE workspace_id = $1 AND user_id = $2',
 			params: [workspaceId, id],
 		});
 
@@ -203,14 +203,14 @@ async function linkIdentity(
 function createSeedAccounts(
 	db: TransactionSession,
 	storage: SeedStorage,
-	tenantId: number,
+	workspaceId: number,
 	/** A line to show the developer once the seed has committed. */
 	report: (line: string) => void,
 ) {
 	return Object.freeze({
 		/** Let an existing account sign in as a subject of the workspace's OIDC or SAML provider. */
 		async linkIdentity(link: IdentityLink): Promise<{ readonly linked: boolean }> {
-			const { linked, id } = await linkIdentity(db, storage, tenantId, link);
+			const { linked, id } = await linkIdentity(db, storage, workspaceId, link);
 
 			report(
 				linked
@@ -241,9 +241,9 @@ function createSeedAccounts(
 				},
 			);
 
-			if (created && accounts.rls) {
+			if (created && accounts.workspaces) {
 				await accounts.inAccount(db, id, () =>
-					insertMembership(db, { tenantId, userId: id, role: 'member' }),
+					insertMembership(db, { workspaceId, userId: id, role: 'member' }),
 				);
 			}
 

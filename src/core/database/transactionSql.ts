@@ -7,7 +7,7 @@ const isolations = new Set([
 	'serializable',
 ]);
 
-/** Characteristics belong to BEGIN, before tenant policy or business SQL runs. */
+/** Characteristics belong to BEGIN, before workspace policy or business SQL runs. */
 function transactionBeginSql(options: TransactionCharacteristics): string {
 	const modes: string[] = [];
 

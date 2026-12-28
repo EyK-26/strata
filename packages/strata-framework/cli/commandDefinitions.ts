@@ -77,7 +77,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'model:show',
 		inApplication: true,
 		load: async () => (await import('./commands/models.ts')).show,
-		description: 'Show a model’s table, fields, relations and tenancy',
+		description: 'Show a model’s table, fields, relations and workspace column',
 		arguments: [{ name: 'Model', description: 'A registered model' }],
 		options: { json: JSON_OUTPUT },
 		examples: ['bun strata model:show Product'],
@@ -203,13 +203,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		description: 'Run the development seed or a named seeder',
 		arguments: [{ name: 'Group/Name', description: 'A seeder in src/db/seeders', optional: true }],
 		options: {
-			tenant: {
+			workspace: {
 				type: 'string',
 				value: '<id>',
-				description: 'The workspace a named seeder writes to, in RLS applications.',
+				description: 'The workspace a named seeder writes to, in an application with workspaces.',
 			},
 		},
-		examples: ['bun strata db:seed', 'bun strata db:seed ProductSeeder --tenant 1'],
+		examples: ['bun strata db:seed', 'bun strata db:seed ProductSeeder --workspace 1'],
 		guide: 'migrations.md',
 	},
 	{
@@ -617,10 +617,10 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 				required: true,
 				description: 'Read the password from standard input.',
 			},
-			tenant: {
+			workspace: {
 				type: 'string',
 				value: '<id>',
-				description: 'The workspace, in tenant applications.',
+				description: 'The workspace, in an application with workspaces.',
 			},
 			'local-mfa': {
 				type: 'boolean',

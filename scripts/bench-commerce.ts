@@ -11,7 +11,6 @@ import { RedisClient } from 'bun';
 
 import { availablePort } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
-import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 import { parseOptions } from './bench-commerce-options';
 import {
@@ -36,8 +35,6 @@ const redisUrl = process.env.REDIS_URL;
 
 assert(redisUrl, 'A disposable Redis instance is required');
 const root = join(import.meta.dir, '..');
-
-const dir = join(root, 'tests/fixtures/commercial');
 
 const baseCommit = resolveCommit(root, base);
 
@@ -99,14 +96,19 @@ async function buildSide(side: 'A' | 'B', source: string): Promise<Side> {
 }
 
 async function measure({ side, generator, framework }: Side, round: number, group: Group) {
-	const tenancy = group === 'none' ? 'none' : 'rls';
+	const workspaces = group !== 'none';
 
 	const prefix = `shop-${crypto.randomUUID()}`;
 
 	const current = await frameworkSources(framework.checkout);
 
 	assert.equal(current.integrity, framework.integrity, 'Framework sources changed while measuring');
-	const fixture = await createGeneratedSecurityApp(tenancy, ['--cache=redis', '--queue=redis'], {
+
+	// The helper of a commit knows the flags of its generator and the privileges of its schema.
+	const { createGeneratedSecurityApp }: typeof import('../tests/helpers/generatedSecurityApp') =
+		await import(join(framework.checkout, 'tests/helpers/generatedSecurityApp.ts'));
+
+	const fixture = await createGeneratedSecurityApp(workspaces, ['--cache=redis', '--queue=redis'], {
 		checkout: framework.checkout,
 		generator: generator.entry,
 		runtimeRole: 'dedicated',
@@ -128,7 +130,7 @@ async function measure({ side, generator, framework }: Side, round: number, grou
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
 			REDIS_URL: redisUrl,
-			TENANT_DEV_HEADERS: 'true',
+			WORKSPACE_DEV_HEADERS: 'true',
 			OTEL_SDK_DISABLED: 'true',
 			RATE_LIMIT_PER_MINUTE: '100000',
 			MAX_REQUEST_BODY_BYTES: '5242880',
@@ -164,7 +166,7 @@ async function measure({ side, generator, framework }: Side, round: number, grou
 			'benchCache.ts.txt': 'src/modules/bench-cache/index.ts',
 		};
 
-		if (tenancy === 'rls') {
+		if (workspaces) {
 			run([cli, 'make:event', 'OrderPlaced']);
 			run([cli, 'make:listener', 'Shop/PrepareReceipt', '--event=order.placed', '--durable']);
 			Object.assign(files, {
@@ -184,7 +186,7 @@ async function measure({ side, generator, framework }: Side, round: number, grou
 			const destination = join(app, target);
 
 			await mkdir(dirname(destination), { recursive: true });
-			await copyFile(join(dir, file), destination);
+			await copyFile(join(framework.checkout, 'tests/fixtures/commercial', file), destination);
 		}
 
 		run(['run', 'db:migrate'], { MIGRATION_DATABASE_URL: fixture.migrationUrl });
@@ -199,7 +201,7 @@ async function measure({ side, generator, framework }: Side, round: number, grou
 		assert(Array.isArray(rows) && rows.length > 0);
 
 		if (group === 'redis') {
-			const batches = rows.filter((row) => row.name === 'redis-tenant-sustained');
+			const batches = rows.filter((row) => row.name === 'redis-workspace-sustained');
 
 			assert.equal(batches.length, 1);
 			assert.equal(batches[0].n, quick ? 4 : 1000);
@@ -231,7 +233,7 @@ async function measure({ side, generator, framework }: Side, round: number, grou
 					packages,
 					round,
 					group,
-					tenancy,
+					workspaces,
 					quick,
 					shopOnly,
 					fixed,

@@ -64,7 +64,7 @@ const GROUP_KEYS: readonly string[] = [...ACCESS_KEYS.filter((key) => key !== 'c
 const EXTRA_KEYS: readonly string[] = [
 	...ACCESS_KEYS,
 	'home',
-	'verifiedTenant',
+	'verifiedWorkspace',
 	'input',
 	'query',
 	'output',
@@ -99,7 +99,9 @@ const RESOURCE_KEYS: readonly string[] = [
 /** A conventional action takes what an extra route does, less what the resource declares. */
 const ACTION_KEYS = EXTRA_KEYS.filter(
 	(key) =>
-		!['auth', 'csrf', 'home', 'token', 'verifiedTenant', 'input', 'query', 'output'].includes(key),
+		!['auth', 'csrf', 'home', 'token', 'verifiedWorkspace', 'input', 'query', 'output'].includes(
+			key,
+		),
 );
 
 const METHODS: readonly string[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];

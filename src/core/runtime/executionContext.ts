@@ -4,7 +4,7 @@ import type {
 	ExecutionActor,
 	ExecutionContext,
 	ExecutionEnvelope,
-	TenantRef,
+	WorkspaceRef,
 } from '../contracts/application';
 
 import { isConfigRecord } from './declarations';
@@ -115,11 +115,11 @@ function metadata(value: unknown): ApplicationConfig {
 	return isConfigRecord(copied) ? copied : invalidMetadata();
 }
 
-function tenantRef(input: unknown): TenantRef {
+function workspaceRef(input: unknown): WorkspaceRef {
 	const { id } = record(input, ['id']);
 
 	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) {
-		throw new TypeError('Execution tenant requires a positive integer id.');
+		throw new TypeError('Execution workspace requires a positive integer id.');
 	}
 
 	return Object.freeze({ id });
@@ -180,7 +180,7 @@ function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope {
 		'actor',
 		'externalId',
 		'metadata',
-		'tenant',
+		'workspace',
 		'signal',
 		'deadlineAtMs',
 	]);
@@ -213,8 +213,8 @@ function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope {
 	// Reserve metadata's position in the field order; the final spread repeats the value.
 	result.metadata = copiedMetadata;
 
-	if (value.tenant !== undefined) {
-		result.tenant = tenantRef(value.tenant);
+	if (value.workspace !== undefined) {
+		result.workspace = workspaceRef(value.workspace);
 	}
 
 	if (value.signal !== undefined) {

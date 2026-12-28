@@ -167,39 +167,41 @@ describe('commerce schema contracts', () => {
 		const table = new Blueprint('identity', 'create');
 
 		table.text('provider_key');
-		table.integer('tenant_id');
+		table.integer('workspace_id');
 		table.unique('provider_key', 'provider_identity');
-		table.unique(['tenant_id', 'provider_key'], 'tenant_identity');
+		table.unique(['workspace_id', 'provider_key'], 'workspace_identity');
 		const sql = compileBlueprint(table)[0];
 
 		expect(sql).toContain('CONSTRAINT "provider_identity" UNIQUE ("provider_key")');
-		expect(sql).toContain('CONSTRAINT "tenant_identity" UNIQUE ("tenant_id", "provider_key")');
+		expect(sql).toContain(
+			'CONSTRAINT "workspace_identity" UNIQUE ("workspace_id", "provider_key")',
+		);
 	});
 
 	test('compiles named composite foreign keys and table checks for create and alter', () => {
 		const table = new Blueprint('payments', 'create');
 
-		table.integer('tenant_id');
+		table.integer('workspace_id');
 		table.integer('order_id');
-		table.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id'], {
+		table.foreignKey(['workspace_id', 'order_id'], 'orders', ['workspace_id', 'id'], {
 			name: 'payment_binding',
 			onDelete: 'restrict',
 		});
-		table.check('order_id > tenant_id', 'payment_check');
+		table.check('order_id > workspace_id', 'payment_check');
 		const create = compileBlueprint(table)[0];
 
 		expect(create).toContain(
-			'CONSTRAINT "payment_binding" FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id") ON DELETE RESTRICT',
+			'CONSTRAINT "payment_binding" FOREIGN KEY ("workspace_id", "order_id") REFERENCES "orders"("workspace_id", "id") ON DELETE RESTRICT',
 		);
-		expect(create).toContain('CONSTRAINT "payment_check" CHECK (order_id > tenant_id)');
+		expect(create).toContain('CONSTRAINT "payment_check" CHECK (order_id > workspace_id)');
 		const alter = new Blueprint('payments', 'alter');
 
-		alter.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id']);
-		alter.check('order_id > tenant_id', 'payment_check');
+		alter.foreignKey(['workspace_id', 'order_id'], 'orders', ['workspace_id', 'id']);
+		alter.check('order_id > workspace_id', 'payment_check');
 
 		expect(compileBlueprint(alter)).toEqual([
-			'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
-			'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
+			'ALTER TABLE "payments" ADD FOREIGN KEY ("workspace_id", "order_id") REFERENCES "orders"("workspace_id", "id")',
+			'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > workspace_id)',
 		]);
 	});
 
@@ -207,13 +209,13 @@ describe('commerce schema contracts', () => {
 		const table = new Blueprint('payments', 'create');
 
 		expect(() => table.foreignKey([], 'orders', [])).toThrow('nonempty');
-		expect(() => table.foreignKey(['id'], 'orders', ['tenant_id', 'id'])).toThrow('match');
+		expect(() => table.foreignKey(['id'], 'orders', ['workspace_id', 'id'])).toThrow('match');
 		expect(() => table.check(' ')).toThrow('must not be empty');
 		const local = ['order_id'],
 			remote = ['id'];
 
 		table.foreignKey(local, 'orders', remote);
-		local.push('tenant_id');
+		local.push('workspace_id');
 		remote[0] = 'other';
 		expect(table.foreignKeys[0]?.columns).toEqual(['order_id']);
 		expect(table.foreignKeys[0]?.referencesColumns).toEqual(['id']);

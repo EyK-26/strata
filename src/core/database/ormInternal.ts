@@ -10,7 +10,7 @@ import {
 	withModelScope,
 	withoutModelScope,
 } from '../runtime/modelScope';
-import { currentTenant } from '../tenant/tenantContext';
+import { currentWorkspace } from '../workspace/workspaceContext';
 
 import type {
 	AnyModelDefinition,
@@ -32,15 +32,15 @@ import type { TransactionSession } from './transactionSession';
 
 type Session = DatabaseSession | TransactionSession;
 
-/** Structural copy of the execution envelope's `TenantRef`; database may not import contracts. */
-type ExecutionTenantRef = Readonly<{ id: number }>;
+/** Structural copy of the execution envelope's `WorkspaceRef`; database may not import contracts. */
+type ExecutionWorkspaceRef = Readonly<{ id: number }>;
 
 interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly app: object;
 	readonly pool: object;
 	readonly branch: object;
 	readonly transactional: boolean;
-	readonly tenant: ExecutionTenantRef | undefined;
+	readonly workspace: ExecutionWorkspaceRef | undefined;
 	readonly onSession: (session: Session) => TableBinding<R, K>;
 	readonly assertActive: () => void;
 	/** Erased classes (morph maps) resolve with caller-supplied types. */
@@ -181,7 +181,7 @@ interface SessionIdentity {
 	readonly configuredPool: object;
 	readonly transactional: boolean;
 	readonly modelSelection: boolean;
-	readonly tenant: ExecutionTenantRef | undefined;
+	readonly workspace: ExecutionWorkspaceRef | undefined;
 	readonly signal: AbortSignal;
 	readonly assertActive: () => void;
 	readonly run: <T>(work: () => T | Promise<T>) => Promise<T>;
@@ -232,7 +232,7 @@ function matchingSession(expected: Session, selected: Session): SessionIdentity 
 export function scopeWorkspace<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
 ): number | undefined {
-	return currentTenant()?.id ?? getBindingPorts(binding).tenant?.id;
+	return currentWorkspace()?.id ?? getBindingPorts(binding).workspace?.id;
 }
 
 /**
@@ -249,7 +249,7 @@ export function recordBinding<R extends object, K extends keyof R & string>(
 	workspace: number | undefined,
 ): ModelBinding<R, K> {
 	if (mutations.has(entity)) {
-		refuseOtherWorkspace(workspace ?? getBindingPorts(own).tenant?.id, currentTenant()?.id);
+		refuseOtherWorkspace(workspace ?? getBindingPorts(own).workspace?.id, currentWorkspace()?.id);
 
 		return own;
 	}
@@ -328,7 +328,7 @@ export async function runSelectedModelSession<T>(
 }
 
 /** An established policy may use explicit operations authority without selecting business models. */
-export function runTenantModelScope<T>(session: TransactionSession, work: () => T | Promise<T>) {
+export function runWorkspaceModelScope<T>(session: TransactionSession, work: () => T | Promise<T>) {
 	if (!sessionIdentities.get(session)?.modelSelection || modelScopeSuppressed()) {
 		return suppressModelScope(work);
 	}
@@ -401,10 +401,10 @@ function assertOwnedSession(
 	owner: SessionOwnerIdentity,
 	selected: Session,
 	requireTransaction = false,
-): Readonly<{ signal: AbortSignal; tenant: ExecutionTenantRef | undefined }> {
+): Readonly<{ signal: AbortSignal; workspace: ExecutionWorkspaceRef | undefined }> {
 	const identity = ownedIdentity(owner, selected, requireTransaction);
 
-	return Object.freeze({ signal: identity.signal, tenant: identity.tenant });
+	return Object.freeze({ signal: identity.signal, workspace: identity.workspace });
 }
 
 export type { SessionOwnerIdentity };

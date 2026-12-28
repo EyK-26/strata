@@ -10,7 +10,7 @@ import { appUserAgent, webhookSignatureHeader } from '#core/runtime/appKeyPrefix
 import { safeFetch } from '#core/security/safeFetch';
 import { assertSafeOutboundUrl } from '#core/security/safeUrl';
 import { webhookSignatureHeaderValue } from '#core/security/webhookSignature';
-import { currentTenantId } from '#core/tenant/tenantContext';
+import { currentWorkspaceId } from '#core/workspace/workspaceContext';
 
 export const APPLICATION_WEBHOOKS = createServiceToken<OutboundWebhooks>('application.webhooks');
 
@@ -87,14 +87,17 @@ export class OutboundWebhooks {
 	readonly allowPrivate: boolean;
 	readonly enabled: boolean;
 	readonly #production: boolean;
-	readonly #tenantScoped: boolean;
+	readonly #workspaceScoped: boolean;
 	readonly signatureHeader: string;
 	readonly #userAgent: string;
 	readonly #keyring: ReturnType<typeof resolveFieldEncryptionKeyring>;
 
-	constructor(env: Readonly<Record<string, string | undefined>>, enabled: boolean) {
+	constructor(
+		env: Readonly<Record<string, string | undefined>>,
+		{ enabled, workspaces }: { readonly enabled: boolean; readonly workspaces: boolean },
+	) {
 		this.#production = isProductionEnv(env);
-		this.#tenantScoped = env.TENANCY_DRIVER === 'rls';
+		this.#workspaceScoped = workspaces;
 		this.allowPrivate = !this.#production && env.WEBHOOK_ALLOW_PRIVATE === 'true';
 		this.enabled = enabled;
 		this.signatureHeader = webhookSignatureHeader(env).toLowerCase();
@@ -107,12 +110,12 @@ export class OutboundWebhooks {
 		this.#keyring = this.enabled ? resolveFieldEncryptionKeyring(env) : null;
 	}
 
-	#tenantId(): number | null {
-		return this.#tenantScoped ? currentTenantId() : null;
+	#workspaceId(): number | null {
+		return this.#workspaceScoped ? currentWorkspaceId() : null;
 	}
 
-	#tenantFilter(index: number): string {
-		return this.#tenantScoped ? ` AND tenant_id = $${index}` : '';
+	#workspaceFilter(index: number): string {
+		return this.#workspaceScoped ? ` AND workspace_id = $${index}` : '';
 	}
 
 	async subscribe(
@@ -148,17 +151,17 @@ export class OutboundWebhooks {
 
 		const signingSecret = randomBytes(32).toString('base64url');
 
-		const tenantId = this.#tenantId();
+		const workspaceId = this.#workspaceId();
 
-		const secret = keyring.encrypt(signingSecret, webhookPurpose(tenantId));
+		const secret = keyring.encrypt(signingSecret, webhookPurpose(workspaceId));
 
 		const [subscription] = await database.execute<Subscription>({
-			text: `INSERT INTO webhooks(url, events, secret${tenantId === null ? '' : ', tenant_id'})
-			VALUES($1, $2, $3${tenantId === null ? '' : ', $4'}) RETURNING id, url, events, created_at`,
+			text: `INSERT INTO webhooks(url, events, secret${workspaceId === null ? '' : ', workspace_id'})
+			VALUES($1, $2, $3${workspaceId === null ? '' : ', $4'}) RETURNING id, url, events, created_at`,
 			params:
-				tenantId === null
+				workspaceId === null
 					? [destination.href, events, secret]
-					: [destination.href, events, secret, tenantId],
+					: [destination.href, events, secret, workspaceId],
 		});
 
 		if (!subscription) {
@@ -169,20 +172,20 @@ export class OutboundWebhooks {
 	}
 
 	list(database: SelectedSession, after: number): Promise<readonly Subscription[]> {
-		const tenantId = this.#tenantId();
+		const workspaceId = this.#workspaceId();
 
 		return database.execute<Subscription>({
-			text: `SELECT id, url, events, created_at FROM webhooks WHERE secret IS NOT NULL AND id > $1${this.#tenantFilter(2)} ORDER BY id LIMIT 100`,
-			params: tenantId === null ? [after] : [after, tenantId],
+			text: `SELECT id, url, events, created_at FROM webhooks WHERE secret IS NOT NULL AND id > $1${this.#workspaceFilter(2)} ORDER BY id LIMIT 100`,
+			params: workspaceId === null ? [after] : [after, workspaceId],
 		});
 	}
 
 	async remove(database: SelectedSession, id: number): Promise<void> {
-		const tenantId = this.#tenantId();
+		const workspaceId = this.#workspaceId();
 
 		const rows = await database.execute<{ id: number }>({
-			text: `UPDATE webhooks SET secret = NULL WHERE id = $1 AND secret IS NOT NULL${this.#tenantFilter(2)} RETURNING id`,
-			params: tenantId === null ? [id] : [id, tenantId],
+			text: `UPDATE webhooks SET secret = NULL WHERE id = $1 AND secret IS NOT NULL${this.#workspaceFilter(2)} RETURNING id`,
+			params: workspaceId === null ? [id] : [id, workspaceId],
 		});
 
 		if (rows.length === 0) {
@@ -191,12 +194,12 @@ export class OutboundWebhooks {
 	}
 
 	diagnostics(database: SelectedSession, id: number): Promise<readonly Delivery[]> {
-		const tenantId = this.#tenantId();
+		const workspaceId = this.#workspaceId();
 
 		return database.execute<Delivery>({
 			text: `SELECT delivery_id, event, response_status, outcome, attempted_at FROM webhook_deliveries
-			WHERE webhook_id = $1${this.#tenantFilter(2)} ORDER BY id DESC LIMIT 100`,
-			params: tenantId === null ? [id] : [id, tenantId],
+			WHERE webhook_id = $1${this.#workspaceFilter(2)} ORDER BY id DESC LIMIT 100`,
+			params: workspaceId === null ? [id] : [id, workspaceId],
 		});
 	}
 
@@ -219,7 +222,7 @@ export class OutboundWebhooks {
 
 		const webhookId = options.webhookId ?? null;
 
-		const tenantId = this.#tenantId();
+		const workspaceId = this.#workspaceId();
 
 		const body = JSON.stringify({ event, data });
 
@@ -229,8 +232,8 @@ export class OutboundWebhooks {
 
 		const hooks = await database.execute<{ id: number }>({
 			text: `SELECT id FROM webhooks WHERE secret IS NOT NULL AND
-			(id = $2 OR ($2::INTEGER IS NULL AND (events = '*' OR events = $1)))${this.#tenantFilter(3)} ORDER BY id`,
-			params: tenantId === null ? [event, webhookId] : [event, webhookId, tenantId],
+			(id = $2 OR ($2::INTEGER IS NULL AND (events = '*' OR events = $1)))${this.#workspaceFilter(3)} ORDER BY id`,
+			params: workspaceId === null ? [event, webhookId] : [event, webhookId, workspaceId],
 		});
 
 		if (webhookId !== null && hooks.length === 0) {
@@ -239,7 +242,7 @@ export class OutboundWebhooks {
 
 		for (const hook of hooks) {
 			const deliveryId = createHash('sha256')
-				.update(JSON.stringify([tenantId, hook.id, event, eventId]))
+				.update(JSON.stringify([workspaceId, hook.id, event, eventId]))
 				.digest('hex');
 
 			await queue.dispatch(
@@ -263,28 +266,28 @@ export class OutboundWebhooks {
 			return;
 		}
 
-		const tenantId = this.#tenantScoped ? context.tenant?.id : null;
+		const workspaceId = this.#workspaceScoped ? context.workspace?.id : null;
 
 		const database = context.database;
 
 		const invoke =
-			context.withTenantDatabase ??
+			context.withWorkspaceDatabase ??
 			(database && (<T>(work: (selected: SelectedSession) => Promise<T>) => work(database)));
 
-		if ((this.#tenantScoped && !tenantId) || !invoke) {
+		if ((this.#workspaceScoped && !workspaceId) || !invoke) {
 			throw new Error('Webhook delivery requires its verified database scope.');
 		}
 
 		const [hook] = await invoke((database: SelectedSession) =>
 			database.execute<{ url: string; secret: string | null }>({
-				text: `SELECT url, secret FROM webhooks WHERE id = $1${this.#tenantFilter(3)} AND NOT EXISTS (
+				text: `SELECT url, secret FROM webhooks WHERE id = $1${this.#workspaceFilter(3)} AND NOT EXISTS (
 				SELECT 1 FROM webhook_deliveries WHERE webhook_id = webhooks.id AND delivery_id = $2
 				AND outcome IN ('delivered', 'removed')
 			)`,
 				params:
-					tenantId == null
+					workspaceId == null
 						? [payload.webhookId, payload.deliveryId]
-						: [payload.webhookId, payload.deliveryId, tenantId],
+						: [payload.webhookId, payload.deliveryId, workspaceId],
 			}),
 		);
 
@@ -293,7 +296,7 @@ export class OutboundWebhooks {
 		}
 
 		const result = hook.secret
-			? await this.#send(hook.url, hook.secret, payload, tenantId ?? null, context.signal)
+			? await this.#send(hook.url, hook.secret, payload, workspaceId ?? null, context.signal)
 			: { status: null, outcome: 'removed' };
 
 		const values = [
@@ -314,9 +317,9 @@ export class OutboundWebhooks {
 		try {
 			await invoke((database: SelectedSession) =>
 				database.execute({
-					text: `INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, response_status, outcome${tenantId == null ? '' : ', tenant_id'})
-				VALUES ($1, $2, $3, $4, $5${tenantId == null ? '' : ', $6'})`,
-					params: tenantId == null ? values : [...values, tenantId],
+					text: `INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, response_status, outcome${workspaceId == null ? '' : ', workspace_id'})
+				VALUES ($1, $2, $3, $4, $5${workspaceId == null ? '' : ', $6'})`,
+					params: workspaceId == null ? values : [...values, workspaceId],
 				}),
 			);
 		} catch (error) {
@@ -338,13 +341,13 @@ export class OutboundWebhooks {
 		url: string,
 		encryptedSecret: string,
 		payload: WebhookJobPayload,
-		tenantId: number | null,
+		workspaceId: number | null,
 		signal: AbortSignal,
 	) {
 		let secret: string;
 
 		try {
-			secret = this.#requireKeyring().decrypt(encryptedSecret, webhookPurpose(tenantId));
+			secret = this.#requireKeyring().decrypt(encryptedSecret, webhookPurpose(workspaceId));
 		} catch {
 			return { status: null, outcome: 'secret_unavailable' };
 		}

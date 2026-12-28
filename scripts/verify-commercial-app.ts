@@ -52,7 +52,7 @@ async function clearOwnedKeys() {
 
 // Reuse the installed-app harness solely for disposable database ownership and
 // candidate archive locations. Generate a separate consumer with the packed CLI.
-const fixture = await createGeneratedSecurityApp('rls', [], { runtimeRole: 'dedicated' });
+const fixture = await createGeneratedSecurityApp(true, [], { runtimeRole: 'dedicated' });
 
 try {
 	const root = await mkdtemp(join(dirname(fixture.app), 'commercial-'));
@@ -79,7 +79,7 @@ try {
 			'--frontend=react',
 			'--api-tokens',
 			'--passkeys',
-			'--tenancy=rls',
+			'--workspaces',
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
@@ -92,7 +92,7 @@ try {
 	const settings = await Bun.file(join(shop, 'src/app.ts')).text();
 
 	assert.match(settings, /frontend:\s*"react"/);
-	assert.match(settings, /tenancy:\s*"rls"/);
+	assert.match(settings, /workspaces:\s*true/);
 
 	const accounts = await Bun.file(join(shop, 'src/config/auth.ts')).text();
 
@@ -167,7 +167,7 @@ try {
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			APP_ENV: 'local',
 			APP_KEY_PREFIX: prefix,
-			TENANT_DEV_HEADERS: 'true',
+			WORKSPACE_DEV_HEADERS: 'true',
 			OTEL_SDK_DISABLED: 'true',
 			SESSION_SECRET: crypto.randomUUID(),
 			TOKEN_HASH_PEPPER: crypto.randomUUID(),

@@ -207,7 +207,7 @@ test('outbox worker: durable listeners receive the application services', async 
 
 	await booted.invoke({ kind: 'command' }, ({ database }) =>
 		database.transaction((tx) =>
-			booted.outbox.publish(tx, 'fixture.signed-up', { to: 'lin' }, { tenantId: null }),
+			booted.outbox.publish(tx, 'fixture.signed-up', { to: 'lin' }, { workspaceId: null }),
 		),
 	);
 

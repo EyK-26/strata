@@ -18,7 +18,7 @@ import { createMockDependencies } from './testHelpers';
 
 const endpoint = 'https://app.example.test/integrations';
 
-test('anonymous single-tenant routes enter business once and still refuse presented credentials', async () => {
+test('anonymous routes without workspaces enter business once and still refuse presented credentials', async () => {
 	const visits: unknown[] = [];
 
 	const authenticate = mock(async () => invalidAuth('bearer'));
@@ -28,7 +28,7 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 			authenticate,
 			memberships: async () => [],
 			workspaceAbilities: () => [],
-			tenant: async () => ({ id: 1, slug: 'default' }),
+			workspace: async () => ({ id: 1, slug: 'default' }),
 		}),
 		{ standardCredentials: true as const },
 	);
@@ -154,8 +154,8 @@ test('route declaration checks workspace and verified integration policies befor
 
 	const verify = mock(async () => 1);
 
-	expect(() => kernel.route(handle, { verifiedTenant: 1 } as never)).toThrow(
-		'Verified tenant routes require a resolver function.',
+	expect(() => kernel.route(handle, { verifiedWorkspace: 1 } as never)).toThrow(
+		'Verified workspace routes require a resolver function.',
 	);
 
 	const conflicting: HttpRouteOptions[] = [
@@ -169,14 +169,14 @@ test('route declaration checks workspace and verified integration policies befor
 
 	for (const options of conflicting) {
 		expect(() =>
-			kernel.route(handle, { csrf: 'exempt', verifiedTenant: verify, ...options }),
+			kernel.route(handle, { csrf: 'exempt', verifiedWorkspace: verify, ...options }),
 		).toThrow(
-			'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+			'Verified workspace routes require exclusive external authentication and explicit CSRF exemption.',
 		);
 	}
 
-	expect(() => kernel.route(handle, { verifiedTenant: verify })).toThrow(
-		'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+	expect(() => kernel.route(handle, { verifiedWorkspace: verify })).toThrow(
+		'Verified workspace routes require exclusive external authentication and explicit CSRF exemption.',
 	);
 	expect(handle).not.toHaveBeenCalled();
 	expect(verify).not.toHaveBeenCalled();
@@ -234,14 +234,14 @@ test('SCIM kernel routes enter protocol scope and apply their own credential thr
 	const scim = kernel.scimThrottle({
 		maxAttempts: 1,
 		decaySeconds: 30,
-		resolveTenant: (token) => (token === 'fixture-directory' ? 1 : null),
+		resolveWorkspace: (token) => (token === 'fixture-directory' ? 1 : null),
 	});
 
 	const route = enterTransport(
 		kernel.route(
 			(request, ports) => {
 				expect(currentRequestMeta().scim).toBeTrue();
-				expect(ports.established.tenant.id).toBe(1);
+				expect(ports.established.workspace.id).toBe(1);
 
 				return Response.json({ url: request.url });
 			},

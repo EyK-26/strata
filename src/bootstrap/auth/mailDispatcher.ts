@@ -7,26 +7,26 @@ import { transportErrorCodes } from '#core/mail/mailer';
 /** Takes the account mail that no request waits for. */
 export interface AccountMailDispatcher {
 	/** Looks an account up and writes to it, in an execution of its own after the response. */
-	(tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>): void;
+	(workspaceId: number, work: (ports: ExecutionPersistence) => Promise<void>): void;
 	/** Sends a mail that is written already. It starts no execution, which a stop would refuse. */
 	send(work: () => Promise<unknown>): void;
 }
 
 /** Account work that must run in a workspace after the request's transaction has ended. */
-export type TenantRunner = (
-	tenantId: number,
+export type WorkspaceRunner = (
+	workspaceId: number,
 	work: (database: TransactionSession) => Promise<void>,
 ) => Promise<void>;
 
-export function createTenantRunner(invoke: PersistenceInvocation): TenantRunner {
-	return (tenantId, work) =>
+export function createWorkspaceRunner(invoke: PersistenceInvocation): WorkspaceRunner {
+	return (workspaceId, work) =>
 		invoke(
 			{
 				kind: 'command',
-				tenant: { id: tenantId },
+				workspace: { id: workspaceId },
 				actor: { kind: 'system', policy: 'auth.invitation-mail' },
 			},
-			(ports) => ports.policy.run(ports.database, { kind: 'tenant', tenantId }, work),
+			(ports) => ports.policy.run(ports.database, { kind: 'workspace', workspaceId }, work),
 		);
 }
 
@@ -178,12 +178,12 @@ export function createAccountMailDispatcher(
 		pending.add(running);
 	};
 
-	const dispatch = (tenantId: number, work: (ports: ExecutionPersistence) => Promise<void>) =>
+	const dispatch = (workspaceId: number, work: (ports: ExecutionPersistence) => Promise<void>) =>
 		accept(() =>
 			invoke(
 				{
 					kind: 'command',
-					tenant: { id: tenantId },
+					workspace: { id: workspaceId },
 					actor: { kind: 'system', policy: 'auth.account-mail' },
 				},
 				(ports) => inTurn(() => work(ports)),

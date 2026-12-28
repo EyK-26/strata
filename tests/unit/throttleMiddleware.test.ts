@@ -11,7 +11,7 @@ import {
 	redisThrottleKey,
 	resolveThrottleIdentity,
 } from '#core/http/throttleMiddleware';
-import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
 import { scimOverRedis } from '../helpers/scimThrottle';
 import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
@@ -204,7 +204,7 @@ describe('distributed throttle failure boundaries', () => {
 		).rejects.toThrow('business failure');
 	});
 
-	test('keys registered routes, methods and tenants inside the app namespace without raw identities', async () => {
+	test('keys registered routes, methods and workspaces inside the app namespace without raw identities', async () => {
 		const request = new Request('http://example.test/orders/private-slug?secret=hidden');
 
 		const key = await runWithRequestMeta(
@@ -237,13 +237,13 @@ describe('distributed throttle failure boundaries', () => {
 		);
 
 		expect(otherMethod).not.toBe(key);
-		const otherTenant = await runWithTenant({ id: 99, slug: 'other' }, () =>
+		const otherWorkspace = await runWithWorkspace({ id: 99, slug: 'other' }, () =>
 			runWithRequestMeta({ ipAddress: null, userAgent: null, routeTemplate: '/orders/:slug' }, () =>
 				redisThrottleKey(request, 'custom', 'private@example.test'),
 			),
 		);
 
-		expect(otherTenant).not.toBe(key);
+		expect(otherWorkspace).not.toBe(key);
 		expect(redisThrottleKey(new Request('http://example.test/unknown-a'), 'custom', 'guest')).toBe(
 			redisThrottleKey(new Request('http://example.test/unknown-b'), 'custom', 'guest'),
 		);
@@ -268,7 +268,7 @@ describe('distributed throttle failure boundaries', () => {
 });
 
 describe('application-owned quota policy', () => {
-	test('without a quota policy, tenant metadata never changes the limit', async () => {
+	test('without a quota policy, workspace metadata never changes the limit', async () => {
 		for (const plan of ['free', 'pro', 'enterprise', 'custom']) {
 			const middleware = createThrottleMiddleware({
 				redisUrl: 'redis://unused',
@@ -277,18 +277,20 @@ describe('application-owned quota policy', () => {
 				redisClient: { send: async () => 2 },
 			});
 
-			const response = await runWithTenant({ id: 1, slug: 'tenant', metadata: { plan } }, () =>
-				middleware(
-					new Request('http://example.test/api', { headers: { accept: 'application/json' } }),
-					async () => new Response('ok'),
-				),
+			const response = await runWithWorkspace(
+				{ id: 1, slug: 'workspace', metadata: { plan } },
+				() =>
+					middleware(
+						new Request('http://example.test/api', { headers: { accept: 'application/json' } }),
+						async () => new Response('ok'),
+					),
 			);
 
 			expect(response.status).toBe(429);
 		}
 	});
 
-	test('different policies use trusted tenant metadata and registered route identity', async () => {
+	test('different policies use trusted workspace metadata and registered route identity', async () => {
 		for (const entitlement of ['campus', 'unknown']) {
 			for (const allowance of [2, 3]) {
 				const middleware = createThrottleMiddleware({
@@ -301,13 +303,13 @@ describe('application-owned quota policy', () => {
 						expect(context.routeTemplate).toBe('/orders/:id');
 						expect(context.request.method).toBe('GET');
 
-						return context.tenant?.metadata?.entitlement === 'campus'
+						return context.workspace?.metadata?.entitlement === 'campus'
 							? allowance
 							: context.maxAttempts;
 					},
 				});
 
-				const response = await runWithTenant(
+				const response = await runWithWorkspace(
 					{ id: 9, slug: 'acme', metadata: { entitlement } },
 					() =>
 						runWithAuthUser(

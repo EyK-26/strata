@@ -198,8 +198,8 @@ describe('generated login defaults', () => {
 });
 
 describe('generated API docs', () => {
-	test('CLI points RLS users to workspace setup before starting the server', () => {
-		const flags = parseFlags(['first-run', '--tenancy=rls', '--yes']);
+	test('CLI points an app with workspaces to their setup before starting the server', () => {
+		const flags = parseFlags(['first-run', '--workspaces', '--yes']);
 
 		const log = spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -216,13 +216,13 @@ describe('generated API docs', () => {
 	});
 
 	for (const frontend of ['react', 'api'] as const) {
-		test(`${frontend} RLS setup creates only the default workspace after migration`, async () => {
+		test(`${frontend} setup with workspaces creates only the default workspace after migration`, async () => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [
 				'first-run',
 				`--frontend=${frontend}`,
-				'--tenancy=rls',
+				'--workspaces',
 				'--yes',
 			]);
 
@@ -241,19 +241,19 @@ describe('generated API docs', () => {
 			expect(run).not.toContain('bun -');
 			expect(run).not.toContain('db:seed');
 			expect(readme).toContain('bun strata workspace:create approved-slug');
-			expect(bootstrap).toContain('tenancy: "rls",');
+			expect(bootstrap).toContain('workspaces: true,');
 			expect(http).toContain('bun run db:migrate:test');
 			expect(http).toContain('creates workspace 1');
-			expect(http).not.toContain('INSERT INTO tenant');
+			expect(http).not.toContain('INSERT INTO workspaces');
 		});
 	}
 
-	test('non-tenant startup and tests need no workspace or operations connection', async () => {
-		const app = generateFromArgs(await tempDir(), ['single', '--tenancy=none', '--yes']);
+	test('non-workspace startup and tests need no workspace or operations connection', async () => {
+		const app = generateFromArgs(await tempDir(), ['single', '--yes']);
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).not.toContain('INSERT INTO tenant');
+		expect(readme).not.toContain('INSERT INTO workspaces');
 		expect(readme).not.toContain('TEST_OPERATIONS_DATABASE_URL');
 		expect(readme).toContain('bun run db:migrate:test');
 		expect(readme).toContain('bun run db:migrate\nbun run dev');
@@ -318,7 +318,7 @@ describe('production defaults', () => {
 		expect(definition).not.toContain('migrate');
 	});
 
-	test('HTML apps explain their environment and where to map tenant hosts', async () => {
+	test('HTML apps explain their environment and where to map workspace hosts', async () => {
 		const root = await tempDir();
 
 		const html = generateFromArgs(root, ['pr-html', '--frontend=react', '--yes']);
@@ -327,14 +327,14 @@ describe('production defaults', () => {
 
 		const readme = await readFile(join(html, 'README.md'), 'utf8');
 
-		expect(env).toContain('TENANT_DEV_HEADERS=false');
+		expect(env).toContain('WORKSPACE_DEV_HEADERS=false');
 		expect(env).not.toContain('# GITHUB_CLIENT_ID=');
 		expect(env).not.toContain('# STRIPE_WEBHOOK_SECRET=');
 		expect(env).not.toContain('# WEBHOOK_ALLOW_PRIVATE=true');
-		expect(readme).not.toContain('tenants.publicHost');
-		expect(readme).toContain('TENANT_DEV_HEADERS=false');
+		expect(readme).not.toContain('workspaces.publicHost');
+		expect(readme).toContain('WORKSPACE_DEV_HEADERS=false');
 
-		const rls = generateFromArgs(root, ['pr-rls', '--frontend=react', '--tenancy=rls', '--yes']);
+		const rls = generateFromArgs(root, ['pr-rls', '--frontend=react', '--workspaces', '--yes']);
 
 		const rlsReadme = await readFile(join(rls, 'README.md'), 'utf8');
 
@@ -342,7 +342,7 @@ describe('production defaults', () => {
 		expect(rlsReadme).toContain(
 			'Guest pages run in workspace 1 on the `APP_URL` host; a guest request for any other hostname answers 403',
 		);
-		expect(rlsReadme).toContain('tenants.publicHost');
+		expect(rlsReadme).toContain('workspaces.publicHost');
 	});
 
 	test('api apps ship the production-safe default', async () => {
@@ -352,7 +352,7 @@ describe('production defaults', () => {
 
 		const env = await readFile(join(api, '.env.example'), 'utf8');
 
-		expect(env).toContain('TENANT_DEV_HEADERS=false');
+		expect(env).toContain('WORKSPACE_DEV_HEADERS=false');
 	});
 
 	test('every generated placeholder secret carries the change-me marker', async () => {

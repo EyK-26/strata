@@ -295,7 +295,7 @@ describe('oidcIdToken', () => {
 
 	test('preserves the exact issuer claim while stripping its slash only for discovery', async () => {
 		mockPublicDns();
-		const issuer = 'https://issuer.example.com/tenant/';
+		const issuer = 'https://issuer.example.com/workspace/';
 
 		const paths: string[] = [];
 
@@ -320,7 +320,7 @@ describe('oidcIdToken', () => {
 		);
 
 		await loadOidcDiscovery(issuer);
-		expect(paths).toEqual(['/tenant/.well-known/openid-configuration']);
+		expect(paths).toEqual(['/workspace/.well-known/openid-configuration']);
 		const claims = { sub: 'user', iss: issuer, aud: 'client-id', nonce: 'nonce-1' };
 
 		await expect(

@@ -3,7 +3,7 @@
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { modelEncryptedColumns } from '#core/database/modelAuthoring';
-import type { TenantContext } from '#core/tenant/tenantContext';
+import type { WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import {
 	createWorkspace,
@@ -40,14 +40,14 @@ export interface RegisteredModels {
 
 /** What `strata auth:provision-admin` and the other account commands run. */
 export interface AccountCommands {
-	/** Tenancy applications provision the first admin into an existing tenant. */
-	readonly tenantRequired: boolean;
+	/** With workspaces, the first admin is provisioned into an existing one. */
+	readonly workspaceRequired: boolean;
 	readonly createWorkspace?: (
 		slug: string,
 		environment: Environment,
 		/** The email of the account that becomes the owner. */
 		owner?: string,
-	) => Promise<TenantContext>;
+	) => Promise<WorkspaceContext>;
 	/** Present only when the definition sets `auth.initialAdmin`. */
 	readonly provisionInitialAdmin?: (
 		input: InitialAdminInput,
@@ -148,8 +148,8 @@ export function accountCommands(
 	};
 
 	return Object.freeze({
-		tenantRequired: directory.rls,
-		...(directory.rls
+		workspaceRequired: directory.workspaces,
+		...(directory.workspaces
 			? {
 					createWorkspace: (slug: string, environment: Environment, owner?: string) =>
 						createWorkspace(options(directory, environment), slug, owner),
@@ -181,7 +181,7 @@ export function rotateStoredEncryption(
 	return rotateEncryption({
 		environment: resolved.env,
 		boot: () => boot(resolved),
-		rls: definition.tenancy === 'rls',
+		workspaces: definition.workspaces,
 		mfa: definition.accounts.accounts?.schema.mfa === true,
 		webhooks: definition.webhooks === true,
 	});

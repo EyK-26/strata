@@ -60,7 +60,7 @@ export function createPasswordSignIn(
 			refund: (ports: AccountRequestPorts) => Promise<void>,
 		) => Promise<D>,
 	): Promise<Refused | D | T> {
-		if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+		if (config.enterpriseSsoRequired(ports.established.workspace.id)) {
 			events.record('login', 'denied', 'password');
 
 			return {
@@ -137,7 +137,7 @@ export function createPasswordSignIn(
 		scope: string | undefined,
 	) {
 		return scope
-			? config.enterpriseSession(request, ports.established.tenant.id, scope)
+			? config.enterpriseSession(request, ports.established.workspace.id, scope)
 			: undefined;
 	}
 
@@ -146,7 +146,9 @@ export function createPasswordSignIn(
 		scope: string | undefined,
 		enterprise: unknown,
 	) {
-		return scope ? Boolean(enterprise) : !config.enterpriseSsoRequired(ports.established.tenant.id);
+		return scope
+			? Boolean(enterprise)
+			: !config.enterpriseSsoRequired(ports.established.workspace.id);
 	}
 
 	return {

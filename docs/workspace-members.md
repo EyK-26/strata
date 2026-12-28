@@ -31,7 +31,7 @@ permissions, so protect the route.
 A query on `users` finds present members only: store the name in a row that keeps history.
 
 A [job](jobs.md#jobs-in-a-workspace) that mails a member keeps the id, not the address, and needs
-`tenantScope: "database"`. In `handle`, read `services.workspaces.member(id)`, and mail only if
+`workspaceScope: "database"`. In `handle`, read `services.workspaces.member(id)`, and mail only if
 `active` is true, `status` is `active` and there is an `email`.
 
 ## Create workspaces and members
@@ -46,7 +46,7 @@ Members are `member`, `admin` or `owner`. Owners and administrators need a verif
 
 ### Create your own workspace
 
-A signed-in account creates one in the app, here with `tenants.subdomains`:
+A signed-in account creates one in the app, here with `workspaces.subdomains`:
 
 ```tsx
 // resources/js/pages/new-workspace.tsx

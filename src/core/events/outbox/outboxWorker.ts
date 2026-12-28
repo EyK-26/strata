@@ -6,13 +6,13 @@ import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';
 import { ApplicationStateError } from '../../runtime/application';
 import { type LeaseHeartbeat, runLeaseHeartbeat } from '../../runtime/leaseHeartbeat';
-import {
-	runWithTenant,
-	snapshotTenantContext,
-	type TenantContext,
-	tenantContext,
-} from '../../tenant/tenantContext';
 import { runWithTraceparent } from '../../tracing/traceContext';
+import {
+	runWithWorkspace,
+	snapshotWorkspaceContext,
+	type WorkspaceContext,
+	workspaceContext,
+} from '../../workspace/workspaceContext';
 
 import {
 	type DeliveryFailure,
@@ -488,21 +488,21 @@ class OutboxWorker {
 	private async deliver(claim: Claim, signal: AbortSignal): Promise<void> {
 		const event = this.decode(claim);
 
-		const tenant = await this.listenerTenant(event);
+		const workspace = await this.listenerWorkspace(event);
 
-		await this.runListener(claim, event, tenant, signal);
+		await this.runListener(claim, event, workspace, signal);
 	}
 
 	/** The event a listener receives; a malformed row fails permanently. */
 	private decode(claim: Claim): DurableEvent {
 		const version = Number(claim.version);
 
-		const tenantId = claim.tenant_id === null ? null : Number(claim.tenant_id);
+		const workspaceId = claim.workspace_id === null ? null : Number(claim.workspace_id);
 
 		if (
 			!Number.isSafeInteger(version) ||
 			version < 1 ||
-			(tenantId !== null && (!Number.isSafeInteger(tenantId) || tenantId < 1))
+			(workspaceId !== null && (!Number.isSafeInteger(workspaceId) || workspaceId < 1))
 		) {
 			throw new PermanentOutboxFailure('invalid_event');
 		}
@@ -522,47 +522,47 @@ class OutboxWorker {
 			throw new PermanentOutboxFailure('invalid_payload');
 		}
 
-		return { id: claim.id, name: claim.name, version, tenantId, payload };
+		return { id: claim.id, name: claim.name, version, workspaceId, payload };
 	}
 
-	/** Resolver failures remain retryable; invalid returned tenant metadata does not. */
-	private async listenerTenant(event: DurableEvent): Promise<TenantContext | null> {
-		const resolvedTenant =
-			event.tenantId === null
+	/** Resolver failures remain retryable; invalid returned workspace metadata does not. */
+	private async listenerWorkspace(event: DurableEvent): Promise<WorkspaceContext | null> {
+		const resolvedWorkspace =
+			event.workspaceId === null
 				? null
-				: await this.context.privileged('tenant', (selected) =>
-						this.context.tenantResolver(selected, Number(event.tenantId)),
+				: await this.context.privileged('workspace', (selected) =>
+						this.context.workspaceResolver(selected, Number(event.workspaceId)),
 					);
 
-		let tenant: TenantContext | null;
+		let workspace: WorkspaceContext | null;
 
 		try {
-			tenant = snapshotTenantContext(resolvedTenant);
+			workspace = snapshotWorkspaceContext(resolvedWorkspace);
 		} catch {
-			throw new PermanentOutboxFailure('tenant_unresolved');
+			throw new PermanentOutboxFailure('workspace_unresolved');
 		}
 
-		if (event.tenantId !== null && (!tenant || tenant.id !== event.tenantId)) {
-			throw new PermanentOutboxFailure('tenant_unresolved');
+		if (event.workspaceId !== null && (!workspace || workspace.id !== event.workspaceId)) {
+			throw new PermanentOutboxFailure('workspace_unresolved');
 		}
 
-		return tenant;
+		return workspace;
 	}
 
-	/** Tenant events run as that tenant on the runtime owner; others on the coordinator. */
+	/** Workspace events run as that workspace on the runtime owner; others on the coordinator. */
 	private async runListener(
 		claim: Claim,
 		event: DurableEvent,
-		tenant: TenantContext | null,
+		workspace: WorkspaceContext | null,
 		signal: AbortSignal,
 	): Promise<void> {
-		const listenerOwner = tenant ? this.context.owner : this.context.coordinator;
+		const listenerOwner = workspace ? this.context.owner : this.context.coordinator;
 
 		await listenerOwner.invoke(
 			{
 				kind: 'job',
 				actor: { kind: 'system', policy: 'outbox.listener' },
-				...(tenant ? { tenant: { id: tenant.id } } : {}),
+				...(workspace ? { workspace: { id: workspace.id } } : {}),
 				signal,
 			},
 			(ports, execution) => {
@@ -584,16 +584,20 @@ class OutboxWorker {
 							),
 						);
 
-					await (tenant ? runWithTenant(tenant, invoke) : tenantContext.exit(invoke));
+					await (workspace ? runWithWorkspace(workspace, invoke) : workspaceContext.exit(invoke));
 					scope.signal.throwIfAborted();
 				};
 
-				if (this.context.tenancy !== 'rls') {
+				if (!this.context.workspaces) {
 					return runSelectedModelSession(ports.database, () => handle(ports.database));
 				}
 
-				return tenant
-					? ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, handle)
+				return workspace
+					? ports.policy.run(
+							ports.database,
+							{ kind: 'workspace', workspaceId: workspace.id },
+							handle,
+						)
 					: ports.database.transaction(handle);
 			},
 		);

@@ -16,9 +16,9 @@ import { verifyCsrfTokenValue } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 import { createApplication } from '#core/runtime/application';
-import { currentTenant } from '#core/tenant/tenantContext';
 import { currentTraceId } from '#core/tracing/traceContext';
 import { createTracingRuntime } from '#core/tracing/tracingMiddleware';
+import { currentWorkspace } from '#core/workspace/workspaceContext';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -37,7 +37,7 @@ function metadata(authenticate: ReturnType<HttpPersistenceOptions['metadata']>['
 		authenticate,
 		memberships: async () => [],
 		workspaceAbilities: () => [],
-		tenant: async (id: number) => ({ id, slug: 'fixture' }),
+		workspace: async (id: number) => ({ id, slug: 'fixture' }),
 	};
 }
 
@@ -312,14 +312,15 @@ test('routes preserve owned scopes for presented credentials and custom identity
 		const present =
 			strategy === 'custom identity' ? undefined : { authorization: 'Bearer fixture' };
 
-		const work = () => Response.json({ user: currentAuthUser()?.id, tenant: currentTenant()?.id });
+		const work = () =>
+			Response.json({ user: currentAuthUser()?.id, workspace: currentWorkspace()?.id });
 
 		const response = await enterTransport(kernel.route(work))(
 			new Request(origin, { headers: present }),
 		);
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ user: 21, tenant: 1 });
+		expect(await response.json()).toMatchObject({ user: 21, workspace: 1 });
 		expect(invocations).toEqual(['metadata', 'business']);
 	}
 });

@@ -26,7 +26,7 @@ function identity(key: JobKey, input: JobInvocation, ...within: readonly string[
 	}
 
 	return Bun.SHA256.hash(
-		JSON.stringify([input.context.tenant?.id ?? null, ...within, name]),
+		JSON.stringify([input.context.workspace?.id ?? null, ...within, name]),
 		'hex',
 	);
 }

@@ -5,7 +5,7 @@
 import type { SQL, TransactionSQL } from 'bun';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
-import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 
 import {
 	capturePostgresFailure,
@@ -16,7 +16,7 @@ type Statements = Pick<SQL | TransactionSQL, 'unsafe'>;
 
 /** The settings a transaction of the application makes. */
 export interface AccountScope {
-	readonly tenant?: string;
+	readonly workspace?: string;
 	readonly identifier?: string;
 }
 
@@ -37,11 +37,11 @@ export interface AccountDatabase {
 
 export async function enterScope(
 	tx: Statements,
-	{ tenant = '', identifier = '' }: AccountScope,
+	{ workspace = '', identifier = '' }: AccountScope,
 ): Promise<void> {
 	await tx.unsafe(
-		"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', $2, true)",
-		[tenant, identifier],
+		"SELECT set_config('app.workspace_id', $1, true), set_config('app.account_identifier', $2, true)",
+		[workspace, identifier],
 	);
 }
 

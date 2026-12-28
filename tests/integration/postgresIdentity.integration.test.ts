@@ -13,7 +13,7 @@ import {
 	assertPostgresRoleCannotBypassRls,
 	ensurePostgresDatabaseAndAppRole,
 	openPostgresAdminConnection,
-} from '../../src/core/tenant/postgresAppRole';
+} from '../../src/core/workspace/postgresAppRole';
 import { withAdminConnection } from '../helpers/adminConnection';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
@@ -106,6 +106,7 @@ test('provisioning checks the intended target and startup rejects a runtime role
 			});
 			await withMigrationDatabase({ url: runtime.href }, async () => {}, {
 				environment: { MIGRATION_DATABASE_URL: migration.href },
+				workspaces: false,
 			});
 			expect(await f.runtime.unsafe('SELECT * FROM protected_table')).toEqual([]);
 			assertPostgresRoleCannotBypassRls(await inspectCurrentPostgresRole(f.runtime));

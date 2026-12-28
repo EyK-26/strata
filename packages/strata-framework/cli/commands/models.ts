@@ -258,7 +258,7 @@ async function syncModels(
 				plan.source,
 				(table?.columns ?? []).filter((column) => added.includes(column.name)),
 				project.root,
-				{ rls: app.operations !== undefined, account },
+				{ workspaces: app.operations !== undefined, account },
 			),
 			...(await removedReferences(plan.source, removed, project.root)),
 		];
@@ -366,7 +366,9 @@ async function inspectModel(app: CommandBootstrappedApp, model: RegisteredModel)
 		? (Reflect.get(Object(table.softDeletes), 'column') ?? 'deleted_at')
 		: false;
 
-	const tenant = shape.fields.some((field) => field.name === 'tenant_id') ? 'tenant_id' : null;
+	const workspace = shape.fields.some((field) => field.name === 'workspace_id')
+		? 'workspace_id'
+		: null;
 
 	return {
 		name: shape.name,
@@ -377,7 +379,7 @@ async function inspectModel(app: CommandBootstrappedApp, model: RegisteredModel)
 		guarded: declared('guarded'),
 		hidden: declared('hidden') ?? [],
 		relations,
-		tenancy: { application: app.operations ? 'rls' : 'none', column: tenant },
+		workspace,
 		softDeletes,
 		timestamps: declared('timestamps') ?? true,
 	};
@@ -392,14 +394,14 @@ function listed(value: unknown): string {
 }
 
 function describeModel(shown: Awaited<ReturnType<typeof inspectModel>>): string {
-	const { tenancy, softDeletes } = shown;
+	const { softDeletes, workspace } = shown;
 
 	const summary = textTable(
 		['model', shown.name],
 		[
 			['table', shown.table],
 			['primary key', shown.primaryKey],
-			['tenancy', `${tenancy.application}${tenancy.column ? ` (${tenancy.column})` : ''}`],
+			['workspace', workspace ?? 'no'],
 			['soft deletes', softDeletes === false ? 'no' : String(softDeletes)],
 			['timestamps', shown.timestamps ? 'yes' : 'no'],
 			['fillable', listed(shown.fillable)],

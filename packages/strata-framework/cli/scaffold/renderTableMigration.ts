@@ -10,11 +10,11 @@ interface TableMigration {
 	readonly key: string;
 	/** `serial`: an auto-incrementing integer key; `text`: a caller-chosen text key. */
 	readonly keyType: 'serial' | 'text';
-	/** The declared columns, after the key and the tenant. */
+	/** The declared columns, after the key and the workspace. */
 	readonly fields?: readonly FieldSpec[];
 	readonly timestamps?: boolean;
-	/** RLS: the rows belong to a workspace. */
-	readonly tenant?: boolean;
+	/** The rows belong to a workspace. */
+	readonly workspace?: boolean;
 }
 
 function defineMigrationSource(name: string, up: string, down: string): string {
@@ -35,7 +35,7 @@ ${down}
  * while the table holds rows; `migrate:fresh` drops it.
  */
 function renderTableMigration(migration: TableMigration): string {
-	const { table, key, tenant = false } = migration;
+	const { table, key, workspace = false } = migration;
 
 	const columns = [
 		migration.keyType === 'text'
@@ -43,14 +43,14 @@ function renderTableMigration(migration: TableMigration): string {
 			: key === 'id'
 				? 'table.id();'
 				: `table.id("${key}");`,
-		...migrationColumns(migration.fields ?? [], tenant),
+		...migrationColumns(migration.fields ?? [], workspace),
 		...(migration.timestamps ? ['table.timestamps();'] : []),
-		...(tenant
+		...(workspace
 			? [
 					'// Foreign keys bypass row-level security. A child table references this one within',
 					key === 'id' && migration.keyType === 'serial'
-						? `// its workspace: table.foreignId("${foreignKeyFromTable(table)}").constrainedToTenant("${table}").`
-						: `// its workspace: declare a foreign key on ["tenant_id", "${foreignKeyFromTable(table)}"] targeting ["tenant_id", "${key}"].`,
+						? `// its workspace: table.foreignId("${foreignKeyFromTable(table)}").constrainedToWorkspace("${table}").`
+						: `// its workspace: declare a foreign key on ["workspace_id", "${foreignKeyFromTable(table)}"] targeting ["workspace_id", "${key}"].`,
 				]
 			: []),
 	];
@@ -58,7 +58,7 @@ function renderTableMigration(migration: TableMigration): string {
 	return defineMigrationSource(
 		migration.name,
 		`  up(schema) {
-    schema.${tenant ? 'createTenantTable' : 'create'}("${table}", (table) => {
+    schema.${workspace ? 'createWorkspaceTable' : 'create'}("${table}", (table) => {
 ${columns.map((line) => `      ${line}`).join('\n')}
     });
   },`,
@@ -75,8 +75,8 @@ interface AlterMigration {
 	/** `add`: up adds the columns and down drops them; `drop`: the reverse. */
 	readonly operation: 'add' | 'drop';
 	readonly fields: readonly FieldSpec[];
-	/** The table's rows belong to a tenant. */
-	readonly tenant: boolean;
+	/** The table's rows belong to a workspace. */
+	readonly workspace: boolean;
 }
 
 function renderAlterMigration(migration: AlterMigration): string {
@@ -86,7 +86,7 @@ function renderAlterMigration(migration: AlterMigration): string {
 ${lines.map((line) => `      ${line}`).join('\n')}
     });`;
 
-	const add = alter(migrationColumns(fields, migration.tenant));
+	const add = alter(migrationColumns(fields, migration.workspace));
 
 	const drop = alter(fields.map(({ name }) => `table.dropColumn("${name}");`));
 

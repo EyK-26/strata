@@ -11,7 +11,7 @@ import { defineApplication } from '../../src/bootstrap/application/definition';
 import type { ApplicationInput } from '../../src/bootstrap/application/definition';
 import type { SeedAccounts } from '../../src/bootstrap/auth/accountCreation';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole';
 import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
@@ -126,7 +126,7 @@ async function application(
 		OAUTH_STATE_SECRET: 'link-identity-state-secret-of-sufficient-length',
 		TOKEN_HASH_PEPPER: 'link-identity-token-pepper-of-sufficient-length',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		SCIM_TENANT_TOKENS: `1:${SCIM_TOKEN}`,
+		SCIM_WORKSPACE_TOKENS: `1:${SCIM_TOKEN}`,
 		...provider('http://localhost/auth/oidc/callback'),
 		// A second workspace with a connection of its own, on its own host.
 		...(rls
@@ -143,8 +143,7 @@ async function application(
 			name: 'test',
 			frontend: 'react',
 			...(logging ? { logging } : {}),
-			...(rls ? { tenancy: 'rls' as const } : {}),
-			tenants: { publicHost: async () => 1 },
+			...(rls ? { workspaces: { publicHost: async () => 1 } } : {}),
 			auth: defineAuth({
 				model: User,
 				guards: ['session', 'api'],
@@ -166,7 +165,7 @@ async function application(
 
 	if (rls) {
 		await fixture.admin.unsafe(
-			"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
+			"INSERT INTO workspaces (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
 		);
 		await fixture.admin.unsafe(
 			`GRANT USAGE ON SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}`,
@@ -430,7 +429,7 @@ test('forEachWorkspace enters every active workspace in turn, and stops at the o
 
 		try {
 			await fixture.admin.unsafe(
-				"INSERT INTO tenant (id, slug, status) SELECT id, 'w' || id, CASE WHEN id = 50 THEN 'suspended' ELSE 'active' END FROM generate_series(3, 130) id",
+				"INSERT INTO workspaces (id, slug, status) SELECT id, 'w' || id, CASE WHEN id = 50 THEN 'suspended' ELSE 'active' END FROM generate_series(3, 130) id",
 			);
 
 			const command = await app.boot({ mode: 'command', environment, migrate: false });
@@ -447,7 +446,7 @@ test('forEachWorkspace enters every active workspace in turn, and stops at the o
 				await commandScope.withDatabase(() =>
 					commandScope.forEachWorkspace(async (database, accounts, id) => {
 						const [setting] = await database.execute<{ id: string }>({
-							text: "SELECT current_setting('app.tenant_id') AS id",
+							text: "SELECT current_setting('app.workspace_id') AS id",
 							params: [],
 						});
 
@@ -482,10 +481,10 @@ test('forEachWorkspace enters every active workspace in turn, and stops at the o
 
 				// Those before it stay committed; its own work is rolled back.
 				const kept = await fixture.admin.unsafe(
-					'SELECT tenant_id FROM workspace_memberships ORDER BY tenant_id',
+					'SELECT workspace_id FROM workspace_memberships ORDER BY workspace_id',
 				);
 
-				expect(kept.map((row: { tenant_id: number }) => row.tenant_id)).toEqual([1, 2, 2]);
+				expect(kept.map((row: { workspace_id: number }) => row.workspace_id)).toEqual([1, 2, 2]);
 
 				// An aborted signal ends the walk at the visit it arrived in.
 				const stop = new AbortController();

@@ -45,7 +45,7 @@ const productionRls = args.includes('--production-rls');
 const credentialAttemptLimit = 9;
 
 const fixture = await createGeneratedSecurityApp(
-	'rls',
+	true,
 	['--frontend=react', '--api-tokens', '--scim', '--saml', '--metrics'],
 	{
 		runtimeRole: productionRls ? 'dedicated' : undefined,
@@ -82,15 +82,14 @@ try {
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
 		FRONTEND_MODE: 'react',
-		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
 		SESSION_COOKIE_NAME: 'contract_session',
 		CSRF_COOKIE_NAME: 'contract_csrf',
 		LOGIN_RATE_LIMIT_PER_WINDOW: String(credentialAttemptLimit),
 		SCIM_BEARER_TOKEN: '',
-		SCIM_TENANT_TOKENS:
-			'1:q01-scim-tenant-1-directory-credential,2:q01-scim-tenant-2-directory-credential',
+		SCIM_WORKSPACE_TOKENS:
+			'1:q01-scim-workspace-1-directory-credential,2:q01-scim-workspace-2-directory-credential',
 		SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 		SAML_IDP_CERT: 'unused-without-an-assertion',
 		SAML_SP_ENTITY_ID: 'https://app.example.test/saml/metadata',
@@ -363,7 +362,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 	await run([authority], { env: { ...env, OTEL_SDK_DISABLED: 'true' } });
 
 	if (productionRls) {
-		const data = join(fixture.app, 'acceptance-tenants.ts');
+		const data = join(fixture.app, 'acceptance-workspaces.ts');
 
 		await Bun.write(
 			data,
@@ -371,7 +370,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {defineTable} from '@getstrata/framework/database';
 import {PersistenceError} from '@getstrata/framework/errors';
-const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
+const workspaces=defineTable<{id:number;slug:string},'id'>({name:'workspaces',primaryKey:'id',columns:['id','slug']});
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 // 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
 function nativeDdlDenial(error:unknown):boolean{
@@ -388,11 +387,11 @@ try{
   await assert.rejects(()=>operations(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_operations_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
   await operations(envelope,async({database})=>{
     const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(operationsRole)});
-    const table=database.table(tenants);const row=await table.create({slug:'q01-other'});assert.equal(row.id,2);
+    const table=database.table(workspaces);const row=await table.create({slug:'q01-other'});assert.equal(row.id,2);
     const durable=await table.findById(row.id);assert.equal(durable?.id,2);assert.equal(durable?.slug,'q01-other');
   });
 }catch(error){failures.push(error);}
-if(app)try{const stopped=await app.application.stop({reason:'runtime tenant data complete'});if(!stopped.successful)throw new Error('Runtime data owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
+if(app)try{const stopped=await app.application.stop({reason:'runtime workspace data complete'});if(!stopped.successful)throw new Error('Runtime data owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
 if(failures.length===1)throw failures[0];if(failures.length>1)throw new AggregateError(failures,'Runtime data and cleanup failed.');`,
 		);
 		await run([data]);
@@ -667,7 +666,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 			assert.equal(unknownHost.status, 403);
 			assert.deepEqual(await unknownHost.json(), {
-				error: 'Tenant host not found.',
+				error: 'Workspace host not found.',
 				code: 'forbidden',
 			});
 		}
