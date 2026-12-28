@@ -276,7 +276,6 @@ postgresAdminTest(
 			).toEqual([{ count: 1 }]);
 		});
 	},
-	30_000,
 );
 
 postgresAdminTest(
@@ -381,7 +380,6 @@ postgresAdminTest(
 			).toEqual([{ user_id: 1000 }]);
 		});
 	},
-	30_000,
 );
 
 for (const tenancy of ['rls', 'none'] as const) {
@@ -464,7 +462,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 				}
 			});
 		},
-		30_000,
 	);
 }
 
@@ -622,5 +619,4 @@ postgresAdminTest(
 			}
 		});
 	},
-	60_000,
 );

@@ -326,6 +326,27 @@ describe('scheduled app startup', () => {
 		expect(ran).toBe(1);
 		expect(closed).toBe(2);
 	});
+
+	test.each([false, true])(
+		'a schedule() that fails after the boot still closes what the boot opened (list: %p)',
+		async (listOnly) => {
+			let closed = 0;
+
+			await expect(
+				createScheduleRunCommand(
+					() => ({
+						schedule: () => Promise.reject(new Error('schedule failed')),
+						openScheduledRuns: () => stubRuns(),
+					}),
+					() => {
+						closed++;
+					},
+					{ listOnly },
+				)(),
+			).rejects.toThrow('schedule failed');
+			expect(closed).toBe(1);
+		},
+	);
 });
 
 test('scheduler listing never claims jobs and an unreachable claim table is not reported as another runner', async () => {

@@ -12,7 +12,7 @@ const CI_WORKFLOW = '.github/workflows/ci.yml';
 
 /**
  * The README's checks on a throwaway PostgreSQL service: typecheck, format, the test
- * database's roles and migrations, then `bun test`. `.env` is not committed, so the
+ * database's roles and migrations, then `bun run test`. `.env` is not committed, so the
  * workflow writes one with `strata env:init` and sets the TEST_* URLs itself, with the
  * same development passwords.
  */
@@ -98,7 +98,7 @@ ${environment.join('\n')}
       - run: bun run check
       - run: bun run format:check
       - run: bun run db:migrate:test
-      - run: bun test
+      - run: bun run test
       # After \`bun strata openapi:generate\` and committing docs/openapi.json:
       # - run: bun strata openapi:check
 `;

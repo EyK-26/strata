@@ -106,91 +106,87 @@ test('ordinary rollback reverses a batch with mixed transaction modes and tied t
 		}
 	}, 'migration_rollback_ord'));
 
-test(
-	'CLI preview and apply reject drift before a backfill and rollback follows recorded order',
-	() =>
-		withMigrationPostgres(async ({ url, runtimeUrl }) => {
-			const root = await mkdtemp(join(tmpdir(), 'strata-migrate-cli-order-'));
+test('CLI preview and apply reject drift before a backfill and rollback follows recorded order', () =>
+	withMigrationPostgres(async ({ url, runtimeUrl }) => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-migrate-cli-order-'));
 
-			const directory = join(root, 'migrations');
+		const directory = join(root, 'migrations');
 
-			const repo = join(import.meta.dir, '../..');
+		const repo = join(import.meta.dir, '../..');
 
-			function cli(...args: string[]) {
-				const result = Bun.spawnSync({
-					cmd: [
-						process.execPath,
-						'--no-env-file',
-						`--tsconfig-override=${join(root, 'tsconfig.json')}`,
-						join(repo, 'packages/strata-framework/cli/cli.ts'),
-						...args,
-					],
-					cwd: root,
-					env: {
-						...process.env,
-						APP_ENV: 'test',
-						DATABASE_URL: runtimeUrl,
-						APP_DATABASE_URL: runtimeUrl,
-						MIGRATION_DATABASE_URL: url,
-					},
-					stdout: 'pipe',
-					stderr: 'pipe',
-					timeout: 5000,
-				});
+		function cli(...args: string[]) {
+			const result = Bun.spawnSync({
+				cmd: [
+					process.execPath,
+					'--no-env-file',
+					`--tsconfig-override=${join(root, 'tsconfig.json')}`,
+					join(repo, 'packages/strata-framework/cli/cli.ts'),
+					...args,
+				],
+				cwd: root,
+				env: {
+					...process.env,
+					APP_ENV: 'test',
+					DATABASE_URL: runtimeUrl,
+					APP_DATABASE_URL: runtimeUrl,
+					MIGRATION_DATABASE_URL: url,
+				},
+				stdout: 'pipe',
+				stderr: 'pipe',
+				timeout: 5000,
+			});
 
-				return {
-					exit: result.exitCode,
-					out: result.stdout.toString(),
-					error: result.stderr.toString(),
-				};
-			}
+			return {
+				exit: result.exitCode,
+				out: result.stdout.toString(),
+				error: result.stderr.toString(),
+			};
+		}
 
-			function file(name: string, extra = '') {
-				return writeFile(
-					join(directory, `${name}.ts`),
-					`export default {
+		function file(name: string, extra = '') {
+			return writeFile(
+				join(directory, `${name}.ts`),
+				`export default {
 					name: ${JSON.stringify(name)},
 					async up(db) { await db.unsafe('CREATE TABLE migration_${name} (id integer)'); },
 					async down(db) { await db.unsafe('DROP TABLE migration_${name}'); },
 				};
 				${extra}`,
-				);
-			}
+			);
+		}
 
-			try {
-				await mkdir(directory);
-				await writeSourceTsconfig(join(root, 'tsconfig.json'));
-				await writeFakeApplication(root, 'app.ts');
-				await writeFile(
-					join(root, 'app.ts'),
-					`
+		try {
+			await mkdir(directory);
+			await writeSourceTsconfig(join(root, 'tsconfig.json'));
+			await writeFakeApplication(root, 'app.ts');
+			await writeFile(
+				join(root, 'app.ts'),
+				`
 				import { composeMigrationCommands } from ${JSON.stringify(join(repo, 'src/bootstrap/migrationCommands.ts'))};
 				export const migrations = composeMigrationCommands({
 					directory: ${JSON.stringify(directory)},
 					tenancy: 'none',
 				}).commands;
 			`,
-				);
+			);
 
-				await file('001_base');
-				expect(cli('migrate').exit).toBe(0);
-				await file('003_later');
-				expect(cli('migrate').exit).toBe(0);
-				await file('002_early');
-				expect(cli('migrate:status', '--json')).toMatchObject({
-					exit: 0,
-					out: expect.stringMatching(/"name": "002_early",\s+"status": "pending"/),
-				});
-				expect(cli('migrate', '--pretend')).toMatchObject({ exit: 0, out: '002_early\n' });
-				expect(cli('migrate').exit).toBe(0);
-				expect(cli('migrate:rollback', '--step', '2')).toEqual({
-					exit: 0,
-					out: 'Rolling back 002_early...\nRolling back 003_later...\nRolled back 002_early.\nRolled back 003_later.\nRolled back 2 migration(s).\n',
-					error: '',
-				});
-			} finally {
-				await rm(root, { recursive: true, force: true });
-			}
-		}, 'migration_cli_order'),
-	15_000,
-);
+			await file('001_base');
+			expect(cli('migrate').exit).toBe(0);
+			await file('003_later');
+			expect(cli('migrate').exit).toBe(0);
+			await file('002_early');
+			expect(cli('migrate:status', '--json')).toMatchObject({
+				exit: 0,
+				out: expect.stringMatching(/"name": "002_early",\s+"status": "pending"/),
+			});
+			expect(cli('migrate', '--pretend')).toMatchObject({ exit: 0, out: '002_early\n' });
+			expect(cli('migrate').exit).toBe(0);
+			expect(cli('migrate:rollback', '--step', '2')).toEqual({
+				exit: 0,
+				out: 'Rolling back 002_early...\nRolling back 003_later...\nRolled back 002_early.\nRolled back 003_later.\nRolled back 2 migration(s).\n',
+				error: '',
+			});
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	}, 'migration_cli_order'));

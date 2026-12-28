@@ -59,6 +59,9 @@ async function runTests(
 	}
 }
 
+/** What `strata test` puts before the caller's arguments. */
+const TIMEOUT = '--timeout=30000';
+
 const reporterFlags = (root: string) => [
 	'--reporter=junit',
 	`--reporter-outfile=${join(root, RECORD)}.next`,
@@ -85,7 +88,9 @@ describe('strata test', () => {
 			expect(await runTests(app, args, launcher(calls, '', 3))).toBe(3);
 			const unrecorded = args.some((arg) => /^(--watch|-t|--test-name-pattern)/.test(arg));
 
-			expect(calls).toEqual([['test', ...(unrecorded ? [] : reporterFlags(app.root)), ...args]]);
+			expect(calls).toEqual([
+				['test', TIMEOUT, ...(unrecorded ? [] : reporterFlags(app.root)), ...args],
+			]);
 		}),
 	);
 
@@ -98,9 +103,9 @@ describe('strata test', () => {
 			await runTests(app, ['--', '--reporter-outfile', 'x.xml'], launcher(calls));
 
 			expect(calls).toEqual([
-				['test', ...reporterFlags(app.root), 'a', '--rerun-each=2', '--database'],
-				['test', '--reporter=dots'],
-				['test', '--reporter-outfile', 'x.xml'],
+				['test', TIMEOUT, ...reporterFlags(app.root), 'a', '--rerun-each=2', '--database'],
+				['test', TIMEOUT, '--reporter=dots'],
+				['test', TIMEOUT, '--reporter-outfile', 'x.xml'],
 			]);
 		}));
 
@@ -133,10 +138,10 @@ describe('strata test', () => {
 				await runTests(app, ['--failed'], launcher(calls, report));
 
 				expect(calls).toEqual([
-					['test', '-t', 'adds', '--bail', './tests/a & b.test.ts'],
-					['test', '-t=adds'],
-					['test', '-t', 'adds'],
-					['test', ...reporterFlags(app.root), './tests/a & b.test.ts'],
+					['test', TIMEOUT, '-t', 'adds', '--bail', './tests/a & b.test.ts'],
+					['test', TIMEOUT, '-t=adds'],
+					['test', TIMEOUT, '-t', 'adds'],
+					['test', TIMEOUT, ...reporterFlags(app.root), './tests/a & b.test.ts'],
 				]);
 
 				await runTests(app, [], launcher([], suite('tests/ok.test.ts', 0)));
@@ -177,7 +182,7 @@ describe('strata test', () => {
 			await runTests(app, ['--failed', ...argv], launcher(calls));
 
 			expect(calls).toEqual([
-				['test', ...reporterFlags(app.root), ...passed, './tests/bad.test.ts'],
+				['test', TIMEOUT, ...reporterFlags(app.root), ...passed, './tests/bad.test.ts'],
 			]);
 		}),
 	);

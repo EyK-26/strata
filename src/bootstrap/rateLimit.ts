@@ -27,15 +27,18 @@ interface RateLimitEnvironment {
 
 const positive = { integer: true, minimum: 1 } as const;
 
+/** A throttle window is timed, and a timer holds 24 days at most. */
+const windowSeconds = { ...positive, maximum: 2_147_483 } as const;
+
 /** Every rate-limit variable the framework reads. Unset login and registration limits
  * take the environment's defaults. */
 const rateLimitEnvSchema = defineEnvSchema({
 	RATE_LIMIT_PER_MINUTE: { ...positive, default: '120' },
 	THROTTLE_MAX_BUCKETS: { ...positive, maximum: 1_000_000, default: '10000' },
 	LOGIN_RATE_LIMIT_PER_WINDOW: positive,
-	LOGIN_RATE_LIMIT_WINDOW_SECONDS: positive,
+	LOGIN_RATE_LIMIT_WINDOW_SECONDS: windowSeconds,
 	REGISTER_RATE_LIMIT_PER_WINDOW: positive,
-	REGISTER_RATE_LIMIT_WINDOW_SECONDS: positive,
+	REGISTER_RATE_LIMIT_WINDOW_SECONDS: windowSeconds,
 });
 
 function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {

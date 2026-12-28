@@ -84,6 +84,5 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(granted).toEqual({ truncate: false });
 			});
 		},
-		60_000,
 	);
 }

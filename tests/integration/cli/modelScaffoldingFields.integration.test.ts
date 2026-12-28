@@ -7,7 +7,7 @@ import { describeScaffoldedApps } from '../../helpers/scaffoldedApp';
 describeScaffoldedApps('scaffolded field types', (project) => {
 	const { succeed, typeCheck, httpTests } = project;
 
-	beforeAll(project.addCatalog, 120_000);
+	beforeAll(project.addCatalog);
 
 	test('an encrypted field migrates, checks and passes its HTTP test', async () => {
 		await succeed(

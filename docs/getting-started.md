@@ -46,7 +46,7 @@ The generated test already covers your policy:
 
 ```sh
 bun run db:migrate:test
-bun test
+bun run test
 ```
 
 Tests use their own database, so your development data stays.

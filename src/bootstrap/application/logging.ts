@@ -21,6 +21,24 @@ export function openLogSink(options: ApplicationLoggingOptions = {}): BufferedLo
 	return new BufferedLogSink(options.sink ?? standardLogSink, { ...options, startPaused: true });
 }
 
+/** `openLogSink`, which also ends the sink as `closeSink` says when it refuses the options. */
+export async function openBootLogSink(
+	options: ApplicationLoggingOptions = {},
+): Promise<BufferedLogSink> {
+	try {
+		return openLogSink(options);
+	} catch (refusal) {
+		const { sink, closeSink } = options;
+
+		// What the close fails with does not replace why the boot failed.
+		await openLogSink({ sink, closeSink })
+			.close()
+			.catch(() => undefined);
+
+		throw refusal;
+	}
+}
+
 /** The logger of one boot, over the sink the boot opened. */
 export function createApplicationLogging(
 	environment: Readonly<Record<string, string | undefined>>,

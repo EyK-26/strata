@@ -117,7 +117,7 @@ async function applicationDefinition(
 
 	if (!root) {
 		throw new Error(
-			`No src/app.ts above ${process.cwd()}: run bun test in the application's directory.`,
+			`No src/app.ts above ${process.cwd()}: run bun run test in the application's directory.`,
 		);
 	}
 
@@ -147,7 +147,7 @@ export async function startTestApplication(asked: AskedApplication) {
 
 	if (isProductionEnv(input)) {
 		throw new Error(
-			'useApplication() refuses a production environment: unset APP_ENV and NODE_ENV, then run bun test.',
+			'useApplication() refuses a production environment: unset APP_ENV and NODE_ENV, then run bun run test.',
 		);
 	}
 

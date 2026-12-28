@@ -67,7 +67,7 @@ function renderEnvExample(projectName: string, decisions: Decisions): string {
 					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
 				]
 			: []),
-		'# bun test uses its own database; `bun run db:migrate:test` creates and migrates it.',
+		'# `bun run test` uses its own database; `bun run db:migrate:test` creates and migrates it.',
 		`TEST_DATABASE_URL=${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
 		`TEST_MIGRATION_DATABASE_URL=${testDatabaseUrl(defaultMigrationDatabaseUrl(projectName))}`,
 		...(decisions.rls
@@ -77,7 +77,7 @@ function renderEnvExample(projectName: string, decisions: Decisions): string {
 			: []),
 		...(decisions.redis
 			? [
-					'# bun test uses a Redis of its own, the redis-test service of Compose.',
+					'# `bun run test` uses a Redis of its own, the redis-test service of Compose.',
 					'TEST_REDIS_URL=redis://127.0.0.1:6380',
 				]
 			: []),

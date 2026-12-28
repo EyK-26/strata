@@ -435,8 +435,11 @@ test('a selected capability with missing settings stops HTTP boots and the check
 			'SAML_SP_ENTITY_ID',
 			'SAML_ACS_URL',
 			'SAML_IDP_ISSUER',
-			'SCIM_TENANT_TOKENS',
-		].map((name) => [name, 'configured']),
+			'SCIM_BEARER_TOKEN',
+		].map((name) => [
+			name,
+			/ISSUER|_URL$/.test(name) ? 'https://provider.example.test/path' : 'configured',
+		]),
 	);
 
 	expect(() => app.checkEnvironment({ ...bare, ...configured })).not.toThrow();
@@ -447,7 +450,23 @@ test('a selected capability with missing settings stops HTTP boots and the check
 			GITHUB_CLIENT_ID: 'id',
 			GITHUB_CLIENT_SECRET: 'secret',
 			SCIM_BEARER_TOKEN: 'token',
-			ENTERPRISE_SSO_WORKSPACES: '{}',
+			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({
+				1: {
+					oidc: {
+						OIDC_ISSUER: 'https://provider.example.test',
+						OIDC_CLIENT_ID: 'id',
+						OIDC_CLIENT_SECRET: 'secret',
+						OIDC_REDIRECT_URI: 'https://app.example.test/auth/oidc/callback',
+					},
+					saml: {
+						SAML_IDP_SSO_URL: 'https://provider.example.test/sso',
+						SAML_IDP_CERT: 'certificate',
+						SAML_SP_ENTITY_ID: 'entity',
+						SAML_ACS_URL: 'https://app.example.test/auth/saml/acs',
+						SAML_IDP_ISSUER: 'issuer',
+					},
+				},
+			}),
 		}),
 	).not.toThrow();
 });
@@ -525,4 +544,47 @@ test('a model with encrypted columns asks for the keyring without a boot', async
 	);
 	await expect(app.checkModelKeys({ APP_ENV: 'local', ...keyring })).resolves.toBeUndefined();
 	await expect(compose().checkModelKeys({ APP_ENV: 'local' })).resolves.toBeUndefined();
+});
+
+test.each([
+	['a directory token', { SCIM_TENANT_TOKENS: `2:${'t'.repeat(48)}` }, 'workspace 2'],
+	[
+		'a single sign-on setting',
+		{
+			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 2: { required: false } }),
+		},
+		'require workspace tenancy',
+	],
+])(
+	'without workspaces %s for another workspace fails the check, as a start',
+	(_, settings, message) => {
+		const application = compose({
+			auth: defineAuth({ ...accounts, scim: true, guards: ['api'] }),
+		});
+
+		expect(() =>
+			application.checkEnvironment({ ...DEPLOYED, SCIM_BEARER_TOKEN: 'b'.repeat(48), ...settings }),
+		).toThrow(message);
+	},
+);
+
+test('a mailed link over http fails the check of a production environment', () => {
+	const application = compose({
+		auth: defineAuth({ ...accounts, links: { signIn: 'http://front.example.test/sign-in' } }),
+	});
+
+	expect(() => application.checkEnvironment(DEPLOYED)).toThrow(
+		'must be an https URL in production',
+	);
+});
+
+test('a rate limit window no timer holds fails the check, as a start', async () => {
+	const app = compose();
+
+	const environment = { ...DEPLOYED, LOGIN_RATE_LIMIT_WINDOW_SECONDS: '2147484' };
+
+	const message = 'LOGIN_RATE_LIMIT_WINDOW_SECONDS';
+
+	expect(() => app.checkEnvironment(environment)).toThrow(message);
+	await expect(app.boot({ environment, mode: 'http' })).rejects.toThrow(message);
 });

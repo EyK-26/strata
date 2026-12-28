@@ -89,37 +89,33 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	workspace_removals: 'SELECT,INSERT,UPDATE,DELETE | ',
 });
 
-postgresAdminTest(
-	'a generated RLS app receives the runtime privileges it declares',
-	async () => {
-		await withPostgresProvisioningFixture(async (f) => {
-			const database = f.databases[0];
+postgresAdminTest('a generated RLS app receives the runtime privileges it declares', async () => {
+	await withPostgresProvisioningFixture(async (f) => {
+		const database = f.databases[0];
 
-			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
-				await migrate(f.admin, migrations);
+		await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+			await migrate(f.admin, migrations);
 
-				const runtimeGrants = await generatedRuntimeGrants(app);
+			const runtimeGrants = await generatedRuntimeGrants(app);
 
-				await grantMigrationDatabaseRoles(
-					f.admin,
-					runtimeUrl(f.runtimeRole, database),
-					RLS_ENVIRONMENT,
-					{ runtimeGrants },
-				);
-				// Every migrate applies the grants again.
-				await grantMigrationDatabaseRoles(
-					f.admin,
-					runtimeUrl(f.runtimeRole, database),
-					RLS_ENVIRONMENT,
-					{ runtimeGrants },
-				);
-			});
-
-			expect(await runtimePrivileges(f.admin, f.runtimeRole)).toEqual(GENERATED_RLS_APP);
+			await grantMigrationDatabaseRoles(
+				f.admin,
+				runtimeUrl(f.runtimeRole, database),
+				RLS_ENVIRONMENT,
+				{ runtimeGrants },
+			);
+			// Every migrate applies the grants again.
+			await grantMigrationDatabaseRoles(
+				f.admin,
+				runtimeUrl(f.runtimeRole, database),
+				RLS_ENVIRONMENT,
+				{ runtimeGrants },
+			);
 		});
-	},
-	60_000,
-);
+
+		expect(await runtimePrivileges(f.admin, f.runtimeRole)).toEqual(GENERATED_RLS_APP);
+	});
+});
 
 postgresAdminTest(
 	'the migration command applies the runtime grants the application declares',
@@ -187,5 +183,4 @@ postgresAdminTest(
 			);
 		});
 	},
-	60_000,
 );

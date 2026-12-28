@@ -253,7 +253,6 @@ await serveApplication(async () => ({
 				await rm(root, { recursive: true, force: true });
 			}
 		},
-		60_000,
 	);
 }
 

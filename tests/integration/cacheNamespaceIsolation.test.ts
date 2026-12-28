@@ -258,26 +258,22 @@ describe('cache partitions stay isolated under generated operations', () => {
 	}
 
 	for (const seed of SEEDS.slice(0, 2)) {
-		(redisUrl ? test : test.skip)(
-			`redis store, seed ${seed}`,
-			async () => {
-				const store = createCacheStore({
-					driver: 'redis',
-					ttlMs: 60_000,
-					maxEntries: 10_000,
-					redisUrl,
-					namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v6:`,
-				});
+		(redisUrl ? test : test.skip)(`redis store, seed ${seed}`, async () => {
+			const store = createCacheStore({
+				driver: 'redis',
+				ttlMs: 60_000,
+				maxEntries: 10_000,
+				redisUrl,
+				namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v6:`,
+			});
 
-				try {
-					await exercise(store, seed, 150);
-				} finally {
-					await store.clear();
-					await store.close?.();
-				}
-			},
-			30_000,
-		);
+			try {
+				await exercise(store, seed, 150);
+			} finally {
+				await store.clear();
+				await store.close?.();
+			}
+		});
 	}
 });
 

@@ -369,5 +369,4 @@ test.each(['none', 'rls'] as const)(
 				await rm(root, { force: true, recursive: true });
 			}
 		}),
-	60_000,
 );

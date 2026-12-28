@@ -24,8 +24,8 @@ test('HTTP test instructions join the generated database credentials for each te
 		expect(readme).toContain('bun run db:migrate:test');
 		expect(readme).toContain(
 			tenancy === 'rls'
-				? '`bun test` reads `TEST_DATABASE_URL` and `TEST_OPERATIONS_DATABASE_URL` from `.env`'
-				: '`bun test` reads `TEST_DATABASE_URL` from `.env`',
+				? '`bun run test` gives each test 30 s and reads `TEST_DATABASE_URL` and `TEST_OPERATIONS_DATABASE_URL` from `.env`'
+				: '`bun run test` gives each test 30 s and reads `TEST_DATABASE_URL` from `.env`',
 		);
 	}
 });

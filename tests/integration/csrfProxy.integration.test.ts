@@ -728,7 +728,6 @@ testWithInfrastructure(await chromiumAvailable(), 'No Chromium for the installed
 			throw new AggregateError(errors, 'Browser CSRF probe and cleanup failed.');
 		}
 	},
-	120_000,
 );
 
 test('kernel target policy preserves native route params, original URL, body and request identity', async () => {

@@ -161,6 +161,7 @@ test('test --database validates the target before spawning and retains the Bun e
 			expect(selected).toBe(app);
 			expect(argv.filter((arg) => !arg.startsWith('--reporter'))).toEqual([
 				'test',
+				'--timeout=30000',
 				'Product',
 				'--coverage',
 			]);

@@ -275,7 +275,7 @@ export function useRlsRequestApplication(settings: Settings = {}) {
 				incoming.method === 'POST' ? write(incoming) : read(incoming);
 		};
 		fixture.handle = fixture.serve(services.metadata);
-	}, 60_000);
+	});
 
 	afterAll(async () => {
 		await app?.stop();

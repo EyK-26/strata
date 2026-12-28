@@ -177,17 +177,13 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 	});
 });
 
-redisTest(
-	'a queue worker never exposes command operations authority',
-	async () => {
-		await withCommandFixture(async ({ boot }) => {
-			const worker = await boot('worker');
+redisTest('a queue worker never exposes command operations authority', async () => {
+	await withCommandFixture(async ({ boot }) => {
+		const worker = await boot('worker');
 
-			expect(worker.worker).toBeDefined();
-			expect(worker.operations).toBeUndefined();
-			expect(Object.hasOwn(worker, 'operations')).toBe(false);
-			expect((await worker.application.stop()).successful).toBe(true);
-		});
-	},
-	30_000,
-);
+		expect(worker.worker).toBeDefined();
+		expect(worker.operations).toBeUndefined();
+		expect(Object.hasOwn(worker, 'operations')).toBe(false);
+		expect((await worker.application.stop()).successful).toBe(true);
+	});
+});

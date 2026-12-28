@@ -232,8 +232,19 @@ class OwnedApplication implements Application {
 					}
 				: undefined;
 
+		// The lifetime of a calling request of this application, while its task runs. A worker
+		// gets none: its loop would take new work for as long as it could start it.
+		const held =
+			current &&
+			'lease' in current &&
+			current.application === this &&
+			current.lease.active &&
+			current.context.kind === 'request'
+				? current.context.signal
+				: undefined;
+
 		return this.withoutTask(() => {
-			if (this.phase !== 'ready') {
+			if (this.phase !== 'ready' && !(this.phase === 'stopping' && held)) {
 				return observed(
 					Promise.reject(new ApplicationStateError('APPLICATION_NOT_READY', this.id)),
 				);
@@ -244,6 +255,8 @@ class OwnedApplication implements Application {
 			let work: (scope: CommandScope) => T | Promise<T>;
 
 			let drainOnStop: boolean;
+
+			let lifetime: AbortSignal;
 
 			try {
 				const candidate = typeof input === 'function' && callback === undefined ? input : callback;
@@ -259,9 +272,7 @@ class OwnedApplication implements Application {
 				drainOnStop = readDrainOnStop(options) || envelope.kind === 'request';
 
 				// Reflection during normalization can synchronously reenter application.stop().
-				if (this.phase !== 'ready' || this.cancellation.signal.aborted) {
-					throw new ApplicationStateError('APPLICATION_NOT_READY', this.id);
-				}
+				lifetime = this.admit(held, drainOnStop);
 			} catch (error) {
 				return observed(Promise.reject(error));
 			}
@@ -283,7 +294,7 @@ class OwnedApplication implements Application {
 			// Reserve by identity before execute can reenter stop(). Observe the real
 			// execution promise directly, including rejected and unawaited commands.
 			this.commands.add(reservation);
-			const result = this.execute(envelope, work, drainOnStop, caller);
+			const result = this.execute(envelope, work, drainOnStop, caller, lifetime);
 
 			const settled = () => {
 				this.commands.delete(reservation);
@@ -296,13 +307,30 @@ class OwnedApplication implements Application {
 		});
 	}
 
+	/**
+	 * The signal that ends new work. While the application stops, only work that a stop waits
+	 * for may be started, by a request the stop is still waiting for.
+	 */
+	private admit(held: AbortSignal | undefined, drainOnStop: boolean): AbortSignal {
+		if (this.phase === 'ready' && !this.cancellation.signal.aborted) {
+			return this.cancellation.signal;
+		}
+
+		if (this.phase === 'stopping' && drainOnStop && held && !held.aborted) {
+			return this.cleanupCancellation.signal;
+		}
+
+		throw new ApplicationStateError('APPLICATION_NOT_READY', this.id);
+	}
+
 	private async execute<T>(
 		envelope: NormalizedEnvelope,
 		work: (scope: CommandScope) => T | Promise<T>,
 		drainOnStop: boolean,
 		caller: CallingApplication | undefined,
+		admitted: AbortSignal,
 	): Promise<T> {
-		const owner = ownExecutionContext(envelope, this.id, this.cancellation.signal);
+		const owner = ownExecutionContext(envelope, this.id, admitted);
 
 		try {
 			// Only the observer subtree switches lifetimes. Concurrent work and native
@@ -327,7 +355,7 @@ class OwnedApplication implements Application {
 				},
 			});
 
-			if (this.phase !== 'ready' || this.cancellation.signal.aborted) {
+			if (admitted.aborted) {
 				throw new ApplicationStateError('APPLICATION_NOT_READY', this.id);
 			}
 

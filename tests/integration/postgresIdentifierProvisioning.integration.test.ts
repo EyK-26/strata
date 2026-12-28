@@ -245,7 +245,6 @@ postgresAdminTest(
 				}
 			}
 		}),
-	60_000,
 );
 
 postgresAdminTest(
@@ -452,7 +451,6 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 			expect(await privilege('INSERT')).toBe(true);
 			expect(await privilege('SELECT')).toBe(false);
 		}),
-	60_000,
 );
 
 postgresAdminTest(

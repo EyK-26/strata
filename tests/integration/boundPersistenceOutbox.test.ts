@@ -38,225 +38,216 @@ class EffectNote extends defineModel({
 	static $timestamps = false;
 }
 
-test(
-	'BP outbox automatic transactional publication is acyclic and idle worker stop drains normally',
-	() =>
-		withIsolatedPostgres(async (database) => {
-			const shutdownEntered = deferred();
+test('BP outbox automatic transactional publication is acyclic and idle worker stop drains normally', () =>
+	withIsolatedPostgres(async (database) => {
+		const shutdownEntered = deferred();
 
-			const shutdownRelease = deferred();
+		const shutdownRelease = deferred();
 
-			const shutdownAborted = deferred();
+		const shutdownAborted = deferred();
 
-			const listenerToken =
-				createServiceToken<TransactionalModelListener<Row, 'id'>>('qa.outbox.publication');
+		const listenerToken =
+			createServiceToken<TransactionalModelListener<Row, 'id'>>('qa.outbox.publication');
 
-			let app!: ReturnType<typeof createApplication>;
+		let app!: ReturnType<typeof createApplication>;
 
-			const invoked = deferred();
+		const invoked = deferred();
 
-			let deliveries = 0;
+		let deliveries = 0;
 
-			const listenerEntered = deferred();
+		const listenerEntered = deferred();
 
-			const listenerRelease = deferred();
+		const listenerRelease = deferred();
 
-			const ownerKind = createServiceToken<string>('qa.outbox.owner-kind');
+		const ownerKind = createServiceToken<string>('qa.outbox.owner-kind');
 
-			const bindings = createSqlOutboxBindings({
-				connection: 'main',
-				tenancy: 'none',
-				invoke: (input, work) => createPersistenceInvocation(app)(input, work),
-				listeners: [
-					defineDurableListener({
-						name: 'audit',
-						event: 'notes.created',
-						async handle(event, { database, signal }, services) {
-							assert.equal(services.resolve(ownerKind), 'job');
+		const bindings = createSqlOutboxBindings({
+			connection: 'main',
+			tenancy: 'none',
+			invoke: (input, work) => createPersistenceInvocation(app)(input, work),
+			listeners: [
+				defineDurableListener({
+					name: 'audit',
+					event: 'notes.created',
+					async handle(event, { database, signal }, services) {
+						assert.equal(services.resolve(ownerKind), 'job');
 
-							if (event.id === 'qa-event-2') {
-								listenerEntered.resolve();
-								await listenerRelease.promise;
-								signal.throwIfAborted();
-							}
+						if (event.id === 'qa-event-2') {
+							listenerEntered.resolve();
+							await listenerRelease.promise;
+							signal.throwIfAborted();
+						}
 
-							if (event.id === 'qa-event-3') {
-								signal.addEventListener('abort', () => shutdownAborted.resolve(), { once: true });
-								shutdownEntered.resolve();
-								await shutdownRelease.promise;
-								signal.throwIfAborted();
-							}
+						if (event.id === 'qa-event-3') {
+							signal.addEventListener('abort', () => shutdownAborted.resolve(), { once: true });
+							shutdownEntered.resolve();
+							await shutdownRelease.promise;
+							signal.throwIfAborted();
+						}
 
-							assert.equal('requestRollback' in database, false);
-							await database.transaction(async (tx) => {
-								await tx.execute({ text: 'INSERT INTO audit VALUES ($1)', params: [event.id] });
-							});
-							deliveries++;
-						},
-					}),
-				],
+						assert.equal('requestRollback' in database, false);
+						await database.transaction(async (tx) => {
+							await tx.execute({ text: 'INSERT INTO audit VALUES ($1)', params: [event.id] });
+						});
+						deliveries++;
+					},
+				}),
+			],
+		});
+
+		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 1000 });
+
+		const blockedWorker = createOutboxWorkerTransport(bindings.token, {
+			pollMs: 1000,
+			name: 'qa.blocked.outbox',
+		});
+
+		app = createApplication({
+			providers: [],
+			services: [
+				...bindings.services,
+				service(ownerKind, {
+					lifetime: 'execution',
+					dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
+					create: (context) => context.kind,
+				}),
+				service(listenerToken, {
+					lifetime: 'application',
+					dependencies: [bindings.token] as const,
+					create: (outbox) => async (publication) => {
+						await outbox.publish(publication.session, 'notes.created', publication.row, {
+							tenantId: null,
+							id: publication.row.id === 1 ? 'qa-event' : `qa-event-${publication.row.id}`,
+						});
+					},
+				}),
+				...createDatabaseBindings({
+					models: [EffectNote],
+					modelEffects: [
+						modelEffects(EffectNote, [{ action: 'created', transactional: listenerToken }]),
+					],
+					preparation: [bindings.token],
+					main: isolatedConnection(database),
+				}),
+			],
+			transports: [worker.transport, blockedWorker.transport],
+		});
+		await app.start();
+		const invoke = createPersistenceInvocation(app);
+
+		let outbox!: SqlOutbox;
+
+		try {
+			await app.run((scope) => {
+				outbox = scope.resolve(bindings.token);
 			});
-
-			const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 1000 });
-
-			const blockedWorker = createOutboxWorkerTransport(bindings.token, {
-				pollMs: 1000,
-				name: 'qa.blocked.outbox',
+			await invoke({ kind: 'command' }, async ({ database }) => {
+				await createOutboxMigration('qa_outbox').up({
+					unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
+						Array.from(await database.execute<T>({ text: query, params })),
+				});
+				await database.execute({
+					text: 'CREATE TABLE outbox_notes (id INTEGER PRIMARY KEY,title TEXT)',
+					params: [],
+				});
+				await database.execute({ text: 'CREATE TABLE audit (event_id TEXT)', params: [] });
+				await database.transaction((tx) => tx.model(EffectNote).create({ id: 1, title: 'owned' }));
+				assert.equal((await outbox.getDelivery(database, 'qa-event', 'audit'))?.status, 'pending');
 			});
-
-			app = createApplication({
-				providers: [],
-				services: [
-					...bindings.services,
-					service(ownerKind, {
-						lifetime: 'execution',
-						dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
-						create: (context) => context.kind,
-					}),
-					service(listenerToken, {
-						lifetime: 'application',
-						dependencies: [bindings.token] as const,
-						create: (outbox) => async (publication) => {
-							await outbox.publish(publication.session, 'notes.created', publication.row, {
-								tenantId: null,
-								id: publication.row.id === 1 ? 'qa-event' : `qa-event-${publication.row.id}`,
-							});
-						},
-					}),
-					...createDatabaseBindings({
-						models: [EffectNote],
-						modelEffects: [
-							modelEffects(EffectNote, [{ action: 'created', transactional: listenerToken }]),
-						],
-						preparation: [bindings.token],
-						main: isolatedConnection(database),
-					}),
-				],
-				transports: [worker.transport, blockedWorker.transport],
+			assert.equal(await outbox.processNext(), true);
+			assert.equal(deliveries, 1);
+			await invoke({ kind: 'command' }, async ({ database }) => {
+				assert.equal(
+					(await outbox.getDelivery(database, 'qa-event', 'audit'))?.status,
+					'completed',
+				);
+				assert.deepEqual(
+					Array.from(await database.execute({ text: 'SELECT event_id FROM audit', params: [] })),
+					[{ event_id: 'qa-event' }],
+				);
 			});
-			await app.start();
-			const invoke = createPersistenceInvocation(app);
+			const running = worker.start();
 
-			let outbox!: SqlOutbox;
+			assert.equal(worker.start(), running);
+			// A real subsequent owned invocation observes that the worker has started, without fake invoke.
+			await invoke({ kind: 'command' }, async () => {
+				invoked.resolve();
+			});
+			await bounded(invoked.promise);
+			await bounded(worker.stop());
+			await bounded(running);
+			await bounded(worker.completion);
+			await invoke({ kind: 'command' }, async ({ database }) => {
+				await database.transaction((tx) =>
+					tx.model(EffectNote).create({ id: 2, title: 'blocked' }),
+				);
+			});
+			const blockedRunning = blockedWorker.start();
+
+			await bounded(listenerEntered.promise);
+			const stopping = blockedWorker.stop();
+
+			await pending(stopping);
+			listenerRelease.resolve();
+			await bounded(stopping);
+			await bounded(blockedRunning);
+			await bounded(blockedWorker.completion);
+			assert.equal(deliveries, 2, 'A stopped worker finishes the delivery in hand');
+			await invoke({ kind: 'command' }, async ({ database }) => {
+				assert.equal(
+					(await outbox.getDelivery(database, 'qa-event-2', 'audit'))?.status,
+					'completed',
+				);
+			});
+			await invoke({ kind: 'command' }, async ({ database }) => {
+				await database.transaction((tx) =>
+					tx.model(EffectNote).create({ id: 3, title: 'shutdown' }),
+				);
+			});
+			const processing = outbox.processNext();
+
+			const observed = processing.then(
+				() => ({ ok: true }),
+				(error) => ({ ok: false, error }),
+			);
+
+			await bounded(shutdownEntered.promise);
+			const closing = app.stop();
+
+			await bounded(shutdownAborted.promise);
+			await pending(closing);
+			await assert.rejects(invoke({ kind: 'command' }, async () => {}));
+			shutdownRelease.resolve();
+			await bounded(observed);
+			const closed = await bounded(closing);
+
+			assert.equal(closed.successful, true);
+			assert.deepEqual(closed.snapshot.retainedResources, []);
+			// The application is closed: inspect through an independent connection.
+			const inspection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 			try {
-				await app.run((scope) => {
-					outbox = scope.resolve(bindings.token);
-				});
-				await invoke({ kind: 'command' }, async ({ database }) => {
-					await createOutboxMigration('qa_outbox').up({
-						unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
-							Array.from(await database.execute<T>({ text: query, params })),
-					});
-					await database.execute({
-						text: 'CREATE TABLE outbox_notes (id INTEGER PRIMARY KEY,title TEXT)',
-						params: [],
-					});
-					await database.execute({ text: 'CREATE TABLE audit (event_id TEXT)', params: [] });
-					await database.transaction((tx) =>
-						tx.model(EffectNote).create({ id: 1, title: 'owned' }),
-					);
-					assert.equal(
-						(await outbox.getDelivery(database, 'qa-event', 'audit'))?.status,
-						'pending',
-					);
-				});
-				assert.equal(await outbox.processNext(), true);
-				assert.equal(deliveries, 1);
-				await invoke({ kind: 'command' }, async ({ database }) => {
-					assert.equal(
-						(await outbox.getDelivery(database, 'qa-event', 'audit'))?.status,
-						'completed',
-					);
-					assert.deepEqual(
-						Array.from(await database.execute({ text: 'SELECT event_id FROM audit', params: [] })),
-						[{ event_id: 'qa-event' }],
-					);
-				});
-				const running = worker.start();
-
-				assert.equal(worker.start(), running);
-				// A real subsequent owned invocation observes that the worker has started, without fake invoke.
-				await invoke({ kind: 'command' }, async () => {
-					invoked.resolve();
-				});
-				await bounded(invoked.promise);
-				await bounded(worker.stop());
-				await bounded(running);
-				await bounded(worker.completion);
-				await invoke({ kind: 'command' }, async ({ database }) => {
-					await database.transaction((tx) =>
-						tx.model(EffectNote).create({ id: 2, title: 'blocked' }),
-					);
-				});
-				const blockedRunning = blockedWorker.start();
-
-				await bounded(listenerEntered.promise);
-				const stopping = blockedWorker.stop();
-
-				await pending(stopping);
-				listenerRelease.resolve();
-				await bounded(stopping);
-				await bounded(blockedRunning);
-				await bounded(blockedWorker.completion);
-				assert.equal(deliveries, 2, 'A stopped worker finishes the delivery in hand');
-				await invoke({ kind: 'command' }, async ({ database }) => {
-					assert.equal(
-						(await outbox.getDelivery(database, 'qa-event-2', 'audit'))?.status,
-						'completed',
-					);
-				});
-				await invoke({ kind: 'command' }, async ({ database }) => {
-					await database.transaction((tx) =>
-						tx.model(EffectNote).create({ id: 3, title: 'shutdown' }),
-					);
-				});
-				const processing = outbox.processNext();
-
-				const observed = processing.then(
-					() => ({ ok: true }),
-					(error) => ({ ok: false, error }),
-				);
-
-				await bounded(shutdownEntered.promise);
-				const closing = app.stop();
-
-				await bounded(shutdownAborted.promise);
-				await pending(closing);
-				await assert.rejects(invoke({ kind: 'command' }, async () => {}));
-				shutdownRelease.resolve();
-				await bounded(observed);
-				const closed = await bounded(closing);
-
-				assert.equal(closed.successful, true);
-				assert.deepEqual(closed.snapshot.retainedResources, []);
-				// The application is closed: inspect through an independent connection.
-				const inspection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
-
-				try {
-					const [row] = await inspection<{ status: string }[]>`
+				const [row] = await inspection<{ status: string }[]>`
 				SELECT status FROM strata_outbox_delivery WHERE event_id = ${'qa-event-3'}`;
 
-					assert.equal(
-						row?.status,
-						'processing',
-						'Closed admission leaves the durable lease recoverable instead of falsely completing',
-					);
-					const [audit] = await inspection<{ total: number }[]>`
+				assert.equal(
+					row?.status,
+					'processing',
+					'Closed admission leaves the durable lease recoverable instead of falsely completing',
+				);
+				const [audit] = await inspection<{ total: number }[]>`
 				SELECT COUNT(*)::int AS total FROM audit`;
 
-					assert.equal(audit?.total, 2);
-				} finally {
-					await inspection.close();
-				}
+				assert.equal(audit?.total, 2);
 			} finally {
-				listenerRelease.resolve();
-				shutdownRelease.resolve();
-				await app.stop();
+				await inspection.close();
 			}
-		}),
-	10000,
-);
+		} finally {
+			listenerRelease.resolve();
+			shutdownRelease.resolve();
+			await app.stop();
+		}
+	}));
 
 test('a listener that fails while its worker stops is recorded like any failure', () =>
 	withIsolatedPostgres(async (database) => {

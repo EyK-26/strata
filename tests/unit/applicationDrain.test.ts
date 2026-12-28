@@ -71,6 +71,85 @@ test('normal stop closes new admission but admitted requests and their joined ch
 	}
 });
 
+test('a request that runs while the application stops may start work the stop then waits for', async () => {
+	const entered = deferred();
+
+	const stopping = deferred();
+
+	const started = deferred();
+
+	const release = deferred();
+
+	const app = createApplication({ providers: [] });
+
+	await app.start();
+	let following: Promise<number> | undefined;
+
+	const work = app.run({ kind: 'request' }, async () => {
+		entered.resolve();
+		await stopping.promise;
+		// Work that nothing waits for is new work, which a stop refuses.
+		const unheld = await rejected(app.run(() => 0));
+
+		assert.equal(Reflect.get(unheld as Error, 'code'), 'APPLICATION_NOT_READY');
+		following = app.run(
+			{ kind: 'command' },
+			async (scope) => {
+				started.resolve();
+				await release.promise;
+				assert.equal(scope.signal.aborted, false);
+
+				return 42;
+			},
+			{ drainOnStop: true },
+		);
+	});
+
+	await entered.promise;
+	const stop = app.stop();
+
+	try {
+		stopping.resolve();
+		await bounded(work, 'request');
+		await bounded(started.promise, 'following work');
+		await pending(stop);
+		release.resolve();
+		assert.equal(await following, 42);
+		assert.equal((await bounded(stop, 'normal shutdown')).successful, true);
+	} finally {
+		release.resolve();
+		await stop;
+	}
+});
+
+test('a worker that the stop waits for gets no new work, so its loop ends', async () => {
+	const entered = deferred();
+
+	const stopping = deferred();
+
+	const app = createApplication({ providers: [] });
+
+	await app.start();
+	const worker = app.run(
+		{ kind: 'command' },
+		async () => {
+			entered.resolve();
+			await stopping.promise;
+			const next = await rejected(app.run({ kind: 'command' }, () => 0, { drainOnStop: true }));
+
+			assert.equal(Reflect.get(next as Error, 'code'), 'APPLICATION_NOT_READY');
+		},
+		{ drainOnStop: true },
+	);
+
+	await entered.promise;
+	const stop = app.stop();
+
+	stopping.resolve();
+	await bounded(worker, 'worker');
+	assert.equal((await bounded(stop, 'normal shutdown')).successful, true);
+});
+
 test('stop before the actual body still cancels an unfinished execution initializer', async () => {
 	const entered = deferred();
 

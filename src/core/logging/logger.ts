@@ -56,7 +56,7 @@ const consoleLogSink: LogSink = Object.freeze({
 const standardLogSink: LogSink = Object.freeze({
 	async write(line: string, level: LogLevel) {
 		try {
-			await Bun.write(level === 'error' ? Bun.stderr : Bun.stdout, line + '\n');
+			await Bun.write(level === 'error' ? Bun.stderr : Bun.stdout, `${line}\n`);
 		} catch (error) {
 			// The reader closed the pipe: no one is left to deliver to, so nothing has failed.
 			if (!(error instanceof Error && 'code' in error && error.code === 'EPIPE')) {

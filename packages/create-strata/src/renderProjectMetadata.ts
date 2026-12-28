@@ -86,7 +86,8 @@ function renderPackageJson(projectName: string, decisions: Decisions): string {
 		...(decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),
 		'outbox:work': 'strata outbox:work',
 		check: 'tsc --noEmit',
-		test: 'bun test',
+		// Bun's own limit is 5 s, which a slow machine can exceed.
+		test: 'bun test --timeout=30000',
 		format: 'bun fmt',
 		'format:check': 'bun fmt --check',
 	};

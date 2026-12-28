@@ -158,5 +158,4 @@ test.skipIf(!adminUrl)(
 			await control.close();
 		}
 	},
-	30000,
 );

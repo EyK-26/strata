@@ -473,5 +473,4 @@ test.each([
 		expect(await (await held).text()).toBe('held');
 		expect((await fetch(new URL('/notes', server.url), { headers: bearer() })).status).toBe(200);
 	},
-	15_000,
 );

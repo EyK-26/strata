@@ -59,7 +59,7 @@ beforeAll(async () => {
 		migrate: [operations, runtime, migration],
 		everything: [operations, runtime, migration, 'redis'],
 	};
-}, 120_000);
+});
 
 afterAll(async () => {
 	recorder?.stop();

@@ -4,9 +4,9 @@
  *
  * Each database is created from `template0` on the server that `MIGRATION_DATABASE_URL` names,
  * and its name ends in `_test`. Call `drop()`, use
- * `withIsolatedPostgres`, or tie it to an application with `isolatedPostgresProvider`. A
- * database whose creating process died (a killed child) is dropped by the next process that
- * creates one.
+ * `withIsolatedPostgres`, or tie it to an application with `isolatedPostgresProvider`. A test
+ * that kills a child calls `dropAbandonedPostgres` once it has exited; what a killed run leaves
+ * behind is dropped by the next process that creates a database.
  */
 import { SQL } from 'bun';
 
@@ -87,6 +87,12 @@ function control(): Administrator {
 	}
 
 	return administrator;
+}
+
+/** For a test that killed a child of its own, which could not drop what it had created. */
+async function dropAbandonedPostgres(): Promise<void> {
+	swept = undefined;
+	await sweepAbandoned(control().sql);
 }
 
 /** Creates an empty database for one test. `label` names it in `pg_database` for debugging. */
@@ -265,6 +271,7 @@ export {
 	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
 	createIsolatedPostgresDatabases,
+	dropAbandonedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,

@@ -120,7 +120,6 @@ postgresAdminTest(
 			expect(await otherFixtureRoles()).toEqual(unchangedBefore);
 		});
 	},
-	30_000,
 );
 
 postgresAdminTest(
@@ -197,7 +196,6 @@ postgresAdminTest(
 			).toEqual([]);
 		});
 	},
-	30_000,
 );
 
 postgresAdminTest(
@@ -248,5 +246,4 @@ postgresAdminTest(
 			expect((await postgresIdentity(f.connection(role))).rolbypassrls).toBe(true);
 		});
 	},
-	30_000,
 );

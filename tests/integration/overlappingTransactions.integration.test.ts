@@ -182,7 +182,6 @@ test.skipIf(!url)(
 			throw new AggregateError(failures, 'Overlap and cleanup failed');
 		}
 	},
-	30000,
 );
 
 test.skipIf(!url)(
@@ -256,5 +255,4 @@ test.skipIf(!url)(
 			expect(stopped.successful).toBe(true);
 		}
 	},
-	30000,
 );

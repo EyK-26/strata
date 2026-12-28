@@ -594,7 +594,6 @@ postgresAdminTest(
 			}
 		});
 	},
-	120_000,
 );
 
 postgresAdminTest(

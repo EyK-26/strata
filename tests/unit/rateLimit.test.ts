@@ -74,12 +74,14 @@ describe('malformed rate-limit variables', () => {
 			['REGISTER_RATE_LIMIT_WINDOW_SECONDS', '-1'],
 			['REGISTER_RATE_LIMIT_PER_WINDOW', '0'],
 		] as const) {
-			expect(() => resolveLoginRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(
-				`${name}=${JSON.stringify(value)}: expected an integer >= 1`,
-			);
-			expect(() => resolveRegisterRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(
-				`${name}=${JSON.stringify(value)}: expected an integer >= 1`,
-			);
+			const expected = name.endsWith('WINDOW_SECONDS')
+				? 'an integer between 1 and 2147483'
+				: 'an integer >= 1';
+
+			const message = `${name}=${JSON.stringify(value)}: expected ${expected}`;
+
+			expect(() => resolveLoginRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(message);
+			expect(() => resolveRegisterRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(message);
 		}
 	});
 

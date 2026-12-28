@@ -13,7 +13,8 @@ import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 import { type AccountLinksSetting, resolveAccountLinks } from './accountLinks';
 import { createEnterpriseConfig } from './enterpriseConfig';
 
-interface AuthRuntimeOptions {
+/** What an environment gives the account services. */
+export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly production: boolean;
 	readonly sessionSecret?: string;

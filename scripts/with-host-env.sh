@@ -6,8 +6,13 @@ set -eu
 # strata_test remains a local credential-source name; tests and acceptance create owned databases.
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-dev-postgres-change-me}"
 export STRATA_APP_PASSWORD="${STRATA_APP_PASSWORD:-dev-strata-app-change-me}"
-export MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@localhost:54329/strata_test}"
-export APP_DATABASE_URL="${APP_DATABASE_URL:-postgresql://strata_app:${STRATA_APP_PASSWORD}@localhost:54329/strata_test}"
+# A database URL the caller leaves out names the server of the one given; with neither, Compose's.
+database_server="${MIGRATION_DATABASE_URL:-${APP_DATABASE_URL:-postgresql://localhost:54329/strata_test}}"
+database_server="${database_server#*://}"
+database_server="${database_server##*@}"
+export MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@${database_server}}"
+export APP_DATABASE_URL="${APP_DATABASE_URL:-postgresql://strata_app:${STRATA_APP_PASSWORD}@${database_server}}"
+unset database_server
 export REDIS_URL="${REDIS_URL:-redis://:dev-redis-change-me@localhost:6379}"
 export PORT="${PORT:-3000}"
 # An unset APP_ENV means production; host checks run as tests.

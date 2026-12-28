@@ -67,7 +67,6 @@ test.skipIf(!enabled)(
 			await freshDatabase(db, [outbox], { environment: { APP_ENV: 'test' } });
 		});
 	},
-	30000,
 );
 
 test.skipIf(!enabled)(
@@ -124,7 +123,6 @@ test.skipIf(!enabled)(
 			await freshDatabase(db, migrations, { environment: { APP_ENV: 'test' } });
 		});
 	},
-	30000,
 );
 test.skipIf(!enabled)(
 	'missing definitions retain data on rollback and fresh works after a branch change',
@@ -178,5 +176,4 @@ test.skipIf(!enabled)(
 			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([{ name: 'known' }]);
 		});
 	},
-	30000,
 );

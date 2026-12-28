@@ -66,27 +66,23 @@ const workloads = [
 
 describe('database traffic of one request', () => {
 	for (const workload of workloads) {
-		test(
-			workload.name,
-			async () => {
-				const send = async () => {
-					const response = await fixture.handle(workload.request());
+		test(workload.name, async () => {
+			const send = async () => {
+				const response = await fixture.handle(workload.request());
 
-					return { status: response.status, body: await response.json() };
-				};
+				return { status: response.status, body: await response.json() };
+			};
 
-				// The first request prepares statements, which costs round trips of its own.
-				await send();
-				await send();
-				const exchange = await fixture.counter.record(send);
+			// The first request prepares statements, which costs round trips of its own.
+			await send();
+			await send();
+			const exchange = await fixture.counter.record(send);
 
-				expect(exchange.result).toEqual({ status: workload.status, body: workload.body });
-				expect({
-					statements: exchange.statements.map((sql) => sql.split(/\s+/)[0]?.toUpperCase()),
-					roundTrips: exchange.roundTrips,
-				}).toEqual({ statements: workload.statements, roundTrips: workload.roundTrips });
-			},
-			60_000,
-		);
+			expect(exchange.result).toEqual({ status: workload.status, body: workload.body });
+			expect({
+				statements: exchange.statements.map((sql) => sql.split(/\s+/)[0]?.toUpperCase()),
+				roundTrips: exchange.roundTrips,
+			}).toEqual({ statements: workload.statements, roundTrips: workload.roundTrips });
+		});
 	}
 });

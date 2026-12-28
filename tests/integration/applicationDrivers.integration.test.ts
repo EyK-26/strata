@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,7 +101,18 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
 
 			await mail.send(message);
-			expect(sent).toEqual([message]);
+			// The driver also gets the signal that ends its send.
+			expect(sent).toEqual([{ ...message, signal: expect.any(AbortSignal) }]);
+			// Nothing of a mail that was sent waits for that signal.
+			expect(
+				sent.flatMap(({ signal }) => getEventListeners(signal as AbortSignal, 'abort')),
+			).toEqual([]);
+
+			// A caller's own signal ends it too.
+			const signal = AbortSignal.abort(new Error('The caller stopped.'));
+
+			await expect(mail.send({ ...message, signal })).rejects.toThrow('The caller stopped.');
+			expect(sent).toHaveLength(1);
 
 			const files = container.resolve(STORAGE_TOKEN);
 

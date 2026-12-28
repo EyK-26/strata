@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { tmpdir } from 'node:os';
 
 import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
@@ -16,6 +17,7 @@ import { createApplication } from '#core/runtime/application';
 import { runWithTenant } from '#core/tenant/tenantContext';
 import { runWithTraceContext } from '#core/tracing/traceContext';
 
+import { composeApplication } from '../../src/bootstrap/application/compose';
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationLogging, openLogSink } from '../../src/bootstrap/application/logging';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
@@ -681,4 +683,55 @@ test('the logger bounds wide records and still emits a message for invalid conte
 	expect(entries[0]).not.toHaveProperty('group9');
 	expect(entries[1]).toMatchObject({ message: 'plain', channel: 'jobs' });
 	expect(logger.failedWrites).toBe(0);
+});
+
+test.each([
+	[true, 1],
+	[false, 0],
+])(
+	'a boot that refuses its logging options closes the sink only with closeSink: %p',
+	async (closeSink, expected) => {
+		let closed = 0;
+
+		const application = composeApplication(
+			{
+				name: 'test',
+				logging: {
+					closeSink,
+					maxEntries: 0,
+					sink: {
+						write() {},
+						close() {
+							closed++;
+						},
+					},
+				},
+			},
+			{ root: tmpdir() },
+		);
+
+		await expect(application.boot({ environment: {} })).rejects.toThrow('Invalid maxEntries.');
+		expect(closed).toBe(expected);
+	},
+);
+
+test('a sink that cannot be closed does not hide why the logging options were refused', async () => {
+	const application = composeApplication(
+		{
+			name: 'test',
+			logging: {
+				closeSink: true,
+				maxEntries: 0,
+				sink: {
+					write() {},
+					close() {
+						throw new Error('close failed');
+					},
+				},
+			},
+		},
+		{ root: tmpdir() },
+	);
+
+	await expect(application.boot({ environment: {} })).rejects.toThrow('Invalid maxEntries.');
 });

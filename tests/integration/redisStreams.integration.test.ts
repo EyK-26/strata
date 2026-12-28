@@ -32,6 +32,7 @@ import {
 	streamRetryKey,
 } from '../../src/core/queue/redisStreamsProtocol';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
+import { dropAbandonedPostgres } from '../helpers/isolatedPostgres';
 import { queueDepth } from '../helpers/queueDepth';
 import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
 import { isScriptCommand } from '../helpers/redisScripts';
@@ -1825,6 +1826,8 @@ const jobRegistry = new JobRegistry();
 			} finally {
 				child.kill();
 				await child.exited;
+				// The child's own database.
+				await dropAbandonedPostgres();
 			}
 		});
 	});

@@ -64,13 +64,13 @@ function scaffoldedApp(profile: (typeof PROFILES)[number]) {
 				? { TEST_OPERATIONS_DATABASE_URL: login(app.env.OPERATIONS_DATABASE_URL) }
 				: {}),
 		};
-	}, 120_000);
+	});
 
 	afterAll(async () => {
 		// Drop the test database first: the application's logins hold grants in it.
 		await testDatabase?.drop();
 		await app?.close();
-	}, 60_000);
+	});
 
 	const succeed = async (...args: string[]) => {
 		const result = await app.strata(args, { env: testEnvironment });

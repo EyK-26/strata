@@ -63,7 +63,11 @@ import {
 } from './authSelection';
 import type { AccountMailDispatcher, TenantRunner } from './mailDispatcher';
 import { createMetadataAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
-import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
+import {
+	type AuthRuntimeFeatures,
+	type AuthRuntimeOptions,
+	createAuthRuntimeConfig,
+} from './runtimeConfig';
 import { createScimHandler } from './scim';
 
 export type AccountServicesOptions = Omit<
@@ -241,12 +245,35 @@ function createPendingMfaProof(options: AccountServicesOptions, secret: string):
 
 const NO_EXTRA_GRANTS: WorkspaceGrants = Object.freeze({ owner: [], admin: [], member: [] });
 
+/** What the settings of one environment decide; refuses those that a start refuses. */
+function resolveAccountSettings(
+	options: AuthRuntimeOptions,
+	selection: SwitchedConfig,
+	accounts: AccountDirectoryDefinition,
+) {
+	const authConfig: AccountConfig = resolveSwitches(selection, options.environment);
+
+	const config: AccountRuntime = createAuthRuntimeConfig(options, authConfig);
+
+	const mfaSecrets = createMfaSecretCodec(options.environment, { required: accounts.schema.mfa });
+
+	// One keyring and one token pepper for every account read and write; refuses encryption
+	// without a keyring and a store without a pepper.
+	const store = accounts.bindAccounts(options.environment, config.tokenPepper);
+
+	return { authConfig, config, mfaSecrets, store };
+}
+
 export function createAccountServices(
 	options: AccountServicesOptions,
 	selection: SwitchedConfig,
 	accounts: AccountDirectoryDefinition,
 ): AccountServices {
-	const authConfig: AccountConfig = resolveSwitches(selection, options.environment);
+	const { authConfig, config, mfaSecrets, store } = resolveAccountSettings(
+		options,
+		selection,
+		accounts,
+	);
 
 	const { withAuthIdentifier, rls } = accounts;
 
@@ -292,8 +319,6 @@ export function createAccountServices(
 		}),
 	});
 
-	const config: AccountRuntime = createAuthRuntimeConfig(options, authConfig);
-
 	const workspace = workspaceGrants
 		? createWorkspacePolicy(
 				snapshot.roleAbilities('member'),
@@ -301,12 +326,6 @@ export function createAccountServices(
 				options.managerAbilities,
 			)
 		: undefined;
-
-	const mfaSecrets = createMfaSecretCodec(env, { required: accounts.schema.mfa });
-
-	// One keyring and one token pepper for every account read and write; refuses encryption
-	// without a keyring and a store without a pepper.
-	const store = accounts.bindAccounts(env, config.tokenPepper);
 
 	// Checked at composition by the runtime configuration when cookie sessions are selected.
 	const sessionSecret = authConfig.cookie ? (snapshot.sessionSecret ?? '') : '';
@@ -561,6 +580,7 @@ export function accountProvider(
 		| AccountCapabilityFlags
 		| ((environment: Readonly<Record<string, string | undefined>>) => AccountCapabilityFlags);
 	create: (options: AccountServicesOptions) => AccountServices;
+	checkSettings: (options: AuthRuntimeOptions) => void;
 }> {
 	const grants = configuration.workspaceGrants;
 
@@ -585,5 +605,6 @@ export function accountProvider(
 					capabilityFlags(resolveSwitches(config, environment), accounts)
 			: capabilityFlags(resolveSwitches(config, {}), accounts),
 		create: (options) => createAccountServices(options, config, accounts),
+		checkSettings: (options) => void resolveAccountSettings(options, config, accounts),
 	});
 }

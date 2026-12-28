@@ -17,6 +17,12 @@ const REPORT = 'node_modules/.cache/strata/test-report.xml';
 /** A run narrowed by name leaves tests of a file unrun, so it says nothing about the file. */
 const NAME_FILTER = /^(-t|--test-name-pattern(=|$))/;
 
+/**
+ * A first test may open the application and its database, which can take longer than Bun's 5 s
+ * on a slow machine. A `--timeout` of the caller comes later and wins.
+ */
+const TIMEOUT = '--timeout=30000';
+
 /** Flags that choose a reporter of the caller's own. */
 const REPORTER = /^--reporter(-outfile)?(=|$)/;
 
@@ -126,7 +132,7 @@ async function run(
 
 	const reporter = records ? ['--reporter=junit', `--reporter-outfile=${next}`] : [];
 
-	const code = await launch(app, ['test', ...reporter, ...passed]);
+	const code = await launch(app, ['test', TIMEOUT, ...reporter, ...passed]);
 
 	if (records && existsSync(next)) {
 		renameSync(next, join(app.root, REPORT));

@@ -157,42 +157,38 @@ test('model bulk insert preserves defaults, mass assignment and timestamps', () 
 		expect(batchStatements(statements)[0]?.text).toContain('DEFAULT');
 	}));
 
-test(
-	'bulk insert stays below the PostgreSQL bind limit and rolls back earlier chunks on failure',
-	() =>
-		fixture(async (database, statements) => {
-			const rowsQuery = database.table(rows);
+test('bulk insert stays below the PostgreSQL bind limit and rolls back earlier chunks on failure', () =>
+	fixture(async (database, statements) => {
+		const rowsQuery = database.table(rows);
 
-			const stamp = new Date();
+		const stamp = new Date();
 
-			const data = Array.from({ length: 11_000 }, (_, i) => ({
-				id: i + 1,
-				tenant_id: 7,
-				label: 'batch',
-				amount: 1,
-				created_at: stamp,
-				updated_at: stamp,
-			}));
+		const data = Array.from({ length: 11_000 }, (_, i) => ({
+			id: i + 1,
+			tenant_id: 7,
+			label: 'batch',
+			amount: 1,
+			created_at: stamp,
+			updated_at: stamp,
+		}));
 
-			await database.transaction(async (tx) => {
-				const nested = tx.table(rows);
+		await database.transaction(async (tx) => {
+			const nested = tx.table(rows);
 
-				await expect(
-					nested.insertMany([...data.slice(0, -1), { ...data.at(-1), id: 1, amount: -1 }]),
-				).rejects.toThrow();
-				expect(await nested.count()).toBe(0);
-			});
+			await expect(
+				nested.insertMany([...data.slice(0, -1), { ...data.at(-1), id: 1, amount: -1 }]),
+			).rejects.toThrow();
+			expect(await nested.count()).toBe(0);
+		});
 
-			const attempted = batchStatements(statements);
+		const attempted = batchStatements(statements);
 
-			expect(attempted).toHaveLength(2);
-			expect(attempted.every(({ params }) => params.length <= 65_535)).toBe(true);
+		expect(attempted).toHaveLength(2);
+		expect(attempted.every(({ params }) => params.length <= 65_535)).toBe(true);
 
-			expect(await rowsQuery.insertMany(data)).toBe(data.length);
-			expect(await rowsQuery.count()).toBe(data.length);
-		}),
-	15_000,
-);
+		expect(await rowsQuery.insertMany(data)).toBe(data.length);
+		expect(await rowsQuery.count()).toBe(data.length);
+	}));
 
 test('model query writes require caller predicates and preserve model scope and soft deletes', () =>
 	fixture(async (database, _statements, events) => {

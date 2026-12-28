@@ -59,7 +59,6 @@ for (const rls of [false, true]) {
 				);
 			});
 		},
-		60_000,
 	);
 }
 
@@ -86,5 +85,4 @@ postgresAdminTest(
 			).toEqual([{ allowed: false }]);
 		});
 	},
-	60_000,
 );

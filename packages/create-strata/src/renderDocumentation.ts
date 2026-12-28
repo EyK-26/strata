@@ -276,7 +276,7 @@ ${renderIntegrationsReadme(decisions)}
 
 \`\`\`sh
 bun run db:migrate:test
-bun test
+bun run test
 \`\`\`
 
 A feature test talks HTTP to the application, for example after \`make:resource Project --crud\`:
@@ -284,7 +284,7 @@ A feature test talks HTTP to the application, for example after \`make:resource 
 \`\`\`ts
 ${FEATURE_TEST_EXAMPLE}\`\`\`
 
-\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ''}${decisions.ci ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
+\`bun run test\` gives each test 30 s and reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ''}${decisions.ci ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
 
 ## OpenAPI
 

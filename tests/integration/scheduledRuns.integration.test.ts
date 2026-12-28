@@ -162,69 +162,61 @@ const effects = async (sql: SQL) =>
 
 const createEffects = 'CREATE TABLE effects (id SERIAL PRIMARY KEY)';
 
-test(
-	'six real scheduler processes of one minute give one run',
-	() =>
-		withClaims(async ({ sql, url }) => {
-			await sql.unsafe(createEffects);
-			const children = Array.from({ length: 6 }, () => worker(url));
+test('six real scheduler processes of one minute give one run', () =>
+	withClaims(async ({ sql, url }) => {
+		await sql.unsafe(createEffects);
+		const children = Array.from({ length: 6 }, () => worker(url));
 
-			try {
-				const results = await Promise.all(children.map(result));
+		try {
+			const results = await Promise.all(children.map(result));
 
-				expect(results.reduce((total, item) => total + item.completed, 0)).toBe(1);
-				expect(await effects(sql)).toBe(1);
-				expect((await result(worker(url))).completed).toBe(0);
-			} finally {
-				for (const child of children) {
-					child.kill();
-				}
-			}
-		}),
-	20_000,
-);
-
-test(
-	'a killed owner is taken over after its lease, for the same occurrence',
-	() =>
-		withClaims(async ({ sql, url }) => {
-			await sql.unsafe(createEffects);
-			const child = worker(url, 'hold');
-
-			try {
-				const deadline = Date.now() + 10_000;
-
-				while ((await effects(sql)) === 0) {
-					if (Date.now() > deadline) {
-						throw new Error('Scheduler owner did not start.');
-					}
-
-					await Bun.sleep(10);
-				}
-
-				child.kill('SIGKILL');
-				await child.exited;
-
-				while (
-					(await sql.unsafe('SELECT 1 FROM scheduled_run WHERE lease_until < now()')).length === 0
-				) {
-					if (Date.now() > deadline) {
-						throw new Error('Killed scheduler owner did not expire.');
-					}
-
-					await Bun.sleep(10);
-				}
-
-				expect((await result(worker(url, 'replay'))).completed).toBe(1);
-				expect((await result(worker(url, 'replay'))).completed).toBe(0);
-				// A side effect performed before death repeats: this is deliberately not exactly once.
-				expect(await effects(sql)).toBe(2);
-			} finally {
+			expect(results.reduce((total, item) => total + item.completed, 0)).toBe(1);
+			expect(await effects(sql)).toBe(1);
+			expect((await result(worker(url))).completed).toBe(0);
+		} finally {
+			for (const child of children) {
 				child.kill();
 			}
-		}),
-	20_000,
-);
+		}
+	}));
+
+test('a killed owner is taken over after its lease, for the same occurrence', () =>
+	withClaims(async ({ sql, url }) => {
+		await sql.unsafe(createEffects);
+		const child = worker(url, 'hold');
+
+		try {
+			const deadline = Date.now() + 10_000;
+
+			while ((await effects(sql)) === 0) {
+				if (Date.now() > deadline) {
+					throw new Error('Scheduler owner did not start.');
+				}
+
+				await Bun.sleep(10);
+			}
+
+			child.kill('SIGKILL');
+			await child.exited;
+
+			while (
+				(await sql.unsafe('SELECT 1 FROM scheduled_run WHERE lease_until < now()')).length === 0
+			) {
+				if (Date.now() > deadline) {
+					throw new Error('Killed scheduler owner did not expire.');
+				}
+
+				await Bun.sleep(10);
+			}
+
+			expect((await result(worker(url, 'replay'))).completed).toBe(1);
+			expect((await result(worker(url, 'replay'))).completed).toBe(0);
+			// A side effect performed before death repeats: this is deliberately not exactly once.
+			expect(await effects(sql)).toBe(2);
+		} finally {
+			child.kill();
+		}
+	}));
 
 test('a task that is still running is not started again, because its lease is renewed', () =>
 	withClaims(async ({ runs, url }) => {
@@ -466,5 +458,4 @@ postgresAdminTest(
 			});
 		});
 	},
-	60_000,
 );

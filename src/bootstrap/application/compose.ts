@@ -20,7 +20,7 @@ import {
 import { declare } from './declare';
 import type { ApplicationInput } from './definition';
 import { describeApplication } from './inspection';
-import { openLogSink } from './logging';
+import { openBootLogSink } from './logging';
 import { prepare } from './prepare';
 import { type ResolvedDefinition, resolveDefinition } from './resolvedDefinition';
 import { bootResult } from './result';
@@ -40,7 +40,7 @@ async function run<T>(
 
 	const sink = request.options.testing?.log;
 
-	const log = openLogSink(sink ? { ...logging, sink, closeSink: false } : logging);
+	const log = await openBootLogSink(sink ? { ...logging, sink, closeSink: false } : logging);
 
 	try {
 		const configured = configure(request, log);

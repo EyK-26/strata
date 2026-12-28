@@ -368,6 +368,5 @@ for (const encryptEmail of [false, true]) {
 				await rm(root, { recursive: true, force: true });
 			}
 		},
-		120_000,
 	);
 }

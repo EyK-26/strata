@@ -146,7 +146,6 @@ test.each([255, 256, 1_000, 4_000])(
 			await framework.stop(true);
 		}
 	},
-	30_000,
 );
 
 test('a native file keeps a large callable map on Bun and wins over overlapping handlers', async () => {

@@ -59,7 +59,7 @@ ${renderServiceHealthcheck(['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis
     ports:
       - "127.0.0.1:\${REDIS_PORT:-6379}:6379"
 
-  # For \`bun test\` only, through TEST_REDIS_URL: it keeps nothing.
+  # For \`bun run test\` only, through TEST_REDIS_URL: it keeps nothing.
   redis-test:
     image: redis:8.12-alpine
 ${renderServiceHealthcheck(['CMD', 'redis-cli', 'ping'])}

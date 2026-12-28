@@ -29,18 +29,17 @@ test('an administrator creates a product', async () => {
 ```sh
 bun strata env:init      # adds TEST_* settings to .env
 bun run db:migrate:test  # creates and migrates the test database
-bun test
+bun run test
 ```
 
 Tests use only `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` (with workspaces also
 `TEST_OPERATIONS_DATABASE_URL`). The database name must contain `test`, and the migration role
 needs `CREATEDB` and must own it. Tests work on a copy, so `bun test --parallel`
 works, and every test starts from the migrated rows. Tests refuse a production or staging
-`APP_ENV`. `bun run db:fresh:test` rebuilds it, which an edit to an applied
-migration needs.
+`APP_ENV`. After editing an applied migration, run `bun run db:fresh:test`.
 
-`bun strata test` runs the same tests, takes any `bun test` argument, and with `--failed` runs
-the files that failed last time.
+`bun run test` gives each test 30 s (plain `bun test`: 5 s). So does `bun strata test`, which
+takes any `bun test` argument, and with `--failed` runs the files that failed last time.
 
 ## The application
 

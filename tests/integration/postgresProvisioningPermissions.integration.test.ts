@@ -67,7 +67,6 @@ postgresAdminTest(
 			});
 		});
 	},
-	30000,
 );
 
 postgresAdminTest(
@@ -143,7 +142,6 @@ postgresAdminTest(
 			});
 		});
 	},
-	30000,
 );
 
 postgresAdminTest(
@@ -320,7 +318,6 @@ postgresAdminTest(
 			await operations?.drop();
 		}
 	},
-	30000,
 );
 
 postgresAdminTest(
@@ -395,7 +392,6 @@ postgresAdminTest(
 			evidence('schema-owner-create', await postgresIdentity(f.runtime));
 		});
 	},
-	30000,
 );
 
 postgresAdminTest(
@@ -414,5 +410,4 @@ postgresAdminTest(
 			});
 		});
 	},
-	30000,
 );

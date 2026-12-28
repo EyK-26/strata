@@ -298,7 +298,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		operations = await createOperationsRole(isolated.url);
 		owner = await accountApplication(operations.url);
 		invoke = createPersistenceInvocation(owner.application);
-	}, 30_000);
+	});
 
 	afterAll(async () => {
 		// Reset work nothing awaited ends while its database is there, not in the next mode.

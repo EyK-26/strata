@@ -41,7 +41,7 @@ to `ACCOUNT_MAIL_MAX_PENDING` (256) waiting or being sent and drops more, with a
 | `MAIL_PORT`                      | 587 by default.                                                      |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | Both, or neither.                                                    |
 | `MAIL_SECURE`                    | `true` for TLS from the start (port 465). `false` requires STARTTLS. |
-| `MAIL_TIMEOUT_MS`                | Whole-send deadline, 10000.                                          |
+| `MAIL_TIMEOUT_MS`                | Whole-send deadline, 10000, for your own driver too.                 |
 | `MAIL_ALLOW_INSECURE_LOCAL`      | Plain SMTP to `localhost`, no password; refused in production.       |
 
 TLS certificates are always checked; there is no unencrypted fallback.
@@ -77,10 +77,7 @@ export class HttpMailDriver implements MailDriver {
 			method: 'POST',
 			headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
 			body: JSON.stringify({ to: message.to, subject: message.subject, text: message.body }),
-			signal: AbortSignal.any([
-				AbortSignal.timeout(10_000),
-				...(message.signal ? [message.signal] : []),
-			]),
+			signal: message.signal,
 		});
 		await response.body?.cancel();
 		if (!response.ok) throw new Error(`Mail provider answered ${response.status}`);

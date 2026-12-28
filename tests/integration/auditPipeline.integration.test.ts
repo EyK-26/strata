@@ -658,6 +658,5 @@ for (const tenancy of ['none', 'rls'] as const) {
 				throw primary;
 			}
 		},
-		30000,
 	);
 }

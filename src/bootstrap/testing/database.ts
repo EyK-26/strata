@@ -71,7 +71,7 @@ function setting(input: Environment, name: string): string {
 
 	if (!value) {
 		throw new Error(
-			`Set ${name} to a connection of a database used only by tests (see .env.example), then run bun test.`,
+			`Set ${name} to a connection of a database used only by tests (see .env.example), then run bun run test.`,
 		);
 	}
 
@@ -101,7 +101,7 @@ function connectionFailure(error: unknown, name: string, url: string): Error {
 			? `PostgreSQL at ${host}:${port} refused the password of role "${role}" (${name}).`
 			: state
 				? `PostgreSQL refused ${name}: ${String(Reflect.get(Object(error), 'message'))}`
-				: `Tests need PostgreSQL at ${host}:${port} (${name}), which did not accept a connection. Start it, then run bun test.`;
+				: `Tests need PostgreSQL at ${host}:${port} (${name}), which did not accept a connection. Start it, then run bun run test.`;
 
 	return new Error(reason, { cause: error });
 }

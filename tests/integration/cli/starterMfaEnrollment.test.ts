@@ -593,7 +593,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
@@ -863,7 +862,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
@@ -1025,7 +1023,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	120_000,
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
@@ -1439,7 +1436,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await boot.context.dispose();
 			}
 		}),
-	60000,
 );
 
 for (const frontend of ['react', 'api'] as const) {
@@ -1644,6 +1640,5 @@ for (const frontend of ['react', 'api'] as const) {
 				// Single sign-on is what creates accounts without a password.
 				frontend === 'react' ? ['--github'] : [],
 			),
-		60000,
 	);
 }

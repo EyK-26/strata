@@ -597,11 +597,11 @@ describe('who a request is on a workspace host', () => {
 
 	beforeAll(async () => {
 		site = await boot();
-	}, 60_000);
+	});
 
 	afterAll(async () => {
 		await site?.stop();
-	}, 60_000);
+	});
 
 	test('a route without auth serves a signed-in non-member as a guest', async () => {
 		const { read, visitors } = site;

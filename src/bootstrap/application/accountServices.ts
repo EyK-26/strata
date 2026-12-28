@@ -11,6 +11,7 @@ import type { IdentityLinking } from '../auth/accountCreation';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { AccountCapabilityFlags, AccountServicesOptions } from '../auth/accounts';
 import type { AccountMailDispatcher, TenantRunner } from '../auth/mailDispatcher';
+import type { AuthRuntimeOptions } from '../auth/runtimeConfig';
 import type { AppDependencies, AppModule } from '../contracts';
 import type { HttpKernel } from '../httpKernel';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
@@ -44,6 +45,8 @@ export interface ApplicationAccounts {
 	/** Names the services in the application's container. */
 	readonly token: AnyServiceToken;
 	readonly create: (options: AccountServicesOptions) => ApplicationAuthServices;
+	/** Refuses the settings that `create` refuses, without creating anything. */
+	readonly checkSettings?: (options: AuthRuntimeOptions) => void;
 	/** False without cookie support, for an API without browser sessions. */
 	readonly session?: boolean;
 	/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
@@ -106,6 +109,24 @@ export const NO_AUTH = Object.freeze<ApplicationAccounts>({
 	}),
 });
 
+/** What one environment gives the account services. */
+export function accountSettingsOptions(
+	definition: Pick<BootDefinition, 'accounts'>,
+	env: Readonly<Record<string, string | undefined>>,
+	production: boolean,
+): AuthRuntimeOptions {
+	const secret = env.SESSION_SECRET?.trim() ?? '';
+
+	return {
+		environment: env,
+		production,
+		apiTokenScheme: definition.accounts.apiTokenScheme,
+		sessionSecret: secret,
+		signatureSecret:
+			env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
+	};
+}
+
 export function createBootAuth(
 	definition: Pick<BootDefinition, 'accounts' | 'tenancy' | 'webhooks'>,
 	{
@@ -137,8 +158,6 @@ export function createBootAuth(
 		workspaceOrigin: WorkspaceOrigin;
 	},
 ): ApplicationAuthServices {
-	const secret = env.SESSION_SECRET?.trim() ?? '';
-
 	// Module grants join the framework's; an ability granted twice is refused here, and the
 	// account services refuse a workspace grant the application's workspace grants also hold.
 	const grants = composeModuleAbilities(modules, definition.tenancy, resourceAbilities);
@@ -150,21 +169,16 @@ export function createBootAuth(
 	});
 
 	return definition.accounts.create({
-		environment: env,
+		...accountSettingsOptions(definition, env, production),
 		authEvents,
-		apiTokenScheme: definition.accounts.apiTokenScheme,
 		credentialAdmission,
 		resolveTenant,
 		dispatchAccountMail,
 		runInTenant,
 		mail,
 		workspaceOrigin,
-		production,
 		deferProviderSettings,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-		sessionSecret: secret,
-		signatureSecret:
-			env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
 		abilities,
 		roleAbilities: abilities.resolveForRole,
 		moduleWorkspaceGrants: grants.workspace,

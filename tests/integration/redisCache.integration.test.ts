@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createCacheStore } from '#core/cache/createCacheStore';
+import { cacheNamespace } from '#core/cache/redisCacheStore';
 import { CacheRepository } from '#core/cache/repository';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -14,7 +15,7 @@ describeRedis('redis cache shared across clients', () => {
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `cache-shared-${crypto.randomUUID()}:cache:v3:`,
+			namespace: cacheNamespace(`cache-shared-${crypto.randomUUID()}`),
 		};
 
 		const storeA = createCacheStore(options);
@@ -50,7 +51,7 @@ describeRedis('redis cache shared across clients', () => {
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `cache-shared-${crypto.randomUUID()}:cache:v3:`,
+			namespace: cacheNamespace(`cache-shared-${crypto.randomUUID()}`),
 		};
 
 		const storeA = createCacheStore(options);

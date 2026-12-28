@@ -115,7 +115,7 @@ for (const [mode, poll, quiet] of [
 		await write('src/again.ts', 'after the end');
 		await Bun.sleep(quiet);
 		expect(changes).toBe(before);
-	}, 60_000);
+	});
 }
 
 for (const poll of [false, true]) {

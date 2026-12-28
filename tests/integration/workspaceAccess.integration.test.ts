@@ -505,63 +505,57 @@ describe.each([
 	test.each([
 		['a subdomain', undefined],
 		['a custom domain', 'shop.example.test'],
-	])(
-		'makes a newcomer on %s a verified member with one mail and a form',
-		async (_kind, host) => {
-			const workspace = await workspaceOf(app, 'acme', host);
+	])('makes a newcomer on %s a verified member with one mail and a form', async (_kind, host) => {
+		const workspace = await workspaceOf(app, 'acme', host);
 
-			domains.clear();
-			domains.set('shop.example.test', workspace.id);
+		domains.clear();
+		domains.set('shop.example.test', workspace.id);
 
-			const email = 'newcomer@example.test';
+		const email = 'newcomer@example.test';
 
-			const link = await workspace.invite(email, 'admin');
+		const link = await workspace.invite(email, 'admin');
 
-			expect(link.startsWith(`${workspace.base}/invitation?`)).toBe(true);
-			expect(link).not.toContain('newcomer');
+		expect(link.startsWith(`${workspace.base}/invitation?`)).toBe(true);
+		expect(link).not.toContain('newcomer');
 
-			const create = sameQuery(link, '/register');
+		const create = sameQuery(link, '/register');
 
-			expect(given(await app.get(link))).toEqual({
-				state: 'signed-out',
-				workspace: expect.any(String),
-				email,
-				create: create.slice(workspace.base.length),
-				registered: false,
-			});
-			expect(given(await app.get(create))).toEqual({ email });
+		expect(given(await app.get(link))).toEqual({
+			state: 'signed-out',
+			workspace: expect.any(String),
+			email,
+			create: create.slice(workspace.base.length),
+			registered: false,
+		});
+		expect(given(await app.get(create))).toEqual({ email });
 
-			const sent = app.mail.sent().length;
+		const sent = app.mail.sent().length;
 
-			// The address is the invitation's, whatever the form says.
-			(await app.post(create, form({ ...account, email: 'other@example.test' }))).assertRedirect(
-				'/',
-			);
+		// The address is the invitation's, whatever the form says.
+		(await app.post(create, form({ ...account, email: 'other@example.test' }))).assertRedirect('/');
 
-			expect(await workspace.role(email)).toEqual({
-				role: 'admin',
-				status: 'active',
-				verified: true,
-			});
-			expect(await workspace.role('other@example.test')).toBeUndefined();
-			expect(app.mail.sent()).toHaveLength(sent);
-			(await app.get(`${workspace.base}/pages/notes`)).assertOk();
-			expect(given(await app.get(link)).state).toBe('member');
+		expect(await workspace.role(email)).toEqual({
+			role: 'admin',
+			status: 'active',
+			verified: true,
+		});
+		expect(await workspace.role('other@example.test')).toBeUndefined();
+		expect(app.mail.sent()).toHaveLength(sent);
+		(await app.get(`${workspace.base}/pages/notes`)).assertOk();
+		expect(given(await app.get(link)).state).toBe('member');
 
-			// The invitation is used up: the link makes no second account.
-			(await app.post(`${workspace.base}/logout`, form())).assertStatus(302);
-			const closed = `/invitation${new URL(link).search}`;
+		// The invitation is used up: the link makes no second account.
+		(await app.post(`${workspace.base}/logout`, form())).assertStatus(302);
+		const closed = `/invitation${new URL(link).search}`;
 
-			(await app.get(create)).assertRedirect(closed);
-			(await app.post(create, form({ ...account, email }))).assertRedirect(closed);
-			(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
-			expect(given(await app.get(link))).toEqual({
-				state: 'signed-out',
-				workspace: expect.any(String),
-			});
-		},
-		60_000,
-	);
+		(await app.get(create)).assertRedirect(closed);
+		(await app.post(create, form({ ...account, email }))).assertRedirect(closed);
+		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
+		expect(given(await app.get(link))).toEqual({
+			state: 'signed-out',
+			workspace: expect.any(String),
+		});
+	});
 
 	test('signs up over JSON with the query of the link, with the role it has by then', async () => {
 		const workspace = await workspaceOf(app, 'acme');
@@ -1245,118 +1239,114 @@ describe.each([
 		return { workspace, user, url, signIn, change, reset, account };
 	}
 
-	test.if(verification)(
-		'changes nothing until the new address opens its link',
-		async () => {
-			const { workspace, user, url, signIn, change, reset, account } =
-				await member('old@example.test');
+	test.if(verification)('changes nothing until the new address opens its link', async () => {
+		const { workspace, user, url, signIn, change, reset, account } =
+			await member('old@example.test');
 
-			const own = app.actingAs(user);
+		const own = app.actingAs(user);
 
-			const request = async (address: string) => {
-				(await change(own, address)).assertOk();
+		const request = async (address: string) => {
+			(await change(own, address)).assertOk();
 
-				return mailed(app, address, /Verify/);
-			};
+			return mailed(app, address, /Verify/);
+		};
 
-			const first = await request('first@example.test');
+		const first = await request('first@example.test');
 
-			const unchanged = { email: 'old@example.test', verified: true, mfa: false };
+		const unchanged = { email: 'old@example.test', verified: true, mfa: false };
 
-			expect(await account()).toEqual(unchanged);
-			(await own.get(url('/pages/notes'))).assertOk();
-			(await signIn('old@example.test')).assertOk();
-			(await signIn('first@example.test')).assertStatus(422);
-			expect((await workspace.role('old@example.test'))?.role).toBe('member');
+		expect(await account()).toEqual(unchanged);
+		(await own.get(url('/pages/notes'))).assertOk();
+		(await signIn('old@example.test')).assertOk();
+		(await signIn('first@example.test')).assertStatus(422);
+		expect((await workspace.role('old@example.test'))?.role).toBe('member');
 
-			// Signed out, or signed in as someone else, the link does nothing.
-			expect((await app.visiting(workspace.id).get(first)).headers.get('location')).toStartWith(
-				'/login?',
-			);
+		// Signed out, or signed in as someone else, the link does nothing.
+		expect((await app.visiting(workspace.id).get(first)).headers.get('location')).toStartWith(
+			'/login?',
+		);
 
-			const another = await app.user({ workspace: workspace.id });
+		const another = await app.user({ workspace: workspace.id });
 
-			(await app.actingAs(another).get(first)).assertForbidden();
-			expect(await account()).toEqual(unchanged);
+		(await app.actingAs(another).get(first)).assertForbidden();
+		expect(await account()).toEqual(unchanged);
 
-			const second = await request('second@example.test');
+		const second = await request('second@example.test');
 
-			(await own.get(first)).assertRedirect('/email/verify');
-			expect(await account()).toEqual(unchanged);
+		(await own.get(first)).assertRedirect('/email/verify');
+		expect(await account()).toEqual(unchanged);
 
-			await reset('old@example.test', `${password}-reset`);
-			(await app.actingAs(user).get(second)).assertRedirect('/email/verify');
-			expect(await account()).toEqual(unchanged);
+		await reset('old@example.test', `${password}-reset`);
+		(await app.actingAs(user).get(second)).assertRedirect('/email/verify');
+		expect(await account()).toEqual(unchanged);
 
-			const again = app.actingAs(user);
+		const again = app.actingAs(user);
 
-			(await change(again, 'third@example.test')).assertStatus(422);
-			await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
-				user.id,
-				await hashPassword(password),
-			]);
+		(await change(again, 'third@example.test')).assertStatus(422);
+		await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
+			user.id,
+			await hashPassword(password),
+		]);
 
-			(await change(again, 'third@example.test')).assertOk();
+		(await change(again, 'third@example.test')).assertOk();
 
-			const expired = mailed(app, 'third@example.test', /Verify/);
+		const expired = mailed(app, 'third@example.test', /Verify/);
 
-			await administer(
-				app,
-				"UPDATE auth_one_time_tokens SET expires_at = now() - interval '1 minute'",
-			);
-			(await again.get(expired)).assertRedirect('/email/verify');
-			expect(await account()).toEqual(unchanged);
+		await administer(
+			app,
+			"UPDATE auth_one_time_tokens SET expires_at = now() - interval '1 minute'",
+		);
+		(await again.get(expired)).assertRedirect('/email/verify');
+		expect(await account()).toEqual(unchanged);
 
-			(await change(again, 'taken@example.test')).assertOk();
+		(await change(again, 'taken@example.test')).assertOk();
 
-			const taken = mailed(app, 'taken@example.test', /Verify/);
+		const taken = mailed(app, 'taken@example.test', /Verify/);
 
-			await app.user({ email: 'taken@example.test' });
-			(await again.get(taken)).assertRedirect('/email/verify');
-			expect(await account()).toEqual(unchanged);
-			(await change(again, 'taken@example.test')).assertStatus(409);
-			(await change(again, 'old@example.test')).assertOk();
+		await app.user({ email: 'taken@example.test' });
+		(await again.get(taken)).assertRedirect('/email/verify');
+		expect(await account()).toEqual(unchanged);
+		(await change(again, 'taken@example.test')).assertStatus(409);
+		(await change(again, 'old@example.test')).assertOk();
 
-			(await change(again, 'new@example.test')).assertOk();
+		(await change(again, 'new@example.test')).assertOk();
 
-			const link = mailed(app, 'new@example.test', /Verify/);
+		const link = mailed(app, 'new@example.test', /Verify/);
 
-			const elsewhere = app.actingAs(user);
+		const elsewhere = app.actingAs(user);
 
-			(await elsewhere.get(url('/pages/notes'))).assertOk();
+		(await elsewhere.get(url('/pages/notes'))).assertOk();
 
-			const changed = await again.get(link);
+		const changed = await again.get(link);
 
-			changed.assertRedirect('/login');
-			expect(await account()).toEqual({ ...unchanged, email: 'new@example.test' });
-			// Every session ends, not this browser's alone.
-			(await elsewhere.get(url('/pages/notes'))).assertStatus(302);
-			(await again.get(url('/pages/notes'))).assertStatus(302);
-			(await signIn('old@example.test')).assertStatus(422);
-			(await signIn('new@example.test')).assertOk();
-			expect((await workspace.role('new@example.test'))?.role).toBe('member');
+		changed.assertRedirect('/login');
+		expect(await account()).toEqual({ ...unchanged, email: 'new@example.test' });
+		// Every session ends, not this browser's alone.
+		(await elsewhere.get(url('/pages/notes'))).assertStatus(302);
+		(await again.get(url('/pages/notes'))).assertStatus(302);
+		(await signIn('old@example.test')).assertStatus(422);
+		(await signIn('new@example.test')).assertOk();
+		expect((await workspace.role('new@example.test'))?.role).toBe('member');
 
-			// Asking for the present address again takes a change back.
-			await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
-				user.id,
-				await hashPassword(password),
-			]);
+		// Asking for the present address again takes a change back.
+		await administer(app, 'UPDATE users SET password = $2 WHERE id = $1', [
+			user.id,
+			await hashPassword(password),
+		]);
 
-			const current = app.actingAs(user);
+		const current = app.actingAs(user);
 
-			(await change(current, 'mistaken@example.test')).assertOk();
+		(await change(current, 'mistaken@example.test')).assertOk();
 
-			const mistaken = mailed(app, 'mistaken@example.test', /Verify/);
+		const mistaken = mailed(app, 'mistaken@example.test', /Verify/);
 
-			(await change(current, 'new@example.test')).assertOk();
-			(await current.get(mistaken)).assertRedirect('/email/verify');
-			expect((await account())?.email).toBe('new@example.test');
+		(await change(current, 'new@example.test')).assertOk();
+		(await current.get(mistaken)).assertRedirect('/email/verify');
+		expect((await account())?.email).toBe('new@example.test');
 
-			// A second click says what is true.
-			(await app.actingAs(user).get(link)).assertRedirect('/');
-		},
-		60_000,
-	);
+		// A second click says what is true.
+		(await app.actingAs(user).get(link)).assertRedirect('/');
+	});
 
 	test.if(verification)(
 		'takes the link over JSON, and lets an unverified account correct its address',
@@ -1391,28 +1381,23 @@ describe.each([
 			await reset('right@example.test', `${password}-mine`);
 			expect(app.mail.sent()).toHaveLength(sent + 1);
 		},
-		60_000,
 	);
 
-	test.if(!verification)(
-		'applies at once where no address is verified',
-		async () => {
-			const { user, url, signIn, change, account } = await member('old@example.test');
+	test.if(!verification)('applies at once where no address is verified', async () => {
+		const { user, url, signIn, change, account } = await member('old@example.test');
 
-			const own = app.actingAs(user);
+		const own = app.actingAs(user);
 
-			const sent = app.mail.sent().length;
+		const sent = app.mail.sent().length;
 
-			(await change(own, 'old@example.test')).assertOk();
-			(await change(own, 'new@example.test')).assertOk();
-			expect(app.mail.sent()).toHaveLength(sent);
-			// Nobody proved the new address, so it takes no invitation.
-			expect(await account()).toMatchObject({ email: 'new@example.test', verified: false });
-			(await own.get(url('/api/v1/auth/me'))).assertUnauthorized();
-			(await signIn('new@example.test')).assertOk();
-		},
-		60_000,
-	);
+		(await change(own, 'old@example.test')).assertOk();
+		(await change(own, 'new@example.test')).assertOk();
+		expect(app.mail.sent()).toHaveLength(sent);
+		// Nobody proved the new address, so it takes no invitation.
+		expect(await account()).toMatchObject({ email: 'new@example.test', verified: false });
+		(await own.get(url('/api/v1/auth/me'))).assertUnauthorized();
+		(await signIn('new@example.test')).assertOk();
+	});
 
 	test('keeps an authenticator through a reset and a change of address', async () => {
 		const { user, signIn, change, reset, account } = await member('guarded@example.test', {

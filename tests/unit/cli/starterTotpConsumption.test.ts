@@ -18,16 +18,12 @@ test.each(['none', 'rls'])(
 	},
 );
 
-test.each(['none', 'rls'])(
-	'a %s app serves the step consumers',
-	async (tenancy) => {
-		const paths = Object.keys(
-			await generatedRouteInventory(['--frontend=react', '--api-tokens', `--tenancy=${tenancy}`]),
-		);
+test.each(['none', 'rls'])('a %s app serves the step consumers', async (tenancy) => {
+	const paths = Object.keys(
+		await generatedRouteInventory(['--frontend=react', '--api-tokens', `--tenancy=${tenancy}`]),
+	);
 
-		for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {
-			expect(paths).toContain(route);
-		}
-	},
-	60_000,
-);
+	for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {
+		expect(paths).toContain(route);
+	}
+});

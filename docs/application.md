@@ -232,7 +232,7 @@ export const enabled = await flags.for({ workspace: 12 }).active('newEditor');
 ```sh
 bun update --latest @getstrata/framework
 bun run check
-bun test
+bun run test
 ```
 
 Then build, run `bun strata migrate`, and restart the server and workers.

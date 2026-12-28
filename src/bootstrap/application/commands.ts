@@ -17,6 +17,7 @@ import { rotateEncryption } from '../encryptionRotation';
 import { composeModuleModels } from '../moduleComposition';
 import { withDatabaseConnection } from '../resolvedDatabase';
 
+import { accountSettingsOptions } from './accountServices';
 import type { BootstrappedApp } from './boot';
 import { unmetCapabilities } from './capabilities';
 import {
@@ -79,6 +80,10 @@ export function checkEnvironment(definition: ResolvedDefinition, environment: En
 	if (unconfigured) {
 		throw bootRefusal(unconfigured);
 	}
+
+	definition.accounts.checkSettings?.(
+		accountSettingsOptions(definition, resolved.env, resolved.production),
+	);
 }
 
 /**

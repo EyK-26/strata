@@ -222,7 +222,6 @@ postgresAdminTest(
 			]);
 		});
 	},
-	60_000,
 );
 
 postgresAdminTest(
@@ -313,34 +312,29 @@ postgresAdminTest(
 			expect(await f.runtime.unsafe('SELECT body FROM tenant_events')).toEqual([]);
 		});
 	},
-	60_000,
 );
 
-postgresAdminTest(
-	'every table of a generated none app has a known grant owner',
-	async () => {
-		await withPostgresProvisioningFixture(async (f) => {
-			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
+postgresAdminTest('every table of a generated none app has a known grant owner', async () => {
+	await withPostgresProvisioningFixture(async (f) => {
+		const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
 
-			const [none] = f.databases.map((database) => f.connection(administrator, database));
+		const [none] = f.databases.map((database) => f.connection(administrator, database));
 
-			if (!none) {
-				throw new Error('A fixture database is required.');
-			}
+		if (!none) {
+			throw new Error('A fixture database is required.');
+		}
 
-			const declared = await withGeneratedStarterMigrations('rls', (_migrations, app) =>
-				generatedRuntimeGrants(app),
-			);
+		const declared = await withGeneratedStarterMigrations('rls', (_migrations, app) =>
+			generatedRuntimeGrants(app),
+		);
 
-			await withGeneratedStarterMigrations('none', (migrations) => migrate(none, migrations));
-			// Without RLS no table forces RLS: each table is a framework table, one the starter's
-			// RLS profile declares, or one that profile isolates with forced RLS.
-			expect(unmanaged(await publicTables(none), declared)).toEqual([
-				'auth_passkey_challenges',
-				'auth_passkeys',
-				'users',
-			]);
-		});
-	},
-	60_000,
-);
+		await withGeneratedStarterMigrations('none', (migrations) => migrate(none, migrations));
+		// Without RLS no table forces RLS: each table is a framework table, one the starter's
+		// RLS profile declares, or one that profile isolates with forced RLS.
+		expect(unmanaged(await publicTables(none), declared)).toEqual([
+			'auth_passkey_challenges',
+			'auth_passkeys',
+			'users',
+		]);
+	});
+});

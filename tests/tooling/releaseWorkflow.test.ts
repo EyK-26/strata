@@ -167,6 +167,32 @@ describe('ci.yml quality gate', () => {
 		]);
 	});
 
+	test.each(['MIGRATION_DATABASE_URL', 'APP_DATABASE_URL'])(
+		'the host wrapper puts the database it adds on the server of %s',
+		(given) => {
+			const wrapper = Bun.spawnSync(
+				[
+					'sh',
+					join(import.meta.dir, '../../scripts/with-host-env.sh'),
+					'sh',
+					'-c',
+					'printf "%s\\n%s" "$APP_DATABASE_URL" "$MIGRATION_DATABASE_URL"',
+				],
+				{
+					env: {
+						PATH: process.env.PATH,
+						[given]: 'postgresql://own:own@db.example.test:6000/mine',
+					},
+					stdout: 'pipe',
+				},
+			);
+
+			for (const url of wrapper.stdout.toString().split('\n')) {
+				expect(url).toEndWith('@db.example.test:6000/mine');
+			}
+		},
+	);
+
 	test('the workflows release admission requires run on every push to main', async () => {
 		for (const name of ['ci.yml', 'security.yml']) {
 			const workflow = Bun.YAML.parse(await workflowSource(name)) as {

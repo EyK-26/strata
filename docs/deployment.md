@@ -34,7 +34,7 @@ KMS_ENCRYPTION_KEYRING=...
 METRICS_TOKEN=...
 ```
 
-Secrets are private random values of at least 32 characters; `openssl rand -hex 32` makes one. `KMS_ENCRYPTION_KEYRING` is JSON, see [encryption](encryption.md#keys). Never copy development values. [Workspaces](workspaces.md) also need `OPERATIONS_DATABASE_URL`, see [database roles](database-roles.md).
+Secrets are private random values of at least 32 characters; `openssl rand -hex 32` makes one. `KMS_ENCRYPTION_KEYRING` is JSON, see [encryption](encryption.md#keys). [Workspaces](workspaces.md) also need `OPERATIONS_DATABASE_URL`, see [database roles](database-roles.md).
 
 | Setting                                                         | When                                                                                                               |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -64,7 +64,7 @@ Serve HTTPS. Set `APP_URL` to the public origin: form posts from it are accepted
 
 ## Processes
 
-Run the server, and `schedule:run` each minute for the [schedule](schedule.md), which also deletes finished data. Of the workers, run those you use: `queue:work` for [jobs](jobs.md) on Redis, `outbox:work` for [durable events](events.md). Give them the same database and Redis.
+Run the server, and `schedule:run` each minute for the [schedule](schedule.md), which also deletes finished data. Of the workers, run those you use: `queue:work` for [jobs](jobs.md) on Redis, `outbox:work` for [durable events](events.md). Give them the same database and Redis. A restricted Redis user needs `+@keyspace +@string +@hash +@sortedset +@stream +@connection +time +eval +eval_ro +evalsha +evalsha_ro`.
 
 On `SIGTERM` each stops taking work and finishes what it has, within `SHUTDOWN_TIMEOUT_MS` (30000). What is still running then is cut off: jobs and events are delivered again while they have attempts left, a scheduled task runs again only with `catchUpMinutes`, and a request is not repeated. Give your platform a few seconds more. A second signal more than a second later stops it at once.
 

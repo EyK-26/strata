@@ -9,11 +9,11 @@ let app: Awaited<ReturnType<typeof createGeneratedCliApp>>;
 
 beforeAll(async () => {
 	app = await createGeneratedCliApp({ frontend: 'api', tenancy: 'none' });
-}, 120_000);
+});
 
 afterAll(async () => {
 	await app?.close();
-}, 60_000);
+});
 
 const moduleFile = async (source: string) => {
 	const directory = join(app.directory, 'src/modules/drift-probe');

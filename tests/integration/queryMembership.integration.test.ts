@@ -113,91 +113,86 @@ postgresAdminTest(
 			expect(await read('text_value', [], true)).toEqual([1, 2, 3]);
 		});
 	},
-	30000,
 );
 
-postgresAdminTest(
-	'large eager keys retain per-parent ordering, limit and offset',
-	async () => {
-		await withSql(async (sql) => {
-			await sql.unsafe('CREATE TABLE bridges (id INTEGER PRIMARY KEY, parent_id INTEGER)');
-			await sql.unsafe(
-				'CREATE TABLE items (id INTEGER PRIMARY KEY, bridge_id INTEGER, ' +
-					'parent_id INTEGER, position INTEGER)',
-			);
-			await sql.unsafe('INSERT INTO bridges VALUES (11, 1), (22, 2)');
-			await sql.unsafe(
-				'INSERT INTO items VALUES (1, 11, 1, 10), (2, 11, 1, 20), ' +
-					'(3, 22, 2, 10), (4, 22, 2, 20)',
-			);
-			const table = defineTable<
-				{
-					id: number;
-					bridge_id: number;
-					parent_id: number;
-					position: number;
-				},
-				'id'
-			>({
-				name: 'items',
-				primaryKey: 'id',
-				columns: ['id', 'bridge_id', 'parent_id', 'position'],
-			});
-
-			const relation = {
-				throughTable: 'bridges',
-				firstKey: 'parent_id',
-				secondLocalKey: 'id',
-				secondKey: 'bridge_id',
-			};
-
-			const ids = Array.from({ length: 65536 }, (_, index) => index + 1);
-
-			for (const parentIds of [[1, 2], ids]) {
-				const pivot = buildPivotLookupQuery(
-					{ pivotTable: 'bridges', foreignPivotKey: 'parent_id' },
-					parentIds,
-				);
-
-				const bridges: Array<{ id: number }> = await sql.unsafe(pivot.text, [...pivot.params]);
-
-				expect(bridges.map(({ id }) => id).sort((a, b) => a - b)).toEqual([11, 22]);
-				for (const limited of [false, true]) {
-					const options = {
-						where: { position: op({ gt: 0 }) },
-						orderBy: { position: 'desc' as const },
-						...(limited ? { limit: 1, offset: 1 } : {}),
-					};
-
-					const query = buildHasManyThroughQuery(table, relation, parentIds, options);
-
-					expect(query.params.length).toBeLessThan(10);
-					const found: Array<{ id: number }> = await sql.unsafe(query.text, query.params);
-
-					expect(found.map(({ id }) => id).sort((a, b) => a - b)).toEqual(
-						limited ? [1, 3] : [1, 2, 3, 4],
-					);
-				}
-
-				const direct = buildLimitedHasManyQuery(
-					table,
-					{
-						where: { parent_id: op({ in: parentIds }), position: op({ gt: 0 }) },
-						orderBy: { position: 'desc' },
-						limit: 1,
-						offset: 1,
-					},
-					{ table: 'items', column: 'parent_id' },
-				);
-
-				const found: Array<{ id: number }> = await sql.unsafe(direct.text, direct.params);
-
-				expect(found.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 3]);
-			}
+postgresAdminTest('large eager keys retain per-parent ordering, limit and offset', async () => {
+	await withSql(async (sql) => {
+		await sql.unsafe('CREATE TABLE bridges (id INTEGER PRIMARY KEY, parent_id INTEGER)');
+		await sql.unsafe(
+			'CREATE TABLE items (id INTEGER PRIMARY KEY, bridge_id INTEGER, ' +
+				'parent_id INTEGER, position INTEGER)',
+		);
+		await sql.unsafe('INSERT INTO bridges VALUES (11, 1), (22, 2)');
+		await sql.unsafe(
+			'INSERT INTO items VALUES (1, 11, 1, 10), (2, 11, 1, 20), ' +
+				'(3, 22, 2, 10), (4, 22, 2, 20)',
+		);
+		const table = defineTable<
+			{
+				id: number;
+				bridge_id: number;
+				parent_id: number;
+				position: number;
+			},
+			'id'
+		>({
+			name: 'items',
+			primaryKey: 'id',
+			columns: ['id', 'bridge_id', 'parent_id', 'position'],
 		});
-	},
-	30000,
-);
+
+		const relation = {
+			throughTable: 'bridges',
+			firstKey: 'parent_id',
+			secondLocalKey: 'id',
+			secondKey: 'bridge_id',
+		};
+
+		const ids = Array.from({ length: 65536 }, (_, index) => index + 1);
+
+		for (const parentIds of [[1, 2], ids]) {
+			const pivot = buildPivotLookupQuery(
+				{ pivotTable: 'bridges', foreignPivotKey: 'parent_id' },
+				parentIds,
+			);
+
+			const bridges: Array<{ id: number }> = await sql.unsafe(pivot.text, [...pivot.params]);
+
+			expect(bridges.map(({ id }) => id).sort((a, b) => a - b)).toEqual([11, 22]);
+			for (const limited of [false, true]) {
+				const options = {
+					where: { position: op({ gt: 0 }) },
+					orderBy: { position: 'desc' as const },
+					...(limited ? { limit: 1, offset: 1 } : {}),
+				};
+
+				const query = buildHasManyThroughQuery(table, relation, parentIds, options);
+
+				expect(query.params.length).toBeLessThan(10);
+				const found: Array<{ id: number }> = await sql.unsafe(query.text, query.params);
+
+				expect(found.map(({ id }) => id).sort((a, b) => a - b)).toEqual(
+					limited ? [1, 3] : [1, 2, 3, 4],
+				);
+			}
+
+			const direct = buildLimitedHasManyQuery(
+				table,
+				{
+					where: { parent_id: op({ in: parentIds }), position: op({ gt: 0 }) },
+					orderBy: { position: 'desc' },
+					limit: 1,
+					offset: 1,
+				},
+				{ table: 'items', column: 'parent_id' },
+			);
+
+			const found: Array<{ id: number }> = await sql.unsafe(direct.text, direct.params);
+
+			expect(found.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 3]);
+		}
+	});
+});
 
 postgresAdminTest('multiple large predicates retain later scalar binds', async () => {
 	await withSql(async (sql) => {

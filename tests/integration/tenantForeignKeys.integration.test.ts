@@ -93,7 +93,6 @@ postgresAdminTest(
 			]);
 		});
 	},
-	30_000,
 );
 
 postgresAdminTest(
@@ -123,5 +122,4 @@ postgresAdminTest(
 			expect(problems.map(({ name }) => name)).toEqual(['fk_notes.fk_notes_project_id_fkey']);
 		});
 	},
-	30_000,
 );

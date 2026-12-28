@@ -137,7 +137,7 @@ test('generation is deterministic, starts no formatter processes and pins native
 
 		expect(readFileSync(join(first.directory, '.bun-version'), 'utf8')).toBe(pin);
 		expect(manifest.scripts).toMatchObject({
-			test: 'bun test',
+			test: 'bun test --timeout=30000',
 			format: 'bun fmt',
 			'format:check': 'bun fmt --check',
 		});

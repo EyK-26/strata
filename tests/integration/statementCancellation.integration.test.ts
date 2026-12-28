@@ -698,37 +698,33 @@ describe('statement cancellation in the PostgreSQL pool', () => {
 			assert.equal(await backend(pool), before);
 		}));
 
-	test(
-		'discarded connections give their capacity back',
-		() =>
-			withPool(async (pool, locks, proxy) => {
-				const pids = new Set<number | undefined>();
+	test('discarded connections give their capacity back', () =>
+		withPool(async (pool, locks, proxy) => {
+			const pids = new Set<number | undefined>();
 
-				for (let index = 0; index < 20; index++) {
-					await locks.hold(1);
-					proxy.holdCancels();
-					const request = new AbortController();
+			for (let index = 0; index < 20; index++) {
+				await locks.hold(1);
+				proxy.holdCancels();
+				const request = new AbortController();
 
-					const running = pool.execute<{ pid: number }>(
-						{ text: 'SELECT pg_backend_pid() AS pid FROM pg_advisory_xact_lock($1)', params: [1] },
-						{ cancel: request.signal },
-					);
+				const running = pool.execute<{ pid: number }>(
+					{ text: 'SELECT pg_backend_pid() AS pid FROM pg_advisory_xact_lock($1)', params: [1] },
+					{ cancel: request.signal },
+				);
 
-					await locks.waiting();
-					request.abort(new Error('gone'));
-					await locks.free(1);
-					const [row] = await bounded(running, `discard ${index}`);
+				await locks.waiting();
+				request.abort(new Error('gone'));
+				await locks.free(1);
+				const [row] = await bounded(running, `discard ${index}`);
 
-					pids.add(row?.pid);
-					proxy.forward();
-				}
+				pids.add(row?.pid);
+				proxy.forward();
+			}
 
-				assert.equal(pids.size, 20);
-				assert.equal(pool.metrics?.snapshot().inflight, 0);
-				await bounded(Promise.all([backend(pool), backend(pool)]));
-			}, 2),
-		60_000,
-	);
+			assert.equal(pids.size, 20);
+			assert.equal(pool.metrics?.snapshot().inflight, 0);
+			await bounded(Promise.all([backend(pool), backend(pool)]));
+		}, 2));
 
 	test('aborting after a statement settled sends no cancel request', () =>
 		withPool(async (pool, _locks, proxy) => {
@@ -762,46 +758,42 @@ describe('statement cancellation in the PostgreSQL pool', () => {
 			await expect(pool.execute(COUNT)).resolves.toEqual([{ count: 0 }]);
 		}));
 
-	test(
-		'200 cancellations leave no connection behind',
-		() =>
-			withPool(async (pool, locks) => {
-				await locks.hold(1);
+	test('200 cancellations leave no connection behind', () =>
+		withPool(async (pool, locks) => {
+			await locks.hold(1);
 
-				for (let index = 0; index < 200; index++) {
-					const request = new AbortController();
+			for (let index = 0; index < 200; index++) {
+				const request = new AbortController();
 
-					const running =
-						index % 2
-							? inTransaction(pool, (tx) => tx.execute(insertAfter(1, index), request.signal))
-							: pool.execute(insertAfter(1, index), { cancel: request.signal });
+				const running =
+					index % 2
+						? inTransaction(pool, (tx) => tx.execute(insertAfter(1, index), request.signal))
+						: pool.execute(insertAfter(1, index), { cancel: request.signal });
 
-					const outcome = running.then(
-						() => {},
-						(error: unknown) => assert.match(String(error), /gone/),
-					);
+				const outcome = running.then(
+					() => {},
+					(error: unknown) => assert.match(String(error), /gone/),
+				);
 
-					// Half are aborted while running on the server, half before they could be sent.
-					if (index % 4 < 2) {
-						await locks.waiting();
-					}
-
-					request.abort(new Error('gone'));
-					await bounded(outcome, `cancellation ${index}`);
+				// Half are aborted while running on the server, half before they could be sent.
+				if (index % 4 < 2) {
+					await locks.waiting();
 				}
 
-				await locks.idle();
-				const snapshot = pool.metrics?.snapshot();
+				request.abort(new Error('gone'));
+				await bounded(outcome, `cancellation ${index}`);
+			}
 
-				assert.equal(snapshot?.inflight, 0);
-				assert.equal(snapshot?.waiting, 0);
-				assert.equal(snapshot?.nativeUnsettled, 0);
-				// Both connections still serve, at the same time.
-				await bounded(Promise.all([pool.execute(COUNT), pool.execute(COUNT)]));
-				await expect(pool.execute(COUNT)).resolves.toEqual([{ count: 0 }]);
-			}, 2),
-		60_000,
-	);
+			await locks.idle();
+			const snapshot = pool.metrics?.snapshot();
+
+			assert.equal(snapshot?.inflight, 0);
+			assert.equal(snapshot?.waiting, 0);
+			assert.equal(snapshot?.nativeUnsettled, 0);
+			// Both connections still serve, at the same time.
+			await bounded(Promise.all([pool.execute(COUNT), pool.execute(COUNT)]));
+			await expect(pool.execute(COUNT)).resolves.toEqual([{ count: 0 }]);
+		}, 2));
 });
 
 describe('a connection whose server stops answering', () => {

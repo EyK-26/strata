@@ -94,7 +94,7 @@ for (const rls of [false, true]) {
 			'bun run check',
 			'bun run format:check',
 		]);
-		expect(runs.slice(4)).toEqual(['bun run db:migrate:test', 'bun test']);
+		expect(runs.slice(4)).toEqual(['bun run db:migrate:test', 'bun run test']);
 		expect(
 			job.steps.filter((step) => step.uses).every(({ uses }) => /@[a-f0-9]{40}$/.test(uses ?? '')),
 		).toBe(true);

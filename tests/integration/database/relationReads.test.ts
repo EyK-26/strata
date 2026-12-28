@@ -633,7 +633,7 @@ test('every relation kind and terminal reads a known number of rows, all of its 
 			(await db.model(Author).query().where({ id: 3 }).with('account').first())?.loaded('account'),
 		).toBeUndefined();
 	});
-}, 60_000);
+});
 
 test('query() gives every query method, and none of them reaches past the relation', async () => {
 	await withBlog(async (db, statements) => {

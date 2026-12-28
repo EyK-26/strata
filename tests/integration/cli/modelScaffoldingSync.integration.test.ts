@@ -7,7 +7,7 @@ import { describeScaffoldedApps } from '../../helpers/scaffoldedApp';
 describeScaffoldedApps('model:sync and existing tables', (project) => {
 	const { succeed, typeCheck, httpTests, follow } = project;
 
-	beforeAll(project.addCatalog, 120_000);
+	beforeAll(project.addCatalog);
 
 	const migration = async (suffix: string) => {
 		const directory = join(project.app.directory, 'src/db/migrations');

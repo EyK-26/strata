@@ -16,7 +16,7 @@ beforeAll(async () => {
 export default defineDurableListener({ name: "probe", event: "probe.created", handle() {} });
 `,
 	);
-}, 120_000);
+});
 
 afterAll(async () => {
 	await app?.close();
@@ -67,18 +67,14 @@ test.each([
 		'auth:provision-admin --email a@example.test --name Admin --password-stdin --tenant 1',
 		'initial_admin_provisioning',
 	],
-])(
-	'%s names the table and login an operations grant is missing for',
-	async (command, table) => {
-		const stderr = await failing(command.split(' '));
+])('%s names the table and login an operations grant is missing for', async (command, table) => {
+	const stderr = await failing(command.split(' '));
 
-		expect(stderr).toContain(`permission denied for table ${table} (SQLSTATE 42501)`);
-		expect(stderr).toContain(`login "${app.roles.operations}" (OPERATIONS_DATABASE_URL)`);
-		expect(stderr).toContain('PostgreSQL provisioning guide');
-		expect(stderr).toContain(HINT);
-	},
-	60_000,
-);
+	expect(stderr).toContain(`permission denied for table ${table} (SQLSTATE 42501)`);
+	expect(stderr).toContain(`login "${app.roles.operations}" (OPERATIONS_DATABASE_URL)`);
+	expect(stderr).toContain('PostgreSQL provisioning guide');
+	expect(stderr).toContain(HINT);
+});
 
 test.each(['migrate:status', 'migrate'])(
 	'%s says which database login was rejected',
@@ -89,7 +85,6 @@ test.each(['migrate:status', 'migrate'])(
 
 		expect(stderr).toMatch(/PostgreSQL rejected the login "\w+" \(MIGRATION_DATABASE_URL\)/);
 	},
-	60_000,
 );
 
 test('database and Redis refusals say which service', async () => {
@@ -177,19 +172,15 @@ test.each([
 		'migrate',
 		['APP_DATABASE_URL', 'DATABASE_URL', 'MIGRATION_DATABASE_URL', 'OPERATIONS_DATABASE_URL'],
 	],
-])(
-	'%s says PostgreSQL cannot be reached',
-	async (command, settings) => {
-		const stderr = await failing(
-			[command],
-			Object.fromEntries(settings.map((setting) => [setting, withPassword(app.env[setting], '1')])),
-		);
+])('%s says PostgreSQL cannot be reached', async (command, settings) => {
+	const stderr = await failing(
+		[command],
+		Object.fromEntries(settings.map((setting) => [setting, withPassword(app.env[setting], '1')])),
+	);
 
-		expect(stderr).toContain('Cannot connect to PostgreSQL.');
-		expect(stderr).toContain(HINT);
-	},
-	60_000,
-);
+	expect(stderr).toContain('Cannot connect to PostgreSQL.');
+	expect(stderr).toContain(HINT);
+});
 
 test('queue:monitor says Redis cannot be reached', async () => {
 	await withFailedJobRead(async () => {
@@ -224,7 +215,6 @@ test.each(['migrate', 'migrate:status', 'migrate:rollback', 'migrate:fresh'])(
 
 		expect(stderr).toContain('PostgreSQL rejected the login "absent_test_owner"');
 	},
-	60_000,
 );
 
 test('a command that cannot boot says what is wrong, and --verbose shows the error', async () => {
@@ -241,20 +231,16 @@ test.each([
 	['queue:monitor', 'OPERATIONS_DATABASE_URL'],
 	['doctor', 'OPERATIONS_DATABASE_URL'],
 	['queue:monitor', 'REDIS_URL'],
-])(
-	'%s --verbose prints no password of %s',
-	async (command, setting) => {
-		// `failing` rejects any password in either stream.
-		const output = await failing([command, '--verbose'], {
-			[setting]: withPassword(app.env[setting]),
-		});
+])('%s --verbose prints no password of %s', async (command, setting) => {
+	// `failing` rejects any password in either stream.
+	const output = await failing([command, '--verbose'], {
+		[setting]: withPassword(app.env[setting]),
+	});
 
-		if (command !== 'doctor') {
-			expect(output).toMatch(/ERR_(POSTGRES|REDIS)|password authentication failed/);
-		}
-	},
-	60_000,
-);
+	if (command !== 'doctor') {
+		expect(output).toMatch(/ERR_(POSTGRES|REDIS)|password authentication failed/);
+	}
+});
 
 // Last: it leaves the database without the table.
 test('a missing table says the schema is behind', async () => {

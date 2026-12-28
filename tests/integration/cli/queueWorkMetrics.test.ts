@@ -369,67 +369,59 @@ describe('queue:work as the CLI runs it', () => {
 		APP_KEY_PREFIX: `queue-metrics-${crypto.randomUUID()}`,
 	});
 
-	redisTest(
-		'a running worker is scraped with the token',
-		async () => {
-			const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
-				cwd: application.root,
-				env: { ...environment(), QUEUE_METRICS_PORT: '0' },
-				stdout: 'pipe',
-				stderr: 'pipe',
-			});
+	redisTest('a running worker is scraped with the token', async () => {
+		const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
+			cwd: application.root,
+			env: { ...environment(), QUEUE_METRICS_PORT: '0' },
+			stdout: 'pipe',
+			stderr: 'pipe',
+		});
 
-			const seen: string[] = [];
+		const seen: string[] = [];
 
-			try {
-				const [, url] = await lineMatching(
-					child.stdout,
-					/^\[queue:work\] Serving metrics at (\S+)$/,
-					seen,
-				);
+		try {
+			const [, url] = await lineMatching(
+				child.stdout,
+				/^\[queue:work\] Serving metrics at (\S+)$/,
+				seen,
+			);
 
-				const metrics = new URL(url ?? '');
+			const metrics = new URL(url ?? '');
 
-				const scraped = await fetch(metrics, { headers: { authorization: `Bearer ${token}` } });
+			const scraped = await fetch(metrics, { headers: { authorization: `Bearer ${token}` } });
 
-				expect(scraped.status).toBe(200);
-				const text = await scraped.text();
+			expect(scraped.status).toBe(200);
+			const text = await scraped.text();
 
-				expect(text).toContain('strata_queue_worker_redis_outages_total 0\n');
-				expect(text).toContain('strata_queue_worker_redis_unavailable 0\n');
-				expect(text).toContain('strata_queue_collector_success 1\n');
-				expect((await fetch(metrics)).status).toBe(401);
-				child.kill('SIGTERM');
-				expect(await child.exited).toBe(0);
-			} finally {
-				child.kill('SIGKILL');
-			}
-		},
-		60_000,
-	);
+			expect(text).toContain('strata_queue_worker_redis_outages_total 0\n');
+			expect(text).toContain('strata_queue_worker_redis_unavailable 0\n');
+			expect(text).toContain('strata_queue_collector_success 1\n');
+			expect((await fetch(metrics)).status).toBe(401);
+			child.kill('SIGTERM');
+			expect(await child.exited).toBe(0);
+		} finally {
+			child.kill('SIGKILL');
+		}
+	});
 
-	redisTest(
-		'an invalid port fails the command before it boots',
-		async () => {
-			const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
-				cwd: application.root,
-				env: { ...environment(), QUEUE_METRICS_PORT: '65536' },
-				stdout: 'pipe',
-				stderr: 'pipe',
-				timeout: DEADLINE_MS,
-				killSignal: 'SIGKILL',
-			});
+	redisTest('an invalid port fails the command before it boots', async () => {
+		const child = Bun.spawn([process.execPath, cli, 'queue:work'], {
+			cwd: application.root,
+			env: { ...environment(), QUEUE_METRICS_PORT: '65536' },
+			stdout: 'pipe',
+			stderr: 'pipe',
+			timeout: DEADLINE_MS,
+			killSignal: 'SIGKILL',
+		});
 
-			const [exit, stdout, stderr] = await Promise.all([
-				child.exited,
-				new Response(child.stdout).text(),
-				new Response(child.stderr).text(),
-			]);
+		const [exit, stdout, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
 
-			expect(exit).toBe(1);
-			expect(stderr).toContain('QUEUE_METRICS_PORT');
-			expect(stdout).not.toContain('[queue:work]');
-		},
-		60_000,
-	);
+		expect(exit).toBe(1);
+		expect(stderr).toContain('QUEUE_METRICS_PORT');
+		expect(stdout).not.toContain('[queue:work]');
+	});
 });

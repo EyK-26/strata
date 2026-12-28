@@ -129,7 +129,6 @@ describe('a command prints a load failure without the secrets it quotes', () => 
 			expect(output).toContain('src/jobs/broken.ts');
 			expect(output).not.toContain(PEPPER);
 		},
-		30_000,
 	);
 });
 
@@ -146,5 +145,4 @@ test.each(['start', 'doctor', 'route:list'])(
 		expect(run.exitCode).toBe(1);
 		expect(`${run.stdout}${run.stderr}`).toMatch(/Cannot load src\/app\.ts:3:\d+: /);
 	},
-	30_000,
 );

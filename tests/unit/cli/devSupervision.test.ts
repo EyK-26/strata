@@ -208,7 +208,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 			await app.serves('a.ts=3,moved/deep/b.ts=d');
 			await rm(join(app.root, 'src/values/moved'), { recursive: true });
 			await app.serves('a.ts=3');
-		}, 60_000);
+		});
 	}
 
 	test('dev restarts for .env and for a resources folder made while it runs', async () => {
@@ -226,7 +226,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 			await until(`a restart for ${file}`, async () => (await starts()) > before);
 			await app.serves('a.ts=1');
 		}
-	}, 60_000);
+	});
 
 	test('dev loses no request across restarts', async () => {
 		const app = await application();
@@ -260,7 +260,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 		const lives = (await app.events()).map((line) => line.split(' ')[0]);
 
 		expect(lives.join()).toMatch(/^start(,exit,start){3,}$/);
-	}, 60_000);
+	});
 
 	test('dev answers a request the server already has, asking it once to stop', async () => {
 		const app = await application();
@@ -294,7 +294,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 		expect(await answer).toBe('a.ts=1');
 		expect(await signals()).toHaveLength(1);
 		await app.serves('a.ts=3');
-	}, 60_000);
+	});
 
 	test('dev gives the next server the values an environment file has then', async () => {
 		const app = await application();
@@ -307,7 +307,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 		await app.serves('a.ts=1 two');
 		await writeFile(join(app.root, '.env.local'), 'GREETING=local\n');
 		await app.serves('a.ts=1 local');
-	}, 60_000);
+	});
 
 	test('dev keeps a value of the shell that an environment file repeats', async () => {
 		const app = await application();
@@ -319,7 +319,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 		await app.serves('a.ts=1 one');
 		await app.write('src/values/a.ts', '2');
 		await app.serves('a.ts=2 one');
-	}, 60_000);
+	});
 
 	test('dev answers 503 for a broken file and recovers with the next edit', async () => {
 		const app = await application();
@@ -332,7 +332,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 		expect(child.exitCode).toBeNull();
 		await app.write('src/values/a.ts', '2');
 		await app.serves('a.ts=2');
-	}, 60_000);
+	});
 
 	for (const command of ['start', 'dev']) {
 		test(`${command}: a Ctrl+C that arrives twice stops the server in order`, async () => {
@@ -347,7 +347,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 			expect(await child.exited).toBe(7);
 			expect((await app.events()).at(-1)).toBe('exit SIGINT');
 			await app.gone();
-		}, 60_000);
+		});
 
 		test(`${command}: a second signal after a second kills a server that does not stop`, async () => {
 			const app = await application();
@@ -364,7 +364,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 			child.kill('SIGTERM');
 			expect(await child.exited).toBe(1);
 			await app.gone();
-		}, 60_000);
+		});
 	}
 
 	for (const state of ['serves', 'restarts', 'waits for an edit']) {
@@ -396,7 +396,7 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 
 			await child.exited;
 			await app.gone();
-		}, 60_000);
+		});
 	}
 
 	test('dev names the port when something else uses it', async () => {
@@ -408,5 +408,5 @@ describe.skipIf(process.platform !== 'linux')('supervision', () => {
 
 		expect(await child.exited).toBe(1);
 		expect(await errors).toContain('Stop what uses the port, or set PORT.');
-	}, 60_000);
+	});
 });

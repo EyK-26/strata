@@ -240,7 +240,6 @@ for (const mode of ['token', 'cookie', 'cookie-token'] as const) {
 				await rm(root, { recursive: true, force: true });
 			}
 		},
-		120_000,
 	);
 }
 

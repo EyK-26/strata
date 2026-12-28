@@ -205,374 +205,361 @@ async function removeLinks(fixture: Fixture, workspace: string, account: number)
 	}
 }
 
-test(
-	'a command links an existing account to a provider subject, which then signs in',
-	() =>
-		withPostgresProvisioningFixture(async (fixture) => {
-			const provider = fakeProvider();
+test('a command links an existing account to a provider subject, which then signs in', () =>
+	withPostgresProvisioningFixture(async (fixture) => {
+		const provider = fakeProvider();
 
-			const printed: string[] = [];
+		const printed: string[] = [];
 
-			const output = spyOn(console, 'log').mockImplementation(
-				(line: unknown) => void printed.push(String(line)),
-			);
+		const output = spyOn(console, 'log').mockImplementation(
+			(line: unknown) => void printed.push(String(line)),
+		);
 
-			/** What was recorded about links to the provider, by either application. */
-			const events: unknown[] = [];
+		/** What was recorded about links to the provider, by either application. */
+		const events: unknown[] = [];
 
-			const { app, environment, root } = await application(fixture, true, provider.issuer, {
-				authEvents: {
-					info: (_message, context) => {
-						if (context?.event === 'auth.provisioning' && context.mechanism === 'oidc') {
-							events.push(context);
-						}
-					},
-					warn: () => {},
+		const { app, environment, root } = await application(fixture, true, provider.issuer, {
+			authEvents: {
+				info: (_message, context) => {
+					if (context?.event === 'auth.provisioning' && context.mechanism === 'oidc') {
+						events.push(context);
+					}
 				},
+				warn: () => {},
+			},
+		});
+
+		try {
+			const command = await app.boot({ mode: 'command', environment, migrate: false });
+
+			const server = await app.boot({
+				mode: 'http',
+				environment,
+				migrate: false,
+				server: { port: 0, hostname: '127.0.0.1' },
 			});
 
 			try {
-				const command = await app.boot({ mode: 'command', environment, migrate: false });
+				const url = (path: string) => new URL(path, server.server.url);
 
-				const server = await app.boot({
-					mode: 'http',
-					environment,
-					migrate: false,
-					server: { port: 0, hostname: '127.0.0.1' },
-				});
+				const inWorkspace = <T>(id: string, work: (accounts: SeedAccounts) => Promise<T>) =>
+					command.commandScope.withWorkspace(id, (_database, accounts) => work(accounts));
 
-				try {
-					const url = (path: string) => new URL(path, server.server.url);
-
-					const inWorkspace = <T>(id: string, work: (accounts: SeedAccounts) => Promise<T>) =>
-						command.commandScope.withWorkspace(id, (_database, accounts) => work(accounts));
-
-					const link = (email: string, subject: string, workspace = '1') =>
-						inWorkspace(workspace, (accounts) =>
-							accounts.linkIdentity({ email, provider: 'oidc', subject }),
-						);
-
-					const accountId = async (email: string) => {
-						printed.length = 0;
-						await link(email, 'subject-normal');
-
-						return Number(/account (\d+)/.exec(printed.join())?.[1]);
-					};
-
-					const bindings = async () =>
-						(await fixture.admin.unsafe('SELECT binding_key FROM auth_external_identities')).length;
-
-					await inWorkspace('1', (accounts) =>
-						accounts.create({ email: 'normal@example.test', password, verified: true }),
+				const link = (email: string, subject: string, workspace = '1') =>
+					inWorkspace(workspace, (accounts) =>
+						accounts.linkIdentity({ email, provider: 'oidc', subject }),
 					);
 
-					const provisioned = await fetch(url('/scim/v2/Users'), {
-						method: 'POST',
-						headers: {
-							authorization: `Bearer ${SCIM_TOKEN}`,
-							'content-type': 'application/scim+json',
-						},
-						body: JSON.stringify({
-							schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
-							userName: 'scim@example.test',
-							externalId: 'directory-id',
-						}),
-					});
-
-					expect(provisioned.status).toBe(201);
-
-					/** The whole browser journey, ending at what the session says it is. */
-					const signIn = async (sub: string, email: string) => {
-						const started = await fetch(url('/auth/oidc'), {
-							redirect: 'manual',
-							headers: { host: 'localhost', accept: 'text/html' },
-						});
-
-						expect(started.status).toBe(302);
-
-						const authorize = new URL(started.headers.get('location') ?? '');
-
-						Object.assign(provider.person, {
-							sub,
-							email,
-							nonce: authorize.searchParams.get('nonce') ?? '',
-						});
-
-						const state = authorize.searchParams.get('state') ?? '';
-
-						const callback = await fetch(url(`/auth/oidc/callback?code=c&state=${state}`), {
-							redirect: 'manual',
-							headers: {
-								host: 'localhost',
-								accept: 'text/html',
-								cookie: started.headers
-									.getSetCookie()
-									.map((value) => value.split(';')[0])
-									.join('; '),
-							},
-						});
-
-						const session = callback.headers
-							.getSetCookie()
-							.map((value) => value.split(';')[0])
-							.join('; ');
-
-						const me = await fetch(url('/api/v1/auth/me'), {
-							headers: { host: 'localhost', cookie: session, accept: 'application/json' },
-						});
-
-						return me.status === 200 ? ((await me.json()) as { email: string }).email : me.status;
-					};
-
-					expect(await signIn('subject-normal', 'normal@example.test')).toBe(401);
-
+				const accountId = async (email: string) => {
 					printed.length = 0;
+					await link(email, 'subject-normal');
 
-					expect(await link('normal@example.test', 'subject-normal')).toEqual({ linked: true });
-					expect(printed).toEqual([
-						expect.stringMatching(/^Linked normal@example\.test to oidc \(account \d+\)\.$/),
-					]);
-					expect(events).toEqual([
-						expect.objectContaining({ event: 'auth.provisioning', mechanism: 'oidc' }),
-					]);
+					return Number(/account (\d+)/.exec(printed.join())?.[1]);
+				};
 
-					// The same pair again changes nothing.
-					expect(await link('normal@example.test', 'subject-normal')).toEqual({ linked: false });
-					expect(events).toHaveLength(1);
-					expect(await bindings()).toBe(1);
+				const bindings = async () =>
+					(await fixture.admin.unsafe('SELECT binding_key FROM auth_external_identities')).length;
 
-					await expect(link('scim@example.test', 'subject-normal')).rejects.toThrow(
-						'That oidc subject is linked to another account.',
-					);
-					await expect(link('normal@example.test', 'another-subject')).rejects.toThrow(
-						'normal@example.test is already linked to another oidc subject.',
-					);
-					await expect(link('nobody@example.test', 'subject-nobody')).rejects.toThrow(
-						'No account of workspace 1 has the email nobody@example.test.',
-					);
-					await expect(link('normal@example.test', 'subject-normal', '2')).rejects.toThrow(
-						'No account of workspace 2 has the email normal@example.test.',
-					);
-					await expect(
-						inWorkspace('1', (accounts) =>
-							accounts.linkIdentity({
-								email: 'normal@example.test',
-								provider: 'saml',
-								subject: 'subject-normal',
-							}),
-						),
-					).rejects.toThrow('Workspace 1 has no saml connection.');
-					await expect(
-						command.commandScope.withDatabase((_database, accounts) =>
-							accounts.linkIdentity({
-								email: 'scim@example.test',
-								provider: 'oidc',
-								subject: 'subject-scim',
-							}),
-						),
-					).rejects.toThrow('inside a workspace');
-
-					// Rolled back with the command: no line, no event, no binding.
-					printed.length = 0;
-					await expect(
-						inWorkspace('1', async (accounts) => {
-							await accounts.linkIdentity({
-								email: 'scim@example.test',
-								provider: 'oidc',
-								subject: 'subject-scim',
-							});
-							throw new Error('the command failed');
-						}),
-					).rejects.toThrow('the command failed');
-					expect(printed).toEqual([]);
-					expect(events).toHaveLength(1);
-					expect(await bindings()).toBe(1);
-
-					expect(await link('scim@example.test', 'subject-scim')).toEqual({ linked: true });
-
-					// Models work in both scopes, and row level security hides every row outside a workspace.
-					const emails = async () =>
-						(await DB.transaction(() => WorkspaceUser.query().get())).length;
-
-					const { commandScope } = command;
-
-					expect(
-						await commandScope.withDatabase(async () => [
-							await emails(),
-							await commandScope.withWorkspace('1', emails),
-							await commandScope.withWorkspace('2', emails),
-							await WorkspaceUser.query().get(),
-						]),
-					).toEqual([0, 2, 0, []]);
-
-					expect(await signIn('subject-normal', 'normal@example.test')).toBe('normal@example.test');
-					expect(await signIn('subject-scim', 'scim@example.test')).toBe('scim@example.test');
-
-					await removeLinks(fixture, '1', await accountId('normal@example.test'));
-					expect(await bindings()).toBe(1);
-					expect(await signIn('subject-normal', 'normal@example.test')).toBe(401);
-					expect(await link('normal@example.test', 'subject-new')).toEqual({ linked: true });
-				} finally {
-					await server.application.stop();
-					await command.application.stop();
-				}
-			} finally {
-				output.mockRestore();
-				await provider.server.stop(true);
-				await rm(root, { force: true, recursive: true });
-			}
-		}),
-	60_000,
-);
-
-test(
-	'forEachWorkspace enters every active workspace in turn, and stops at the one that fails',
-	() =>
-		withPostgresProvisioningFixture(async (fixture) => {
-			const { app, environment, root } = await application(fixture, true, 'http://127.0.0.1:1');
-
-			const output = spyOn(console, 'log').mockImplementation(() => {});
-
-			const errors = spyOn(console, 'error').mockImplementation(() => {});
-
-			try {
-				await fixture.admin.unsafe(
-					"INSERT INTO tenant (id, slug, status) SELECT id, 'w' || id, CASE WHEN id = 50 THEN 'suspended' ELSE 'active' END FROM generate_series(3, 130) id",
+				await inWorkspace('1', (accounts) =>
+					accounts.create({ email: 'normal@example.test', password, verified: true }),
 				);
 
-				const command = await app.boot({ mode: 'command', environment, migrate: false });
+				const provisioned = await fetch(url('/scim/v2/Users'), {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${SCIM_TOKEN}`,
+						'content-type': 'application/scim+json',
+					},
+					body: JSON.stringify({
+						schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+						userName: 'scim@example.test',
+						externalId: 'directory-id',
+					}),
+				});
 
-				try {
-					const { commandScope } = command;
+				expect(provisioned.status).toBe(201);
 
-					const active = Array.from({ length: 130 }, (_, index) => index + 1).filter(
-						(id) => id !== 50,
-					);
-
-					const visited: number[] = [];
-
-					await commandScope.withDatabase(() =>
-						commandScope.forEachWorkspace(async (database, accounts, id) => {
-							const [setting] = await database.execute<{ id: string }>({
-								text: "SELECT current_setting('app.tenant_id') AS id",
-								params: [],
-							});
-
-							expect(Number(setting?.id)).toBe(id);
-
-							if (id === 2) {
-								await accounts.create({ email: 'two@example.test', password });
-							}
-
-							visited.push(id);
-						}),
-					);
-
-					expect(visited).toEqual(active);
-
-					const failure = new Error('not this one');
-
-					visited.length = 0;
-
-					await expect(
-						commandScope.forEachWorkspace(async (_database, accounts, id) => {
-							visited.push(id);
-							await accounts.create({ email: `${id}@example.test`, password });
-
-							if (id === 3) {
-								throw failure;
-							}
-						}),
-					).rejects.toBe(failure);
-					expect(visited).toEqual([1, 2, 3]);
-					expect(errors.mock.calls).toEqual([['forEachWorkspace stopped at workspace 3.']]);
-
-					// Those before it stay committed; its own work is rolled back.
-					const kept = await fixture.admin.unsafe(
-						'SELECT tenant_id FROM users WHERE email_lookup IS NOT NULL ORDER BY tenant_id',
-					);
-
-					expect(kept.map((row: { tenant_id: number }) => row.tenant_id)).toEqual([1, 2, 2]);
-
-					// An aborted signal ends the walk at the visit it arrived in.
-					const stop = new AbortController();
-
-					visited.length = 0;
-
-					await expect(
-						commandScope.forEachWorkspace(async (_database, _accounts, id) => {
-							visited.push(id);
-
-							if (id === 2) {
-								stop.abort(new Error('stopped by the operator'));
-							}
-						}, stop.signal),
-					).rejects.toThrow('stopped by the operator');
-					expect(visited).toEqual([1, 2]);
-				} finally {
-					await command.application.stop();
-				}
-			} finally {
-				errors.mockRestore();
-				output.mockRestore();
-				await rm(root, { force: true, recursive: true });
-			}
-		}),
-	60_000,
-);
-
-test(
-	'an application without workspaces links in workspace 1',
-	() =>
-		withPostgresProvisioningFixture(async (fixture) => {
-			const { app, environment, root } = await application(fixture, false, 'http://127.0.0.1:1');
-
-			const output = spyOn(console, 'log').mockImplementation(() => {});
-
-			try {
-				const command = await app.boot({ mode: 'command', environment, migrate: false });
-
-				try {
-					const link = (database: 'database' | 'workspace') => {
-						const work = async (_database: unknown, accounts: SeedAccounts) => {
-							await accounts.create({ email: 'one@example.test', password });
-
-							return accounts.linkIdentity({
-								email: 'one@example.test',
-								provider: 'oidc',
-								subject: 'subject-one',
-							});
-						};
-
-						return database === 'database'
-							? command.commandScope.withDatabase(work)
-							: command.commandScope.withWorkspace('1', work);
-					};
-
-					expect(await link('workspace')).toEqual({ linked: true });
-					expect(await link('database')).toEqual({ linked: false });
-
-					const visited: number[] = [];
-
-					await command.commandScope.forEachWorkspace((_database, _accounts, id) => {
-						visited.push(id);
+				/** The whole browser journey, ending at what the session says it is. */
+				const signIn = async (sub: string, email: string) => {
+					const started = await fetch(url('/auth/oidc'), {
+						redirect: 'manual',
+						headers: { host: 'localhost', accept: 'text/html' },
 					});
 
-					expect(visited).toEqual([1]);
+					expect(started.status).toBe(302);
 
-					// A script or command needs no scope of its own around models and `DB`.
-					expect(
-						await command.commandScope.withDatabase(() =>
-							DB.transaction(async () => (await User.query().get()).length),
-						),
-					).toBe(1);
-				} finally {
-					await command.application.stop();
-				}
+					const authorize = new URL(started.headers.get('location') ?? '');
+
+					Object.assign(provider.person, {
+						sub,
+						email,
+						nonce: authorize.searchParams.get('nonce') ?? '',
+					});
+
+					const state = authorize.searchParams.get('state') ?? '';
+
+					const callback = await fetch(url(`/auth/oidc/callback?code=c&state=${state}`), {
+						redirect: 'manual',
+						headers: {
+							host: 'localhost',
+							accept: 'text/html',
+							cookie: started.headers
+								.getSetCookie()
+								.map((value) => value.split(';')[0])
+								.join('; '),
+						},
+					});
+
+					const session = callback.headers
+						.getSetCookie()
+						.map((value) => value.split(';')[0])
+						.join('; ');
+
+					const me = await fetch(url('/api/v1/auth/me'), {
+						headers: { host: 'localhost', cookie: session, accept: 'application/json' },
+					});
+
+					return me.status === 200 ? ((await me.json()) as { email: string }).email : me.status;
+				};
+
+				expect(await signIn('subject-normal', 'normal@example.test')).toBe(401);
+
+				printed.length = 0;
+
+				expect(await link('normal@example.test', 'subject-normal')).toEqual({ linked: true });
+				expect(printed).toEqual([
+					expect.stringMatching(/^Linked normal@example\.test to oidc \(account \d+\)\.$/),
+				]);
+				expect(events).toEqual([
+					expect.objectContaining({ event: 'auth.provisioning', mechanism: 'oidc' }),
+				]);
+
+				// The same pair again changes nothing.
+				expect(await link('normal@example.test', 'subject-normal')).toEqual({ linked: false });
+				expect(events).toHaveLength(1);
+				expect(await bindings()).toBe(1);
+
+				await expect(link('scim@example.test', 'subject-normal')).rejects.toThrow(
+					'That oidc subject is linked to another account.',
+				);
+				await expect(link('normal@example.test', 'another-subject')).rejects.toThrow(
+					'normal@example.test is already linked to another oidc subject.',
+				);
+				await expect(link('nobody@example.test', 'subject-nobody')).rejects.toThrow(
+					'No account of workspace 1 has the email nobody@example.test.',
+				);
+				await expect(link('normal@example.test', 'subject-normal', '2')).rejects.toThrow(
+					'No account of workspace 2 has the email normal@example.test.',
+				);
+				await expect(
+					inWorkspace('1', (accounts) =>
+						accounts.linkIdentity({
+							email: 'normal@example.test',
+							provider: 'saml',
+							subject: 'subject-normal',
+						}),
+					),
+				).rejects.toThrow('Workspace 1 has no saml connection.');
+				await expect(
+					command.commandScope.withDatabase((_database, accounts) =>
+						accounts.linkIdentity({
+							email: 'scim@example.test',
+							provider: 'oidc',
+							subject: 'subject-scim',
+						}),
+					),
+				).rejects.toThrow('inside a workspace');
+
+				// Rolled back with the command: no line, no event, no binding.
+				printed.length = 0;
+				await expect(
+					inWorkspace('1', async (accounts) => {
+						await accounts.linkIdentity({
+							email: 'scim@example.test',
+							provider: 'oidc',
+							subject: 'subject-scim',
+						});
+						throw new Error('the command failed');
+					}),
+				).rejects.toThrow('the command failed');
+				expect(printed).toEqual([]);
+				expect(events).toHaveLength(1);
+				expect(await bindings()).toBe(1);
+
+				expect(await link('scim@example.test', 'subject-scim')).toEqual({ linked: true });
+
+				// Models work in both scopes, and row level security hides every row outside a workspace.
+				const emails = async () => (await DB.transaction(() => WorkspaceUser.query().get())).length;
+
+				const { commandScope } = command;
+
+				expect(
+					await commandScope.withDatabase(async () => [
+						await emails(),
+						await commandScope.withWorkspace('1', emails),
+						await commandScope.withWorkspace('2', emails),
+						await WorkspaceUser.query().get(),
+					]),
+				).toEqual([0, 2, 0, []]);
+
+				expect(await signIn('subject-normal', 'normal@example.test')).toBe('normal@example.test');
+				expect(await signIn('subject-scim', 'scim@example.test')).toBe('scim@example.test');
+
+				await removeLinks(fixture, '1', await accountId('normal@example.test'));
+				expect(await bindings()).toBe(1);
+				expect(await signIn('subject-normal', 'normal@example.test')).toBe(401);
+				expect(await link('normal@example.test', 'subject-new')).toEqual({ linked: true });
 			} finally {
-				output.mockRestore();
-				await rm(root, { force: true, recursive: true });
+				await server.application.stop();
+				await command.application.stop();
 			}
-		}),
-	60_000,
-);
+		} finally {
+			output.mockRestore();
+			await provider.server.stop(true);
+			await rm(root, { force: true, recursive: true });
+		}
+	}));
+
+test('forEachWorkspace enters every active workspace in turn, and stops at the one that fails', () =>
+	withPostgresProvisioningFixture(async (fixture) => {
+		const { app, environment, root } = await application(fixture, true, 'http://127.0.0.1:1');
+
+		const output = spyOn(console, 'log').mockImplementation(() => {});
+
+		const errors = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			await fixture.admin.unsafe(
+				"INSERT INTO tenant (id, slug, status) SELECT id, 'w' || id, CASE WHEN id = 50 THEN 'suspended' ELSE 'active' END FROM generate_series(3, 130) id",
+			);
+
+			const command = await app.boot({ mode: 'command', environment, migrate: false });
+
+			try {
+				const { commandScope } = command;
+
+				const active = Array.from({ length: 130 }, (_, index) => index + 1).filter(
+					(id) => id !== 50,
+				);
+
+				const visited: number[] = [];
+
+				await commandScope.withDatabase(() =>
+					commandScope.forEachWorkspace(async (database, accounts, id) => {
+						const [setting] = await database.execute<{ id: string }>({
+							text: "SELECT current_setting('app.tenant_id') AS id",
+							params: [],
+						});
+
+						expect(Number(setting?.id)).toBe(id);
+
+						if (id === 2) {
+							await accounts.create({ email: 'two@example.test', password });
+						}
+
+						visited.push(id);
+					}),
+				);
+
+				expect(visited).toEqual(active);
+
+				const failure = new Error('not this one');
+
+				visited.length = 0;
+
+				await expect(
+					commandScope.forEachWorkspace(async (_database, accounts, id) => {
+						visited.push(id);
+						await accounts.create({ email: `${id}@example.test`, password });
+
+						if (id === 3) {
+							throw failure;
+						}
+					}),
+				).rejects.toBe(failure);
+				expect(visited).toEqual([1, 2, 3]);
+				expect(errors.mock.calls).toEqual([['forEachWorkspace stopped at workspace 3.']]);
+
+				// Those before it stay committed; its own work is rolled back.
+				const kept = await fixture.admin.unsafe(
+					'SELECT tenant_id FROM users WHERE email_lookup IS NOT NULL ORDER BY tenant_id',
+				);
+
+				expect(kept.map((row: { tenant_id: number }) => row.tenant_id)).toEqual([1, 2, 2]);
+
+				// An aborted signal ends the walk at the visit it arrived in.
+				const stop = new AbortController();
+
+				visited.length = 0;
+
+				await expect(
+					commandScope.forEachWorkspace(async (_database, _accounts, id) => {
+						visited.push(id);
+
+						if (id === 2) {
+							stop.abort(new Error('stopped by the operator'));
+						}
+					}, stop.signal),
+				).rejects.toThrow('stopped by the operator');
+				expect(visited).toEqual([1, 2]);
+			} finally {
+				await command.application.stop();
+			}
+		} finally {
+			errors.mockRestore();
+			output.mockRestore();
+			await rm(root, { force: true, recursive: true });
+		}
+	}));
+
+test('an application without workspaces links in workspace 1', () =>
+	withPostgresProvisioningFixture(async (fixture) => {
+		const { app, environment, root } = await application(fixture, false, 'http://127.0.0.1:1');
+
+		const output = spyOn(console, 'log').mockImplementation(() => {});
+
+		try {
+			const command = await app.boot({ mode: 'command', environment, migrate: false });
+
+			try {
+				const link = (database: 'database' | 'workspace') => {
+					const work = async (_database: unknown, accounts: SeedAccounts) => {
+						await accounts.create({ email: 'one@example.test', password });
+
+						return accounts.linkIdentity({
+							email: 'one@example.test',
+							provider: 'oidc',
+							subject: 'subject-one',
+						});
+					};
+
+					return database === 'database'
+						? command.commandScope.withDatabase(work)
+						: command.commandScope.withWorkspace('1', work);
+				};
+
+				expect(await link('workspace')).toEqual({ linked: true });
+				expect(await link('database')).toEqual({ linked: false });
+
+				const visited: number[] = [];
+
+				await command.commandScope.forEachWorkspace((_database, _accounts, id) => {
+					visited.push(id);
+				});
+
+				expect(visited).toEqual([1]);
+
+				// A script or command needs no scope of its own around models and `DB`.
+				expect(
+					await command.commandScope.withDatabase(() =>
+						DB.transaction(async () => (await User.query().get()).length),
+					),
+				).toBe(1);
+			} finally {
+				await command.application.stop();
+			}
+		} finally {
+			output.mockRestore();
+			await rm(root, { force: true, recursive: true });
+		}
+	}));

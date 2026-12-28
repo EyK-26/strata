@@ -93,7 +93,7 @@ export function renderHttpTest(decisions: Decisions): string {
 					'  } finally {',
 					'    expect((await worker.application.stop()).successful).toBe(true);',
 					'  }',
-					'}, 15000);',
+					'});',
 				]
 			: []),
 		'',

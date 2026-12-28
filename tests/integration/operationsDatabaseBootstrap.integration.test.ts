@@ -34,117 +34,113 @@ async function identity(database: SelectedSession) {
 	return row;
 }
 
-test(
-	'active workspace selection requires operations status access at startup and readiness',
-	() =>
-		withPostgresProvisioningFixture(async (fixture) => {
-			const root = await mkdtemp(join(tmpdir(), 'strata-operations-readiness-'));
+test('active workspace selection requires operations status access at startup and readiness', () =>
+	withPostgresProvisioningFixture(async (fixture) => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-operations-readiness-'));
 
-			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tenant_ops_');
+		const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tenant_ops_');
 
-			const quotedOperations = quoteSqlIdentifier(operationsRole);
+		const quotedOperations = quoteSqlIdentifier(operationsRole);
 
-			const owners: Application[] = [];
+		const owners: Application[] = [];
 
-			try {
-				await fixture.admin
-					.unsafe(`CREATE ROLE ${quotedOperations} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)}
+		try {
+			await fixture.admin
+				.unsafe(`CREATE ROLE ${quotedOperations} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)}
 				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
-				fixture.ownRole(operationsRole);
-				await fixture.admin
-					.unsafe(`CREATE TABLE public.tenant (id int PRIMARY KEY, slug text, status text);
+			fixture.ownRole(operationsRole);
+			await fixture.admin
+				.unsafe(`CREATE TABLE public.tenant (id int PRIMARY KEY, slug text, status text);
 				INSERT INTO public.tenant VALUES (1, 'fixture', 'active'), (2, 'closed', 'suspended');
 				GRANT USAGE ON SCHEMA public TO ${quotedOperations};
 				GRANT SELECT (id, slug) ON public.tenant TO ${quotedOperations}`);
-				await grantPostgresAppRolePrivileges(fixture.admin, {
-					database: fixture.databases[0],
-					role: fixture.runtimeRole,
-					rls: true,
+			await grantPostgresAppRolePrivileges(fixture.admin, {
+				database: fixture.databases[0],
+				role: fixture.runtimeRole,
+				rls: true,
+			});
+
+			const runtimeUrl = fixture.connectionUrl(fixture.runtimeRole);
+
+			const hosts = new Map([
+				['active.example.test', 1],
+				['closed.example.test', 2],
+			]);
+
+			const open = () =>
+				composeApplication(
+					{
+						name: 'test',
+						tenancy: 'rls',
+						auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
+						tenants: { publicHost: async (host) => hosts.get(host) ?? null },
+						routes: {
+							api: defineRoutes({
+								workspace: get('/workspace', ({ tenant }) => Response.json(tenant)),
+							}),
+						},
+					},
+					{ root },
+				).boot({
+					mode: 'http',
+					migrate: false,
+					environment: {
+						APP_ENV: 'test',
+						APP_URL: 'http://localhost',
+						DATABASE_URL: runtimeUrl,
+						OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),
+						CACHE_DRIVER: 'array',
+						QUEUE_DRIVER: 'sync',
+						MAIL_DRIVER: 'log',
+						OTEL_SDK_DISABLED: 'true',
+						SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
+						SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
+					},
+					server: { port: 0, hostname: '127.0.0.1' },
+					onConstructed: (application) => {
+						owners.push(application);
+					},
 				});
 
-				const runtimeUrl = fixture.connectionUrl(fixture.runtimeRole);
+			const workspace = (origin: URL, host: string) =>
+				fetch(new URL('/api/v1/workspace', origin), { headers: { host } });
 
-				const hosts = new Map([
-					['active.example.test', 1],
-					['closed.example.test', 2],
-				]);
+			await expect(open()).rejects.toThrow(
+				'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
+			);
+			expect(owners).toHaveLength(0);
 
-				const open = () =>
-					composeApplication(
-						{
-							name: 'test',
-							tenancy: 'rls',
-							auth: defineAuth({ model: WorkspaceUser, guards: ['api'], mfa: false }),
-							tenants: { publicHost: async (host) => hosts.get(host) ?? null },
-							routes: {
-								api: defineRoutes({
-									workspace: get('/workspace', ({ tenant }) => Response.json(tenant)),
-								}),
-							},
-						},
-						{ root },
-					).boot({
-						mode: 'http',
-						migrate: false,
-						environment: {
-							APP_ENV: 'test',
-							APP_URL: 'http://localhost',
-							DATABASE_URL: runtimeUrl,
-							OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),
-							CACHE_DRIVER: 'array',
-							QUEUE_DRIVER: 'sync',
-							MAIL_DRIVER: 'log',
-							OTEL_SDK_DISABLED: 'true',
-							SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
-							SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
-						},
-						server: { port: 0, hostname: '127.0.0.1' },
-						onConstructed: (application) => {
-							owners.push(application);
-						},
-					});
+			await fixture.admin.unsafe(`GRANT SELECT (status) ON public.tenant TO ${quotedOperations}`);
+			const active = await open();
 
-				const workspace = (origin: URL, host: string) =>
-					fetch(new URL('/api/v1/workspace', origin), { headers: { host } });
+			await (await waitForHealthStatus(new URL('/health', active.server.url), 200)).text();
+			expect(await (await workspace(active.server.url, 'active.example.test')).json()).toEqual({
+				id: 1,
+				slug: 'fixture',
+			});
+			const suspended = await workspace(active.server.url, 'closed.example.test');
 
-				await expect(open()).rejects.toThrow(
-					'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
-				);
-				expect(owners).toHaveLength(0);
+			expect(suspended.status).toBe(403);
+			await suspended.text();
+			await fixture.admin.unsafe(
+				`REVOKE SELECT (status) ON public.tenant FROM ${quotedOperations}`,
+			);
+			expect(
+				await (await waitForHealthStatus(new URL('/health', active.server.url), 503)).text(),
+			).toBe('degraded');
+			const ready = await fetch(new URL('/ready', active.server.url));
 
-				await fixture.admin.unsafe(`GRANT SELECT (status) ON public.tenant TO ${quotedOperations}`);
-				const active = await open();
+			expect(ready.status).toBe(503);
+			await ready.text();
+			const live = await fetch(new URL('/live', active.server.url));
 
-				await (await waitForHealthStatus(new URL('/health', active.server.url), 200)).text();
-				expect(await (await workspace(active.server.url, 'active.example.test')).json()).toEqual({
-					id: 1,
-					slug: 'fixture',
-				});
-				const suspended = await workspace(active.server.url, 'closed.example.test');
-
-				expect(suspended.status).toBe(403);
-				await suspended.text();
-				await fixture.admin.unsafe(
-					`REVOKE SELECT (status) ON public.tenant FROM ${quotedOperations}`,
-				);
-				expect(
-					await (await waitForHealthStatus(new URL('/health', active.server.url), 503)).text(),
-				).toBe('degraded');
-				const ready = await fetch(new URL('/ready', active.server.url));
-
-				expect(ready.status).toBe(503);
-				await ready.text();
-				const live = await fetch(new URL('/live', active.server.url));
-
-				expect(live.status).toBe(200);
-				expect(await live.text()).toBe('ok');
-			} finally {
-				await Promise.all(owners.map((owner) => owner.stop()));
-				await rm(root, { force: true, recursive: true });
-			}
-		}),
-	10_000,
-);
+			expect(live.status).toBe(200);
+			expect(await live.text()).toBe('ok');
+		} finally {
+			await Promise.all(owners.map((owner) => owner.stop()));
+			await rm(root, { force: true, recursive: true });
+		}
+	}));
 
 test('bootstrap isolates operations tenancy, audit and metrics from the tenant application login', async () => {
 	const migrationUrl = process.env.MIGRATION_DATABASE_URL;
