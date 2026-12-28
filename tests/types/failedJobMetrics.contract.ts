@@ -21,7 +21,7 @@ export async function failedJobMetricsContract(
 
 	const text: string = renderFailedJobMetrics(snapshot);
 
-	createMetricsRoutes({ failedJobs: collector });
+	await createMetricsRoutes({ failedJobs: { observeReadOnly, sampleLimit: 500 } }).close();
 	await collector.close();
 	await fromSubpath({ observeReadOnly }).close();
 	// @ts-expect-error Never configure implicit string deadlines.

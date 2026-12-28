@@ -44,10 +44,10 @@ Add what you use:
 
 | For                                         | Grant to `shop_operations`                                                                                                                                                                                                       |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed jobs                                 | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                                    |
+| Failed jobs                                 | `SELECT, INSERT, UPDATE, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                                                                            |
 | [Schedule](schedule.md)                     | `SELECT, INSERT, UPDATE ON scheduled_run`                                                                                                                                                                                        |
 | Durable events                              | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                                                                                      |
-| `outbox:prune`                              | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                                                                                          |
+| [Pruning](schedule.md#built-in-tasks)       | `SELECT, UPDATE, DELETE` on `sessions`, `api_tokens`, `auth_one_time_tokens`, `auth_passkey_challenges`, `strata_outbox_event`, `failed_job`, `webhook_deliveries`, `stripe_webhook_event`; `SELECT ON strata_outbox_delivery`   |
 | `outbox:forget`                             | `UPDATE, DELETE ON strata_outbox_event`; `DELETE ON strata_outbox_delivery`                                                                                                                                                      |
 | [Billing](billing.md), to move a link       | `SELECT, UPDATE ON stripe_customer`                                                                                                                                                                                              |
 | [Audit export](audit.md)                    | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                                                                                       |
@@ -56,7 +56,7 @@ Add what you use:
 | The server and workers, with `encryptEmail` | `SELECT (id, email, email_lookup) ON users`                                                                                                                                                                                      |
 | [Encryption rotation](encryption.md)        | `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, email_lookup, mfa_secret) ON users`; `SELECT (id, tenant_id, secret), UPDATE (secret) ON webhooks`; `SELECT, UPDATE` on each of your tables with encrypted columns |
 
-Grant again after you recreate a table. `bun strata doctor` warns when a failed-job grant is missing; a refused command names the table and login.
+Grant again after you recreate a table. `bun strata doctor` warns about missing failed-job, schedule, event and pruning grants; a refused command names the table and login.
 
 ## What the runtime login gets
 

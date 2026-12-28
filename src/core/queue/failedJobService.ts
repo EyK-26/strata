@@ -110,6 +110,26 @@ class FailedJobService {
 			.get();
 	}
 
+	/** The id of the newest record, to end a walk over those that exist now. */
+	async newestId(): Promise<FailedJobId | undefined> {
+		const [row] = await this.database.execute<{ id: FailedJobId | null }>({
+			text: 'SELECT max(id) AS id FROM failed_job',
+			params: [],
+		});
+
+		return row?.id ?? undefined;
+	}
+
+	/** The next hundred ids after `after` up to `through`, oldest first. */
+	async idsAfter(after: FailedJobId, through: FailedJobId): Promise<FailedJobId[]> {
+		const rows = await this.database.execute<{ id: FailedJobId }>({
+			text: 'SELECT id FROM failed_job WHERE id > $1 AND id <= $2 ORDER BY id LIMIT 100',
+			params: [after, through],
+		});
+
+		return rows.map(({ id }) => id);
+	}
+
 	/** Look up diagnostic fields without reading the recovery payload or handoff. */
 	async findFailure(
 		id: FailedJobId,

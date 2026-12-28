@@ -265,7 +265,7 @@ describe('bounded Redis queue observations', () => {
 			const oldToken = process.env.METRICS_TOKEN;
 
 			process.env.METRICS_TOKEN = 'fixture-token';
-			const routes = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
+			const { routes } = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
 
 			const scrape = async () =>
 				(
@@ -304,7 +304,7 @@ describe('bounded Redis queue observations', () => {
 
 			process.env.METRICS_TOKEN = 'fixture-token';
 			try {
-				const routes = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
+				const { routes } = createMetricsRoutes({ queue: { redisUrl, queueKeys } });
 
 				const response = await routes['/metrics'](
 					new Request('http://localhost/metrics', {
@@ -351,7 +351,7 @@ describe('bounded Redis queue observations', () => {
 		try {
 			const url = `redis://127.0.0.1:${server.port}`;
 
-			const routes = createMetricsRoutes({ queue: { redisUrl: url, timeoutMs: 50 } });
+			const { routes } = createMetricsRoutes({ queue: { redisUrl: url, timeoutMs: 50 } });
 
 			const start = performance.now();
 

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	createOwnedReadOnlyObservation,
@@ -214,19 +214,20 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		const previousToken = process.env.METRICS_TOKEN;
 
 		process.env.METRICS_TOKEN = 'metrics-test';
-		const collector = createFailedJobMetricsCollector({ observeReadOnly, timeoutMs: 75 });
-
 		let collections = 0;
 
-		const routes = createMetricsRoutes({
+		const metrics = createMetricsRoutes({
 			failedJobs: {
-				collect() {
+				timeoutMs: 75,
+				observeReadOnly(timeoutMs, work) {
 					collections++;
 
-					return collector.collect();
+					return observeReadOnly(timeoutMs, work);
 				},
 			},
 		});
+
+		const { routes } = metrics;
 
 		let release: () => void = () => {};
 
@@ -272,7 +273,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			release();
 			await holder;
-			await collector.close();
+			await metrics.close();
 			const recovered = createFailedJobMetricsCollector({ observeReadOnly });
 
 			try {
@@ -283,19 +284,21 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		} finally {
 			release();
 			await holder;
-			await collector.close();
+			await metrics.close();
 			restoreEnvVar('METRICS_TOKEN', previousToken);
 		}
 	});
 
-	test('managed runtime close waits for admitted SQL release and stops new collections', async () => {
-		const runtime = createMetricsRuntime({ failedJobs: { observeReadOnly, timeoutMs: 1000 } });
+	test('closing the metrics routes waits for admitted SQL release and stops new collections', async () => {
+		const metrics = createMetricsRoutes({
+			authorization: { production: false },
+			failedJobs: { observeReadOnly, timeoutMs: 1000 },
+		});
 
-		const collector = runtime.options.failedJobs;
-
-		if (!collector) {
-			throw new Error('Missing owned collector');
-		}
+		const scrape = () =>
+			metrics.routes['/metrics'](new Request('http://shop/metrics')).then((response) =>
+				response.text(),
+			);
 
 		let release: () => void = () => {};
 
@@ -316,7 +319,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		});
 
 		await locked;
-		const collection = collector.collect();
+		const collection = scrape();
 
 		// Observe lock admission, not an arbitrary sleep, before starting drain.
 		try {
@@ -324,7 +327,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			for (let attempt = 0; attempt < 100; attempt++) {
 				const rows = await admin.unsafe(
-					"SELECT 1 FROM pg_locks WHERE relation='failed_job'::regclass AND NOT granted",
+					`SELECT 1 FROM pg_locks WHERE relation='failed_job'::regclass AND NOT granted
+					 AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`,
 				);
 
 				if (rows.length) {
@@ -338,18 +342,18 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			expect(waiting).toBe(true);
 			let closed = false;
 
-			const closing = runtime.close().then(() => {
+			const closing = metrics.close().then(() => {
 				closed = true;
 			});
 
 			await Bun.sleep(10);
 			expect(closed).toBe(false);
-			await expect(collector.collect()).rejects.toThrow('closed');
 			release();
 			await holder;
-			expect((await collection).count).toBe(0);
+			expect(await collection).toContain('strata_queue_failed_jobs_sample 0');
 			await closing;
 			expect(closed).toBe(true);
+			expect(await scrape()).toContain('strata_queue_failed_job_collector_success 0');
 			// Both pool slots are available again before pool closure.
 			const slots = await Promise.all([
 				native.run((database) =>
@@ -369,7 +373,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			release();
 			await holder;
 			await collection.catch(() => {});
-			await runtime.close();
+			await metrics.close();
 		}
 	});
 

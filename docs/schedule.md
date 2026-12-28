@@ -62,14 +62,19 @@ A task that is still running is not started again. A failed occurrence is not re
 
 ## Built-in tasks
 
-`auth-credential-prune` runs every 15 minutes and deletes expired sessions, tokens and passkey challenges. With workspaces, the scheduler host needs `OPERATIONS_DATABASE_URL`. `audit-export` runs every minute when `FEATURE_SIEM_EXPORT=true`, see [audit](audit.md).
+| Task                                     | Deletes                                                                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth-credential-prune`, each 15 minutes | Expired sessions, tokens and passkey challenges.                                                                                        |
+| `prune`, daily at 03:17                  | Completed outbox events, failed jobs and Stripe event ids older than `RETENTION_DAYS` (90, at least 7); webhook deliveries a day later. |
+
+An event with an unfinished or failed delivery stays, as does `audit_log`. `bun strata prune` deletes both at once and prints the counts. With workspaces, this needs `OPERATIONS_DATABASE_URL`. `audit-export` runs every minute when `FEATURE_SIEM_EXPORT=true`, see [audit](audit.md).
 
 ## What goes wrong
 
-| Message                           | Fix                                                                                                   |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `No scheduled tasks due.`         | Check `schedule:list`.                                                                                |
-| `Scheduled tasks failed: export.` | Read the logged error. The command exits non-zero; other tasks still ran.                             |
-| A task never runs                 | No cron entry, or it was added to `src/schedule/` without being called from `src/schedule.ts`.        |
-| `This host's clock is ... ahead`  | Synchronise the host's clock.                                                                         |
-| `permission denied` in the log    | With workspaces, grant the operations login `scheduled_run`, see [database roles](database-roles.md). |
+| Message                           | Fix                                                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `No scheduled tasks due.`         | Check `schedule:list`.                                                                                   |
+| `Scheduled tasks failed: export.` | Read the logged error. The command exits non-zero; other tasks still ran.                                |
+| A task never runs                 | No cron entry, or it was added to `src/schedule/` without being called from `src/schedule.ts`.           |
+| `This host's clock is ... ahead`  | Synchronise the host's clock.                                                                            |
+| `permission denied` in the log    | With workspaces, grant the operations login the table it names, see [database roles](database-roles.md). |

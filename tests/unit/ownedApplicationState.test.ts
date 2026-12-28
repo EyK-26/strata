@@ -18,6 +18,7 @@ import { applicationServices } from '../helpers/applicationServices';
 import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
 import { createMemorySamlRequestCache } from '../helpers/inMemorySamlRequestCache';
 import { serverOptions } from '../helpers/openServer';
+import { requestCounts } from '../helpers/requestMetrics';
 import { stubRuns } from '../helpers/scheduledRuns';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
@@ -46,7 +47,7 @@ test('native HTTP applications own independent counters even with shared service
 						registries[index] = registry;
 						const observe = createMetricsMiddleware(registry);
 
-						const metrics = createMetricsRoutes({
+						const { routes: metrics } = createMetricsRoutes({
 							registry,
 							authorization: { production: false },
 						});
@@ -80,9 +81,7 @@ test('native HTTP applications own independent counters even with shared service
 			fetch(new URL('/work/three', second.url)).then((response) => response.text()),
 		]);
 		expect(registries[0]).not.toBe(registries[1]);
-		expect(registries.map((registry) => registry.getHttpRequestSummary().totalRequests)).toEqual([
-			2, 1,
-		]);
+		expect(registries.map((registry) => requestCounts(registry).total)).toEqual([2, 1]);
 		for (const [server, count] of [
 			[first, 2],
 			[second, 1],
@@ -99,7 +98,7 @@ test('native HTTP applications own independent counters even with shared service
 		assert.ok(firstApplication);
 		expect((await firstApplication.stop()).successful).toBe(true);
 		await (await fetch(new URL('/work/after-other-owner-stops', second.url))).text();
-		expect(registries[1]?.getHttpRequestSummary().totalRequests).toBe(2);
+		expect(requestCounts(registries[1] as PrometheusRegistry).total).toBe(2);
 	} finally {
 		for (const application of applications) {
 			expect((await application.stop()).successful).toBe(true);

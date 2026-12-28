@@ -41,11 +41,13 @@ if(query.text==='SELECT 1'){if(broken.database==='refused')throw Object.assign(n
 if(broken.models==='query'&&query.text.includes('AS unreadable'))throw new Error('confidential');
 if(broken.models==='refused'&&query.text.includes('AS unreadable'))throw Object.assign(new Error('permission denied for table pg_class'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});
 if(query.text.includes('AS unreadable'))return [{role:'app_runtime',schema:broken.models!=='schema',unreadable:broken.models?[...(broken.models==='absent'?[]:[{table:'products',absent:false}]),{table:'absent',absent:true}]:null}];
+if(query.text.includes('AS need')){if(broken.rights==='query')throw new Error('confidential');return broken.rights==='grant'?[{role:'app_operations',table:'scheduled_run',privileges:'SELECT, INSERT'},{role:'app_operations',table:'sessions',privileges:'DELETE'}]:[]}
 if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new Error('confidential');return [{role:'app_operations',missing:broken.failedJobs==='grant'?['SELECT','INSERT']:null,sequence:broken.failedJobs==='grant'}]}
 const wanted=query.params[0];return wanted===null||wanted.includes('products')?[{name:'products',readable:true,columns:wanted?[{name:'id',type:'integer',nullable:false,base:'integer',enumerated:false}]:null,indexes:wanted?['products_pkey']:null}]:[];
 }}});
 return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
 queueCapabilities:{driver:env.redis?'redis':'sync'},config:{appKeyPrefix:'inventory'},
+maintenanceRights:()=>[{table:'scheduled_run',privileges:['SELECT','INSERT']},{table:'sessions',privileges:['DELETE']}],
 invoke,
 context:{container,dispose(){state.disposed++;if(broken.dispose)throw new TypeError('confidential')}}};
 }
@@ -183,6 +185,7 @@ test('doctor reports every check ok, or why it is not, without messages or crede
 		'migrations',
 		'models',
 		'model-drift',
+		'table-rights',
 		'storage',
 		'commands',
 		'failed-jobs',
@@ -305,6 +308,28 @@ test('doctor warns, and stays ready, for the optional failed-job grants', async 
 	expect(human.indexOf('failed  schema')).toBeLessThan(human.indexOf('warning failed-jobs'));
 	expect(human.indexOf('warning failed-jobs')).toBeLessThan(human.indexOf('ok      database'));
 	expect(human).toContain('\n        fix: ');
+});
+
+test('doctor warns, and stays ready, when the login of the schedule lacks table rights', async () => {
+	await using app = await application();
+
+	const { run, logs } = app;
+
+	await run('doctor', ['--json'], { rls: true, broken: { rights: 'grant' } });
+	expect(report(logs).ready).toBe(true);
+	expect(problems(logs)).toMatchObject([
+		{
+			name: 'table-rights',
+			status: 'warning',
+			reason: expect.stringContaining(
+				'"app_operations" lacks SELECT, INSERT on public.scheduled_run; DELETE on public.sessions',
+			),
+		},
+	]);
+	await run('doctor', ['--json'], { broken: { rights: 'query' } });
+	expect(problems(logs)).toMatchObject([
+		{ name: 'table-rights', status: 'warning', reason: 'Table rights could not be read (Error)' },
+	]);
 });
 
 test('doctor reports a queue it cannot read and a boot that fails', async () => {

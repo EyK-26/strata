@@ -17,7 +17,7 @@ import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
 import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
 import { createHttpKernel, type HttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
-import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
+import type { createMetricsRoutes, MetricsRoutesOptions } from '../metricsRoutes';
 import { compileRoutes, type RouteSource } from '../routeCompiler';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 import { type HttpTransport, webServerResource } from '../web/server';
@@ -35,7 +35,9 @@ interface HttpAssemblyOptions {
 	responsePolicy: ReturnType<typeof resolveHttpResponsePolicy>;
 	renderJsonError?: JsonErrorRenderer;
 	serverOptions: BootstrapOptions['server'];
-	createMetrics?: () => MetricsRuntime;
+	createMetrics?: (
+		served: Pick<MetricsRoutesOptions, 'registry' | 'authorization'>,
+	) => ReturnType<typeof createMetricsRoutes>;
 	buildRoutes: (
 		dependencies: AppDependencies,
 		kernel: ReturnType<typeof createHttpKernel>,
@@ -134,7 +136,12 @@ export function createHttpAssembly({
 		errorView = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
 			? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
 			: undefined;
-		const metrics = createMetrics?.();
+		const metricsToken = env.METRICS_TOKEN;
+
+		const metrics = createMetrics?.({
+			registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
+			authorization: { token: metricsToken, production },
+		});
 
 		if (metrics) {
 			await scope.acquire({
@@ -144,8 +151,6 @@ export function createHttpAssembly({
 				close: () => {},
 			});
 		}
-
-		const metricsToken = env.METRICS_TOKEN;
 
 		const compiled = compileRoutes([
 			documentRoutes(
@@ -162,37 +167,28 @@ export function createHttpAssembly({
 				: []),
 			...(metrics
 				? [
-						documentRoutes(
-							kernel,
-							'metrics',
-							createMetricsRoutes({
-								...metrics.options,
-								registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
-								authorization: { token: metricsToken, production },
-							}),
-							{
-								'/metrics': {
-									summary: 'Scrape Prometheus metrics',
-									...(metricsToken ? { security: [{ metricsBearerAuth: [] }] } : {}),
-									responses: {
-										...(metricsToken || !production
-											? {
-													200: {
-														description: 'Prometheus metrics',
-														content: {
-															'text/plain; version=0.0.4': { schema: { type: 'string' } },
-														},
-														headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+						documentRoutes(kernel, 'metrics', metrics.routes, {
+							'/metrics': {
+								summary: 'Scrape Prometheus metrics',
+								...(metricsToken ? { security: [{ metricsBearerAuth: [] }] } : {}),
+								responses: {
+									...(metricsToken || !production
+										? {
+												200: {
+													description: 'Prometheus metrics',
+													content: {
+														'text/plain; version=0.0.4': { schema: { type: 'string' } },
 													},
-												}
-											: {}),
-										...(metricsToken || production
-											? { 404: { description: 'Scrape unavailable' } }
-											: {}),
-									},
+													headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+												},
+											}
+										: {}),
+									...(metricsToken || production
+										? { 404: { description: 'Scrape unavailable' } }
+										: {}),
 								},
 							},
-						),
+						}),
 					]
 				: []),
 		]);

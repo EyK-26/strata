@@ -74,11 +74,6 @@ class SqlOutbox {
 		return this.operations.listFailed(limit);
 	}
 
-	/** Delete retained events only after all of their deliveries have completed and aged out. */
-	pruneCompleted(retentionDays?: number, limit?: number): Promise<number> {
-		return this.operations.pruneCompleted(retentionDays, limit);
-	}
-
 	/** The due deliveries whose listener is not registered: no worker of this application takes them. */
 	listUnregistered(): Promise<readonly UnregisteredOutboxDeliveries[]> {
 		return this.operations.listUnregistered();
@@ -95,7 +90,7 @@ class SqlOutbox {
 	/**
 	 * Operator operation: deletes what is left to deliver to one listener, of one event or of all,
 	 * then the events without a delivery. It keeps a delivery that a worker is running, and one of
-	 * a registered listener unless it has failed. Completed deliveries belong to `pruneCompleted`.
+	 * a registered listener unless it has failed. Completed deliveries go with `strata prune`.
 	 */
 	forget(listenerName: string, eventId?: string): Promise<ForgottenOutboxDeliveries> {
 		return this.operations.forget(listenerName, eventId);

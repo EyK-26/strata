@@ -21,7 +21,6 @@ const { Note } = await import(resolve('src/models/Note.ts'));
 type Delivery = {
 	id: string;
 	event: string;
-	payload: string;
 	response_status: number | null;
 	outcome: string;
 };
@@ -103,7 +102,7 @@ try {
 	const deliveriesFor = (event: string) =>
 		run((database) =>
 			database.execute<Delivery>({
-				text: 'SELECT id, event, payload, response_status, outcome FROM webhook_deliveries WHERE event = $1 ORDER BY id',
+				text: 'SELECT id, event, response_status, outcome FROM webhook_deliveries WHERE event = $1 ORDER BY id',
 				params: [event],
 			}),
 		);

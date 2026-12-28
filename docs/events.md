@@ -118,16 +118,15 @@ export default defineDurableListener({
 
 The defaults give up after about 15 seconds. Raise them to cover an outage of the service a listener calls.
 
-| Command                                 | Does                                                                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `outbox:failed [limit]`                 | Lists failed deliveries, and those that wait for a listener that is not registered.                                        |
-| `outbox:retry <event-id> <listener>`    | Runs a failed one again. Check that repeating it is safe.                                                                  |
-| `outbox:forget <event-id> <listener>`   | Deletes one that is not to run. `--listener <name>` deletes them for every event.                                          |
-| `outbox:prune [retention-days] [limit]` | Deletes completed events older than `retention-days` (default 7, at least 1), at most `limit` (1000) per run. Schedule it. |
+| Command                               | Does                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `outbox:failed [limit]`               | Lists failed deliveries, and those that wait for a listener that is not registered. |
+| `outbox:retry <event-id> <listener>`  | Runs a failed one again. Check that repeating it is safe.                           |
+| `outbox:forget <event-id> <listener>` | Deletes one that is not to run. `--listener <name>` deletes them for every event.   |
 
 A worker leaves the deliveries of a listener you renamed or removed alone. Register it again under its name, or forget them. `outbox:forget` keeps a delivery that a worker is running, and one of a registered listener that has not failed.
 
-After an event is pruned or forgotten, the same event id can be published again. A script can do the same through `(await bootApplication(app)).outboxOperations`: `getDelivery`, `listFailed`, `listUnregistered`, `retry`, `forget`, `pruneCompleted`. With workspaces, these act across all of them: authorize the operator first.
+The schedule deletes [completed events](schedule.md#built-in-tasks). After an event is pruned or forgotten, the same event id can be published again. A script can do the same through `(await bootApplication(app)).outboxOperations`: `getDelivery`, `listFailed`, `listUnregistered`, `retry`, `forget`. With workspaces, these act across all of them: authorize the operator first.
 
 ## Observers
 

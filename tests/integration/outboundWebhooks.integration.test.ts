@@ -354,13 +354,6 @@ test(
 							outcome: 'http_error',
 						},
 					]);
-					expect(
-						await sql.unsafe(
-							'SELECT payload FROM webhook_deliveries WHERE webhook_id=$1 ORDER BY id',
-							[retry.id],
-						),
-					).toEqual([{ payload: body }, { payload: body }]);
-
 					const corrupt = await subscribe('/unreadable');
 
 					const redirect = await subscribe('/redirect');

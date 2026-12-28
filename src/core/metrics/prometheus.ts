@@ -6,6 +6,9 @@ interface MetricLabels {
 
 const HTTP_DURATION_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000] as const;
 
+/** The most label sets one registry keeps, before the rest share one overflow series. */
+const MAX_SERIES = 4096;
+
 type DurationHistogram = {
 	cumulative: number[];
 	sum: number;
@@ -24,12 +27,6 @@ class PrometheusRegistry {
 	private readonly seriesLabels = new Map<string, MetricLabels>();
 	// Only retain normalized, admitted labels. Overflow paths never occupy this slot.
 	private recent?: { key: string; labels: MetricLabels };
-
-	constructor(private readonly maxSeries = 4096) {
-		if (!Number.isSafeInteger(maxSeries) || maxSeries < 1) {
-			throw new Error('Metrics maxSeries must be a positive safe integer.');
-		}
-	}
 
 	private readonly httpRequestsTotal = new Map<string, { labels: MetricLabels; count: number }>();
 	private readonly httpRequestDurationMs = new Map<string, DurationHistogram>();
@@ -53,10 +50,6 @@ class PrometheusRegistry {
 		}
 	}
 
-	incrementHttpRequest(labels: MetricLabels): void {
-		this.increment(this.series(labels));
-	}
-
 	private increment({ key, labels }: { key: string; labels: MetricLabels }): void {
 		const counter = this.httpRequestsTotal.get(key);
 
@@ -64,12 +57,6 @@ class PrometheusRegistry {
 			counter.count++;
 		} else {
 			this.httpRequestsTotal.set(key, { labels, count: 1 });
-		}
-	}
-
-	observeHttpDuration(labels: MetricLabels, durationMs: number): void {
-		if (Number.isFinite(durationMs) && durationMs >= 0) {
-			this.observe(this.series(labels).key, durationMs);
 		}
 	}
 
@@ -127,55 +114,6 @@ class PrometheusRegistry {
 		return `${lines.join('\n')}\n`;
 	}
 
-	getHttpRequestSummary(): {
-		totalRequests: number;
-		byStatus: Record<string, number>;
-		topPaths: Array<{ method: string; path: string; count: number }>;
-	} {
-		const byStatus: Record<string, number> = {};
-
-		const pathCounts = new Map<string, { method: string; path: string; count: number }>();
-
-		let totalRequests = 0;
-
-		for (const { labels, count } of this.httpRequestsTotal.values()) {
-			totalRequests += count;
-
-			const { method, path, status } = labels;
-
-			byStatus[status] = (byStatus[status] ?? 0) + count;
-
-			const pathKey = `${method} ${path}`;
-
-			const existing = pathCounts.get(pathKey);
-
-			if (existing) {
-				existing.count += count;
-			} else {
-				pathCounts.set(pathKey, { method, path, count });
-			}
-		}
-
-		const topPaths = Array.from(pathCounts.values())
-			.sort((left, right) => right.count - left.count)
-			.slice(0, 10);
-
-		return {
-			totalRequests,
-			byStatus,
-			topPaths,
-		};
-	}
-
-	/** Storage and scrape work are capped at maxSeries plus one overflow series. */
-	getStorageStats(): { series: number; histograms: number; bucketCounters: number } {
-		return {
-			series: this.seriesLabels.size,
-			histograms: this.httpRequestDurationMs.size,
-			bucketCounters: this.httpRequestDurationMs.size * HTTP_DURATION_BUCKETS_MS.length,
-		};
-	}
-
 	private series(labels: MetricLabels): { key: string; labels: MetricLabels } {
 		const recent = this.recent;
 
@@ -212,7 +150,7 @@ class PrometheusRegistry {
 			return this.recent;
 		}
 
-		if (this.seriesLabels.size >= this.maxSeries) {
+		if (this.seriesLabels.size >= MAX_SERIES) {
 			const overflow = { method: 'OTHER', path: '__overflow__', status: '000' };
 
 			const overflowKey = encode(overflow);
@@ -230,4 +168,4 @@ class PrometheusRegistry {
 	}
 }
 
-export { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry };
+export { PrometheusRegistry };

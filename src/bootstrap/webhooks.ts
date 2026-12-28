@@ -300,7 +300,6 @@ export class OutboundWebhooks {
 			payload.webhookId,
 			payload.deliveryId,
 			payload.event,
-			payload.body,
 			result.status,
 			result.outcome,
 		];
@@ -315,8 +314,8 @@ export class OutboundWebhooks {
 		try {
 			await invoke((database: SelectedSession) =>
 				database.execute({
-					text: `INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, payload, response_status, outcome${tenantId == null ? '' : ', tenant_id'})
-				VALUES ($1, $2, $3, $4, $5, $6${tenantId == null ? '' : ', $7'})`,
+					text: `INSERT INTO webhook_deliveries (webhook_id, delivery_id, event, response_status, outcome${tenantId == null ? '' : ', tenant_id'})
+				VALUES ($1, $2, $3, $4, $5${tenantId == null ? '' : ', $6'})`,
 					params: tenantId == null ? values : [...values, tenantId],
 				}),
 			);

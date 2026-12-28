@@ -81,7 +81,6 @@ const command: BootProfile<'command'> = {
 				listUnregistered: outbox.listUnregistered.bind(outbox),
 				retry: outbox.retry.bind(outbox),
 				forget: outbox.forget.bind(outbox),
-				pruneCompleted: outbox.pruneCompleted.bind(outbox),
 			}),
 			...(operations ? { operations } : {}),
 		}),

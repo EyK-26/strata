@@ -503,18 +503,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		handler: (runtime) => runtime.outboxForget,
 	},
 	{
-		name: 'outbox:prune',
-		description: 'Delete a batch of completed events past retention',
-		arguments: [
-			{ name: 'retention-days', description: 'Keep events younger than this', optional: true },
-			{ name: 'limit', description: 'The largest batch to delete', optional: true },
-		],
-		examples: ['bun strata outbox:prune 30 1000'],
-		guide: 'events.md',
-		mode: 'application',
-		handler: (runtime) => runtime.outboxPrune,
-	},
-	{
 		name: 'outbox:work',
 		description: 'Poll SQL for durable listener deliveries',
 		examples: ['bun strata outbox:work'],
@@ -522,6 +510,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		guide: 'events.md',
 		mode: 'application',
 		handler: (runtime) => runtime.outboxWork,
+	},
+	{
+		name: 'prune',
+		description: 'Delete expired credentials and records past retention',
+		examples: ['bun strata prune'],
+		guide: 'schedule.md',
+		mode: 'application',
+		handler: (runtime) => runtime.prune,
 	},
 	{
 		name: 'queue:failed',
@@ -541,9 +537,9 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:retry',
-		description: 'Retry a failed job by id',
-		arguments: [{ name: 'id', description: 'A failed job' }],
-		examples: ['bun strata queue:retry 12'],
+		description: 'Retry a failed job by id, or all of them',
+		arguments: [{ name: 'id', description: 'A failed job, or all' }],
+		examples: ['bun strata queue:retry 12', 'bun strata queue:retry all'],
 		guide: 'jobs.md',
 		mode: 'application',
 		handler: (runtime) => runtime.queueRetry,

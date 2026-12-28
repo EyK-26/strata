@@ -140,7 +140,7 @@ test('authenticated opt-in scrapes observe existing runtime without exporting or
 
 	const runtime = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000 });
 
-	const routes = createMetricsRoutes({ tracing: runtime });
+	const { routes } = createMetricsRoutes({ tracing: runtime });
 
 	try {
 		span(runtime);
@@ -152,7 +152,7 @@ test('authenticated opt-in scrapes observe existing runtime without exporting or
 		expect(response.status).toBe(200);
 		expect(await response.text()).toContain('strata_tracing_queue_size 1\n');
 		expect(exporter.getFinishedSpans()).toHaveLength(0);
-		const broken = createMetricsRoutes({
+		const { routes: broken } = createMetricsRoutes({
 			tracing: {
 				metrics() {
 					throw new Error('secret');

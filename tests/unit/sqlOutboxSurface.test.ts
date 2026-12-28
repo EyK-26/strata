@@ -12,7 +12,6 @@ const PUBLIC_API = [
 	'listUnregistered',
 	'processNext',
 	'publish',
-	'pruneCompleted',
 	'retry',
 	'work',
 ] as const satisfies readonly (keyof SqlOutbox)[];

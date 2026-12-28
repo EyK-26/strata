@@ -268,7 +268,7 @@ After a migration changes a table, \`bun strata model:check\` reports what diffe
 - \`src/config/auth.ts\`: accounts and sign-in.
 - \`src/app.ts\`: the application definition.
 ${decisions.react ? '- `resources/js/`: React pages rendered on the server, in `pages/` (such as `resources/js/pages/home.tsx`), with `layout.tsx` around them. A page runs in the browser only when it exports `hydrate = true`.\n' : ''}
-\`dev\` and \`start\` run HTTP only. ${decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`). ' : ''}Durable events need \`bun run outbox:work\`; apps that publish no durable events do not need it. Schedule tasks in \`src/schedule.ts\` and run \`bun strata schedule:run\` every minute. \`bun strata help\` lists commands and \`bun strata doctor\` checks your services.
+\`dev\` and \`start\` run HTTP only. ${decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`). ' : ''}Durable events need \`bun run outbox:work\`; apps that publish no durable events do not need it. Run \`bun strata schedule:run\` every minute: it runs your tasks from \`src/schedule.ts\` and deletes expired data. \`bun strata help\` lists commands and \`bun strata doctor\` checks your services.
 
 ${renderAccountsReadme(decisions)}
 ${renderIntegrationsReadme(decisions)}

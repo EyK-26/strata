@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { renderDatabasePoolMetrics } from '#core/database/acquisitionMetrics';
@@ -85,10 +85,8 @@ test('pool observations follow waiting, SQL and release acknowledgement without 
 		expect(metrics.snapshot().acquisitions[0]?.buckets[0]).toBeLessThanOrEqual(1);
 		const observed = { snapshot: () => [{ connection: 'main"\\\n', ...metrics.snapshot() }] };
 
-		const runtime = createMetricsRuntime({ databasePools: observed });
-
-		const routes = createMetricsRoutes({
-			...runtime.options,
+		const { routes, close } = createMetricsRoutes({
+			databasePools: observed,
 			authorization: { production: false },
 		});
 
@@ -98,7 +96,7 @@ test('pool observations follow waiting, SQL and release acknowledgement without 
 		expect(text).toContain('outcome="acquired",le="+Inf"} 1');
 		expect(reserves).toBe(1);
 		expect(statements).toBe(1);
-		await runtime.close();
+		await close();
 		expect(metrics.snapshot().inflight).toBe(1);
 		finish.resolve();
 		await bounded(releasing.promise);
@@ -273,7 +271,7 @@ test('renderer rejects malformed observations and unavailable scrapes omit gauge
 			);
 		}
 
-		const routes = createMetricsRoutes({
+		const { routes } = createMetricsRoutes({
 			authorization: { production: false },
 			databasePools: {
 				snapshot() {

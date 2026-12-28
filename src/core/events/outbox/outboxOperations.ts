@@ -47,7 +47,7 @@ const RUNNING = `(delivery.status = 'processing' AND COALESCE(delivery.lease_unt
 
 /**
  * Deletes a batch of the deliveries that `forget` may delete; $3 is the event their listener is
- * registered for, or null. The events are locked first, as `pruneCompleted` does, and read again
+ * registered for, or null. The events are locked first, as pruning does, and read again
  * after the deletion, so the last of two deliveries deleted at once takes the event with it.
  */
 async function forgetBatch(db: TransactionSession, selection: readonly unknown[]): Promise<number> {
@@ -77,7 +77,7 @@ async function forgetBatch(db: TransactionSession, selection: readonly unknown[]
 	return events.length;
 }
 
-/** Observation and operator commands: what failed or waits, retry, forget and prune. */
+/** Observation and operator commands: what failed or waits, retry and forget. */
 class OutboxOperations {
 	constructor(private readonly context: OutboxContext) {}
 
@@ -193,46 +193,6 @@ class OutboxOperations {
 		});
 	}
 
-	/** Delete retained events only after all of their deliveries have completed and aged out. */
-	pruneCompleted(retentionDays = 7, limit = 1_000): Promise<number> {
-		try {
-			this.context.assertIdle();
-
-			if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 36_500) {
-				throw new RangeError('Outbox retention must be between 1 and 36500 days.');
-			}
-
-			if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000) {
-				throw new RangeError('Outbox prune limit must be between 1 and 1000 events.');
-			}
-		} catch (error) {
-			return rejected(error);
-		}
-
-		return this.context.privileged('prune', async (db) => {
-			const deleted = await sql<{ id: string }>(
-				db,
-				`WITH age AS (
-          SELECT ${DATABASE_NOW} - $1::bigint AS cutoff
-        ), candidates AS (
-          SELECT event.id FROM strata_outbox_event AS event
-          WHERE event.created_at < (SELECT cutoff FROM age) AND EXISTS (
-            SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
-          ) AND NOT EXISTS (
-            SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
-              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= (SELECT cutoff FROM age))
-          )
-          ORDER BY event.created_at, event.id LIMIT $2 FOR UPDATE OF event SKIP LOCKED
-        )
-        DELETE FROM strata_outbox_event AS event USING candidates
-        WHERE event.id = candidates.id RETURNING event.id`,
-				[retentionDays * 86_400_000, limit],
-			);
-
-			return deleted.length;
-		});
-	}
-
 	/** The due deliveries whose listener is not registered: no worker of this application takes them. */
 	listUnregistered(): Promise<readonly UnregisteredOutboxDeliveries[]> {
 		try {
@@ -287,7 +247,7 @@ class OutboxOperations {
 	/**
 	 * Operator operation: deletes what is left to deliver to one listener, of one event or of all,
 	 * then the events without a delivery. It keeps a delivery that a worker is running, and one of
-	 * a registered listener unless it has failed. Completed deliveries belong to `pruneCompleted`.
+	 * a registered listener unless it has failed. Completed deliveries go with `strata prune`.
 	 */
 	async forget(listenerName: string, eventId?: string): Promise<ForgottenOutboxDeliveries> {
 		this.context.assertIdle();

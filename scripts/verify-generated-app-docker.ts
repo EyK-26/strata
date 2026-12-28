@@ -420,7 +420,7 @@ GRANT CONNECT ON DATABASE acceptance TO app_runtime, app_operations;
 			`
 GRANT USAGE ON SCHEMA public TO app_operations;
 GRANT SELECT (id, slug, status) ON tenant TO app_operations;
-GRANT SELECT, INSERT, DELETE ON failed_job TO app_operations;
+GRANT SELECT, INSERT, UPDATE, DELETE ON failed_job TO app_operations;
 GRANT USAGE ON failed_job_id_seq TO app_operations;
 INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
 `,

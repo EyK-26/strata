@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
+import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -14,13 +15,16 @@ const prometheusRegistry = new PrometheusRegistry();
 describe('createMetricsRoutes', () => {
 	test('returns prometheus metrics with the expected content type', async () => {
 		prometheusRegistry.clear();
-		prometheusRegistry.incrementHttpRequest({
-			method: 'GET',
-			path: '/health',
-			status: '200',
-		});
+		prometheusRegistry.recordHttpRequest(
+			{
+				method: 'GET',
+				path: '/health',
+				status: '200',
+			},
+			1,
+		);
 
-		const routes = createMetricsRoutes({ registry: prometheusRegistry });
+		const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
 
 		const response = await routes['/metrics'](metricsRequest());
 
@@ -38,7 +42,7 @@ describe('createMetricsRoutes', () => {
 		delete process.env.METRICS_TOKEN;
 
 		try {
-			const routes = createMetricsRoutes({ registry: prometheusRegistry });
+			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
 
 			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
 		} finally {
@@ -56,7 +60,7 @@ describe('createMetricsRoutes', () => {
 		delete process.env.METRICS_TOKEN;
 
 		try {
-			const routes = createMetricsRoutes({ registry: prometheusRegistry });
+			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
 
 			const response = await routes['/metrics'](metricsRequest());
 
@@ -73,7 +77,7 @@ describe('createMetricsRoutes', () => {
 		process.env.METRICS_TOKEN = 'metrics-secret';
 
 		try {
-			const routes = createMetricsRoutes({ registry: prometheusRegistry });
+			const { routes } = createMetricsRoutes({ registry: prometheusRegistry });
 
 			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
 			expect(
@@ -107,7 +111,7 @@ test('unauthorized scrapes never start an opted-in Redis collection', async () =
 	});
 
 	try {
-		const routes = createMetricsRoutes({
+		const { routes } = createMetricsRoutes({
 			queue: { redisUrl: `redis://127.0.0.1:${server.port}`, timeoutMs: 50 },
 		});
 
@@ -126,9 +130,9 @@ test('outbox failure preserves HTTP metrics and exposes failure rather than empt
 	let calls = 0;
 
 	try {
-		const routes = createMetricsRoutes({
+		const { routes } = createMetricsRoutes({
 			outbox: {
-				async collect() {
+				async observeReadOnly() {
 					calls++;
 					throw new Error('secret database detail');
 				},
@@ -158,9 +162,9 @@ test('a queue worker reports its Redis outages, nothing before it is acquired, a
 
 	const scrape = async (connectionMetrics: () => ReturnType<typeof snapshot>) =>
 		(
-			await createMetricsRoutes({ authorization, queueWorker: { connectionMetrics } })['/metrics'](
-				metricsRequest(),
-			)
+			await createMetricsRoutes({ authorization, queueWorker: { connectionMetrics } }).routes[
+				'/metrics'
+			](metricsRequest())
 		).text();
 
 	const snapshot = (): { outages: number; unavailable: boolean } | undefined => ({
@@ -204,5 +208,41 @@ test('a queue worker reports its Redis outages, nothing before it is acquired, a
 
 		expect(text).toContain(failed);
 		expect(text).not.toContain('strata_queue_worker_redis');
+	}
+});
+
+test('invalid SQL options fail before I/O', () => {
+	const observeReadOnly: FailedJobObservation = async () => {
+		throw Error('Unused.');
+	};
+
+	expect(() => createMetricsRoutes({ outbox: { sampleLimit: 0, observeReadOnly } })).toThrow();
+	expect(() => createMetricsRoutes({ failedJobs: { observeReadOnly, timeoutMs: 0 } })).toThrow();
+});
+
+test('a hanging source reports 0, hides no other and starts once for concurrent scrapes', async () => {
+	let collections = 0;
+
+	const { routes } = createMetricsRoutes({
+		authorization: { production: false },
+		failedJobs: {
+			timeoutMs: 20,
+			observeReadOnly() {
+				collections++;
+
+				return new Promise<never>(() => {});
+			},
+		},
+		queueWorker: { connectionMetrics: () => ({ outages: 2, unavailable: false }) },
+	});
+
+	const bodies = await Promise.all(
+		Array.from({ length: 5 }, async () => (await routes['/metrics'](metricsRequest())).text()),
+	);
+
+	expect(collections).toBe(1);
+	for (const body of bodies) {
+		expect(body).toContain('strata_queue_failed_job_collector_success 0');
+		expect(body).toContain('strata_queue_worker_redis_outages_total 2');
 	}
 });

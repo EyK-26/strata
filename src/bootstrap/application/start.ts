@@ -1,13 +1,14 @@
 /** Phase 5 of a boot: the application itself, its routes and the transports of its mode. */
 
 import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { CORE_TRACING_RUNTIME_TOKEN } from '#core/contracts/serviceTokens';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 import type { LogWriter } from '#core/logging/logger';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 
 import type { AppRouteMap } from '../contracts';
-import { createMetricsRuntime, type MetricsRuntime } from '../metricsRoutes';
+import { createMetricsRoutes, type MetricsRoutesOptions } from '../metricsRoutes';
 import { assertGrantedAbilities, assertNoSignInRoutes } from '../moduleComposition';
 import { getRouteInventory } from '../routeCompiler';
 
@@ -45,22 +46,24 @@ async function warnWithoutWorkspace(operations: PersistenceInvocation, logger: L
 }
 
 /** The collectors of `metrics`, over a read-only session of the login that reads everything. */
-function metricsRuntime({
-	accountMail,
-	definition,
-	operationsDatabase,
-	services,
-}: Assembled): MetricsRuntime {
-	const { failedJobs, outbox, ...runtime } =
+function metricsRoutes(
+	{ accountMail, definition, operationsDatabase, services }: Assembled,
+	served: Pick<MetricsRoutesOptions, 'registry' | 'authorization'>,
+) {
+	const { queue, outbox, failedJobs } =
 		typeof definition.metrics === 'object' ? definition.metrics : {};
 
 	const observe = () =>
 		createOwnedReadOnlyObservation(services.resolve(APPLICATION_OWNER), operationsDatabase?.token);
 
-	return createMetricsRuntime({
-		...runtime,
-		databasePools: runtime.databasePools ?? services.resolve(DATABASE_POOL_METRICS_TOKEN),
+	return createMetricsRoutes({
+		...served,
+		queue,
 		accountMail,
+		databasePools: services.resolve(DATABASE_POOL_METRICS_TOKEN),
+		tracing: services.has(CORE_TRACING_RUNTIME_TOKEN)
+			? services.resolve(CORE_TRACING_RUNTIME_TOKEN)
+			: undefined,
 		...(failedJobs ? { failedJobs: { ...failedJobs, observeReadOnly: observe() } } : {}),
 		...(outbox ? { outbox: { ...outbox, observeReadOnly: observe() } } : {}),
 	});
@@ -105,7 +108,7 @@ export async function startApplication(assembled: Assembled): Promise<Started> {
 			),
 		],
 		assertRoutes: (compiled) => assertRoutes(assembled, compiled),
-		createMetrics: definition.metrics ? () => metricsRuntime(assembled) : undefined,
+		createMetrics: definition.metrics ? (served) => metricsRoutes(assembled, served) : undefined,
 	});
 
 	const queueServices = () => services.resolve(APPLICATION_QUEUE_SERVICES);

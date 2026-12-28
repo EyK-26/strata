@@ -1,9 +1,9 @@
-import type { StorageDriver } from '#core/storage/storage';
+import type { Storage } from '#core/storage/storage';
 
 /** A complete in-memory driver for tests that need a custom adapter, not a real backend. */
 export function memoryStorageDriver(
 	objects: Map<string, Uint8Array> = new Map(),
-): StorageDriver & { readonly objects: Map<string, Uint8Array> } {
+): Storage & { readonly objects: Map<string, Uint8Array> } {
 	return {
 		objects,
 		async put(path, contents) {

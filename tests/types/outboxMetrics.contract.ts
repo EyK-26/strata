@@ -13,7 +13,7 @@ export async function outboxMetricsContracts(observeReadOnly: ReadOnlyObservatio
 		sampleLimit: 500,
 	});
 
-	createMetricsRoutes({ outbox: collector });
+	await createMetricsRoutes({ outbox: { observeReadOnly, timeoutMs: 1000 } }).close();
 	const snapshot: OutboxMetricsSnapshot = await collector.collect();
 
 	const lateness: number | null | undefined = snapshot.states[0]?.actionableLatenessSeconds;
@@ -21,7 +21,7 @@ export async function outboxMetricsContracts(observeReadOnly: ReadOnlyObservatio
 	await collector.close();
 	// @ts-expect-error Sample limits are numeric.
 	createOutboxMetricsCollector({ observeReadOnly, sampleLimit: 'all' });
-	// @ts-expect-error Collection must return the official typed snapshot.
-	createMetricsRoutes({ outbox: { collect: async () => ({ arbitrary: 1 }) } });
+	// @ts-expect-error The routes build their own collector over a read-only session.
+	createMetricsRoutes({ outbox: collector });
 	void lateness;
 }

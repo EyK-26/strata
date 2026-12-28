@@ -73,7 +73,6 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 	outboxFailedCommand: StrataCommand;
 	outboxRetryCommand: StrataCommand;
 	outboxForgetCommand: StrataCommand;
-	outboxPruneCommand: StrataCommand;
 } {
 	return {
 		async outboxFailedCommand(...args) {
@@ -177,22 +176,6 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 				console.log(
 					[`Deleted ${forgotten} outbox delivery(s) for ${listenerName}.`, ...kept].join(' '),
 				);
-			});
-		},
-
-		async outboxPruneCommand(...args) {
-			if (args.length > 2 || args.some((arg) => !/^[1-9]\d*$/.test(arg))) {
-				throw new Error(
-					'outbox:prune takes retention days and a limit, both positive whole numbers.',
-				);
-			}
-
-			const [retentionDays, limit] = args.map(Number);
-
-			await withOutboxApplication(boot, async (operations) => {
-				const count = await operations.pruneCompleted(retentionDays, limit);
-
-				console.log(`Pruned ${count} completed outbox event(s).`);
 			});
 		},
 	};

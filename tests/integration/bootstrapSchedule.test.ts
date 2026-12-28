@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
+import { pruningRules } from '#bootstrap/retention';
 import { createAppSchedule } from '#bootstrap/schedule';
 import { type AuditExportSql, createAuditExporter } from '#core/audit/exportAuditLogs';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -93,22 +94,25 @@ afterEach(async () => {
 });
 
 describe('bootstrap schedule', () => {
-	test('credential pruning requires its selected invocation and stops on lost ownership', async () => {
-		const options = {
-			environment: {},
-			auditExport: async () => 0,
-			invoke: async () => {
-				throw new Error('ordinary invocation must not run credential pruning');
-			},
-		};
-
-		const table = 'sessions';
+	test('a pruning task stops on lost ownership before it opens anything', async () => {
+		const invoke = mock(async () => {
+			throw new Error('pruning invoked after losing ownership');
+		});
 
 		const due = new Date('2026-01-02T03:15:00Z');
 
 		const task = createAppSchedule({
-			...options,
-			authCredentialPruning: { tables: [table] },
+			environment: {},
+			auditExport: async () => 0,
+			invoke: async () => {
+				throw new Error('ordinary invocation must not prune');
+			},
+			pruning: {
+				invoke,
+				credentials: pruningRules({ accounts: true, billing: false, webhooks: false }, {})
+					.credentials,
+				records: [],
+			},
 		})
 			.dueOccurrences(due)
 			.map(({ task }) => task)
@@ -118,26 +122,8 @@ describe('bootstrap schedule', () => {
 			throw new Error('Expected credential pruning on the quarter hour.');
 		}
 
-		await expect(task.run(callbackContext)).rejects.toThrow('operations database');
-
-		const invoke = mock(async () => {
-			throw new Error('pruning invoked after losing ownership');
-		});
-
-		const guarded = createAppSchedule({
-			...options,
-			authCredentialPruning: { invoke, tables: [table] },
-		})
-			.dueOccurrences(due)
-			.map(({ task }) => task)
-			.find(({ name }) => name === task.name);
-
-		if (!guarded) {
-			throw new Error('Expected credential pruning.');
-		}
-
 		await expect(
-			guarded.run({
+			task.run({
 				...callbackContext,
 				assertOwnership: async () => {
 					throw new Error('ownership lost');

@@ -20,6 +20,7 @@ import { applicationEnvSchema } from './application/config';
 import { enterpriseSessionEnvSchema } from './auth/enterpriseConfig';
 import { accountMailEnvSchema } from './auth/mailDispatcher';
 import { rateLimitEnvSchema } from './rateLimit';
+import { retentionEnvSchema } from './retention';
 
 /**
  * Flags take exactly `true` or `false`; any other value is a mistake. Unset, most are off.
@@ -74,6 +75,7 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	passwordConfirmEnvSchema,
 	intendedUrlEnvSchema,
 	accountMailEnvSchema,
+	retentionEnvSchema,
 );
 
 export { FRAMEWORK_FLAGS, frameworkEnvSchema };

@@ -14,10 +14,11 @@ import type { Notifiable } from '#core/notifications/types';
 import type { QueueCapabilities, QueueDispatcher } from '#core/queue/index';
 import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
-import type { StorageDriver } from '#core/storage/storage';
+import type { Storage } from '#core/storage/storage';
 
 import type { CommandScope } from '../commandScope';
 import type { AppRouteMap, ModuleServices, SeedContext } from '../contracts';
+import type { PrunedRows, TableRights } from '../retention';
 import type { UrlFor } from '../router/types';
 import type { ApplicationSchedule, OwnedScheduledRuns } from '../schedule';
 import type { TestTools } from '../testing/tools';
@@ -33,7 +34,7 @@ export interface BootstrapOptions {
 		readonly notified?: (recipient: Notifiable, notification: Notification) => void;
 		/** Receives the log instead of the process streams. */
 		readonly log?: import('#core/logging/logger').LogSink;
-		readonly storage?: StorageDriver;
+		readonly storage?: Storage;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
 	};
@@ -108,6 +109,10 @@ export interface CommandBootstrappedApp
 	schedule(): Promise<ApplicationSchedule>;
 	/** The claims of `schedule:run`, on a connection of their own; the caller closes them. */
 	openScheduledRuns(): OwnedScheduledRuns;
+	/** `strata prune`: delete now what the schedule would, and count it by table. */
+	prune(): Promise<readonly PrunedRows[]>;
+	/** The table rights the schedule, events and pruning need of the login they run on. */
+	maintenanceRights(): readonly TableRights[];
 	/** What commands and schedules are given. */
 	readonly services: ModuleServices;
 	/** Run a development seed in one transaction; under RLS, in the given workspace. */
@@ -150,8 +155,5 @@ export type BootOptionsFor<M extends BootMode> = BootstrapOptions & { readonly m
 export type BootstrappedAppFor<M extends BootMode> = Extract<BootstrappedApp, { readonly mode: M }>;
 
 export type OutboxCommandOperations = Readonly<
-	Pick<
-		SqlOutbox,
-		'getDelivery' | 'listFailed' | 'listUnregistered' | 'retry' | 'forget' | 'pruneCompleted'
-	>
+	Pick<SqlOutbox, 'getDelivery' | 'listFailed' | 'listUnregistered' | 'retry' | 'forget'>
 >;

@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 
 import { BadRequestError, PayloadTooLargeError } from '../errors/http';
 import { byteSize, frameworkText, visitorText } from '../language/language';
-import type { StreamingStorage } from '../storage/storage';
+import type { Storage } from '../storage/storage';
 
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
 import { assertUploadLimit, ENVELOPE_LIMIT } from './uploadLimit';
@@ -52,7 +52,7 @@ class UploadedFile {
 
 	/** Generated keys avoid overwriting an existing object during validation/cleanup. */
 	async store(
-		storage: Pick<StreamingStorage, 'writeStream' | 'delete'>,
+		storage: Pick<Storage, 'writeStream' | 'delete'>,
 		directory = 'uploads',
 	): Promise<string> {
 		if (

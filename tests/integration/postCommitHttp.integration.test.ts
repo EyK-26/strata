@@ -19,6 +19,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { serve } from '../helpers/openServer';
+import { requestCounts } from '../helpers/requestMetrics';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -262,7 +263,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 							expect(rows.length).toBe(failure === 'listener' ? 1 : 0);
 							expect(deliveries).toBe(failure === 'listener' ? 1 : 0);
-							expect(prometheusRegistry.getHttpRequestSummary().byStatus).toEqual({
+							expect(requestCounts(prometheusRegistry).byStatus).toEqual({
 								[String(status)]: 1,
 							});
 							const completed = info.mock.calls.filter(

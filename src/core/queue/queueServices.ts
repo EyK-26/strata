@@ -49,6 +49,8 @@ interface QueueServices extends Pick<
 	| 'recordFailure'
 	| 'recordRetryFailure'
 	| 'listRecent'
+	| 'newestId'
+	| 'idsAfter'
 	| 'findFailure'
 	| 'retry'
 	| 'delete'
@@ -203,6 +205,9 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 
 				return createFailedJobService(database).listRecent(limit);
 			}),
+		newestId: () => operate((service) => service.newestId()),
+		idsAfter: (after: FailedJobId, through: FailedJobId) =>
+			operate((service) => service.idsAfter(after, through)),
 		findFailure: (id: FailedJobId) => operate((service) => service.findFailure(id)),
 		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>

@@ -19,7 +19,7 @@ function grantGuide(login: Login): string {
 
 /** Commands that reach the database through the operations login when one is configured. */
 const OPERATIONS_COMMAND =
-	/^(workspace:|outbox:|auth:|encryption:|queue:(monitor|failed|retry|flush-failed|recover-quarantined)$)/;
+	/^(prune$|workspace:|outbox:|auth:|encryption:|queue:(monitor|failed|retry|flush-failed|recover-quarantined)$)/;
 
 /** A refusal of the boot that already says what to fix, without driver text. */
 function isBootRefusal(error: unknown): error is Error {

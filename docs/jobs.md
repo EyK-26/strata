@@ -99,12 +99,12 @@ Without `tenantScope`, use `context.withTenantDatabase(work)` for a short transa
 
 ## Failed jobs
 
-A job that uses up its attempts is stored in the `failed_job` table. A run whose worker is killed is an attempt too.
+A job that uses up its attempts is stored in the `failed_job` table. A run whose worker is killed is an attempt too. The schedule [deletes](schedule.md#built-in-tasks) records older than `RETENTION_DAYS`.
 
 | Command                                                            | Does                                                                                                       |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `queue:failed`                                                     | Lists failures. `queue:failed 3 --show-reason` adds the error's first line, known credential forms masked. |
-| `queue:retry <id>`                                                 | Runs it again.                                                                                             |
+| `queue:retry <id>`, `queue:retry all`                              | Runs it, or all of them, again.                                                                            |
 | `queue:flush-failed --force`                                       | Deletes all.                                                                                               |
 | `queue:monitor`                                                    | Counts per priority.                                                                                       |
 | `queue:quarantined`                                                | Lists messages the worker could not read or record.                                                        |

@@ -181,6 +181,42 @@ for (const driverCase of drivers) {
 			expect(text(await storage.get('tenant/stream.txt'))).toBe('from stream');
 		});
 
+		for (const [size, chunk] of [
+			['small', 5],
+			['larger than one part', 3 * 1024 * 1024],
+		] as const) {
+			test(`a ${size} stream whose source fails stores nothing`, async () => {
+				const { driver, storage } = await open();
+
+				await storage.put('tenant/kept.txt', 'original');
+				const failure = new Error('the source failed');
+
+				const failing = () => {
+					let chunks = 0;
+
+					return new ReadableStream<Uint8Array>({
+						pull(controller) {
+							if (chunks++ < 3) {
+								controller.enqueue(new Uint8Array(chunk));
+							} else {
+								controller.error(failure);
+							}
+						},
+					});
+				};
+
+				for (const key of ['tenant/new.txt', 'tenant/kept.txt']) {
+					await expect(driver.writeStream(key, failing())).rejects.toBe(failure);
+					await expect(
+						driver.writeStream(key, failing(), { signal: new AbortController().signal }),
+					).rejects.toBe(failure);
+				}
+
+				expect(await storage.exists('tenant/new.txt')).toBe(false);
+				expect(text(await storage.get('tenant/kept.txt'))).toBe('original');
+			});
+		}
+
 		test('an aborted signal rejects every operation before it changes stored bytes', async () => {
 			const { driver, storage } = await open();
 

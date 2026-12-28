@@ -2,14 +2,13 @@ import type {
 	LocalStorageDriver,
 	S3StorageDriver,
 	Storage,
-	StorageDriver,
 	StorageManager,
 	TemporaryUrlStorage,
 } from '#core/storage/storage';
-import { requireStreamingStorage, temporaryUrlStorage } from '#core/storage/storage';
+import { temporaryUrlStorage } from '#core/storage/storage';
 
 /** Compiled only: every storage implementation exposes the same idempotent delete result. */
-export function storageContracts(driver: StorageDriver, storage: StorageManager): void {
+export function storageContracts(driver: Storage, storage: StorageManager): void {
 	const driverResult: Promise<void> = driver.delete('missing');
 
 	const managerResult: Promise<void> = storage.delete('missing');
@@ -21,7 +20,7 @@ export function storageContracts(driver: StorageDriver, storage: StorageManager)
 }
 
 /** A handwritten adapter can satisfy application dependencies without manager internals. */
-export function consumerStorageContract(storage: Storage): void {
+export function consumerStorageContract(): void {
 	const adapter: Storage = {
 		async get() {
 			return null;
@@ -33,18 +32,18 @@ export function consumerStorageContract(storage: Storage): void {
 		async exists() {
 			return false;
 		},
+		async readStream() {
+			return null;
+		},
+		async writeStream(path) {
+			return path;
+		},
 	};
 
-	const streaming = requireStreamingStorage(storage);
-
-	const read: Promise<ReadableStream<Uint8Array> | null> = streaming.readStream('object');
-
-	const write: Promise<string> = streaming.writeStream('object', new Blob(['contents']));
-
-	void [adapter, read, write];
+	void adapter;
 }
 
-/** Every driver streams; temporary URLs are a separate capability with a typed absence. */
+/** Every storage streams; temporary URLs are a separate capability with a typed absence. */
 export function additionalStorageContracts(
 	storage: Storage,
 	manager: StorageManager,
@@ -70,7 +69,7 @@ export function additionalStorageContracts(
 
 	const signed: Promise<string> = s3.temporaryUrl('file', { expiresIn: 60 });
 
-	const driver: StorageDriver = local;
+	const driver: Storage = local;
 
 	// @ts-expect-error Local storage cannot be asked for a temporary URL.
 	void local.temporaryUrl('file');
@@ -82,7 +81,7 @@ export function additionalStorageContracts(
 	void storage.temporaryUrl?.('file');
 
 	// @ts-expect-error A driver must implement streaming and existence checks.
-	const buffered: StorageDriver = { put: local.put, get: local.get, delete: local.delete };
+	const buffered: Storage = { put: local.put, get: local.get, delete: local.delete };
 
 	void [read, exists, consumerExists, managed, url, signed, driver, buffered];
 }

@@ -5,11 +5,16 @@ import {
 	renderDatabasePoolMetrics,
 } from '#core/database/acquisitionMetrics';
 import { NotFoundError } from '#core/errors/http';
-import { type OutboxMetricsCollector, renderOutboxMetrics } from '#core/events/outbox/index';
+import {
+	createOutboxMetricsCollector,
+	type OutboxMetricsOptions,
+	renderOutboxMetrics,
+} from '#core/events/outbox/index';
 import { errorResponse } from '#core/http/response';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 import {
-	type FailedJobMetricsCollector,
+	createFailedJobMetricsCollector,
+	type FailedJobMetricsOptions,
 	readRedisQueueSnapshot,
 	type RedisQueueSnapshotOptions,
 	renderFailedJobMetrics,
@@ -69,14 +74,14 @@ interface MetricsRoutesOptions {
 	readonly authorization?: Readonly<{ token?: string; production: boolean }>;
 	/** Opt in to shared Redis Streams queue observations; no database or failed-job scan. */
 	queue?: RedisQueueSnapshotOptions & { redisUrl: string };
-	/** Explicit platform outbox observation; caller owns collector shutdown. */
-	outbox?: Pick<OutboxMetricsCollector, 'collect'>;
+	/** Delivery counts, read through the read-only session given here. */
+	outbox?: OutboxMetricsOptions;
 	/** Read an existing runtime; scraping never initializes tracing or flushes spans. */
 	tracing?: Pick<TracingRuntime, 'metrics'>;
 	/** Borrowed process-local pool observations; scraping never acquires SQL authority. */
 	databasePools?: Pick<DatabasePoolMetrics, 'snapshot'>;
-	/** Explicit global failed-job observation; caller owns collector shutdown. */
-	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
+	/** The count of failed jobs, read through the read-only session given here. */
+	failedJobs?: FailedJobMetricsOptions;
 	/** Process-local account mail: what is waiting or being sent, its limit and what was dropped. */
 	accountMail?: Pick<ObservedAccountMailDispatcher, 'snapshot'>;
 	/** This process's queue worker: its Redis outage count and current availability. */
@@ -106,6 +111,21 @@ function metricsAuthorization(environment: Readonly<Record<string, string | unde
 	return { token: environment.METRICS_TOKEN, production: isProductionEnv(environment) };
 }
 
+/** A source that cannot be read says so about itself and hides no other. */
+function guarded(name: string, collect: () => string | Promise<string>): () => Promise<string> {
+	return () =>
+		Promise.resolve()
+			.then(collect)
+			.catch(
+				() =>
+					`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`,
+			);
+}
+
+/**
+ * The `/metrics` route. `close` waits for the SQL observations it started, after requests have
+ * drained and before the database pool closes.
+ */
 function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 	const registry = options.registry ?? new PrometheusRegistry();
 
@@ -113,103 +133,68 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 
 	const authorization = Object.freeze({ token: token?.trim(), production });
 
+	const { tracing, databasePools, accountMail, queueWorker } = options;
+
+	const queue = options.queue ? { ...options.queue } : undefined;
+
+	const outbox = options.outbox ? createOutboxMetricsCollector(options.outbox) : undefined;
+
+	const failedJobs = options.failedJobs
+		? createFailedJobMetricsCollector(options.failedJobs)
+		: undefined;
+
+	const sources = [
+		queue &&
+			guarded('queue', async () =>
+				renderRedisQueueMetrics(await readRedisQueueSnapshot(queue.redisUrl, queue)),
+			),
+		outbox && guarded('outbox', async () => renderOutboxMetrics(await outbox.collect())),
+		tracing && guarded('tracing', () => renderTracingMetrics(tracing.metrics())),
+		databasePools &&
+			guarded('database_pool', () => renderDatabasePoolMetrics(databasePools.snapshot())),
+		failedJobs &&
+			guarded('queue_failed_job', async () => renderFailedJobMetrics(await failedJobs.collect())),
+		accountMail && guarded('account_mail', () => renderAccountMailMetrics(accountMail.snapshot())),
+		queueWorker &&
+			guarded('queue_worker', () => {
+				// Before the application acquires its worker there is nothing to report.
+				const snapshot = queueWorker.connectionMetrics();
+
+				return snapshot ? renderQueueWorkerMetrics(snapshot) : '';
+			}),
+	].filter((source) => source !== undefined);
+
 	// One concurrent collection per route instance, including failed/timed-out scrapes.
 	let collection: Promise<string> | undefined;
 
-	const collect = (): Promise<string> => {
-		if (
-			!options.queue &&
-			!options.outbox &&
-			!options.tracing &&
-			!options.databasePools &&
-			!options.failedJobs &&
-			!options.accountMail &&
-			!options.queueWorker
-		) {
-			return Promise.resolve('');
-		}
-
-		const failure = (
-			name:
-				| 'queue'
-				| 'outbox'
-				| 'tracing'
-				| 'database_pool'
-				| 'queue_failed_job'
-				| 'account_mail'
-				| 'queue_worker',
-		) =>
-			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
-
-		const { tracing, databasePools, accountMail, queueWorker } = options;
-
-		collection ??= Promise.all([
-			options.queue
-				? readRedisQueueSnapshot(options.queue.redisUrl, options.queue)
-						.then(renderRedisQueueMetrics)
-						.catch(() => failure('queue'))
-				: Promise.resolve(''),
-			options.outbox
-				? Promise.resolve()
-						.then(() => options.outbox?.collect())
-						.then((snapshot) => (snapshot ? renderOutboxMetrics(snapshot) : ''))
-						.catch(() => failure('outbox'))
-				: Promise.resolve(''),
-			tracing
-				? Promise.resolve()
-						.then(() => renderTracingMetrics(tracing.metrics()))
-						.catch(() => failure('tracing'))
-				: Promise.resolve(''),
-			databasePools
-				? Promise.resolve()
-						.then(() => renderDatabasePoolMetrics(databasePools.snapshot()))
-						.catch(() => failure('database_pool'))
-				: Promise.resolve(''),
-			options.failedJobs
-				? Promise.resolve()
-						.then(() => options.failedJobs?.collect())
-						.then((snapshot) => (snapshot ? renderFailedJobMetrics(snapshot) : ''))
-						.catch(() => failure('queue_failed_job'))
-				: Promise.resolve(''),
-			accountMail
-				? Promise.resolve()
-						.then(() => renderAccountMailMetrics(accountMail.snapshot()))
-						.catch(() => failure('account_mail'))
-				: Promise.resolve(''),
-			queueWorker
-				? Promise.resolve()
-						.then(() => queueWorker.connectionMetrics())
-						// Before the application acquires its worker there is nothing to report.
-						.then((snapshot) => (snapshot ? renderQueueWorkerMetrics(snapshot) : ''))
-						.catch(() => failure('queue_worker'))
-				: Promise.resolve(''),
-		])
+	const collect = (): Promise<string> =>
+		(collection ??= Promise.all(sources.map((source) => source()))
 			.then((parts) => parts.join(''))
 			.finally(() => {
 				collection = undefined;
-			});
-
-		return collection;
-	};
+			}));
 
 	return {
-		'/metrics': async (request: Request) => {
-			if (!authorizeMetrics(request, authorization)) {
-				return errorResponse(new NotFoundError(), request, false);
-			}
+		routes: {
+			'/metrics': async (request: Request) => {
+				if (!authorizeMetrics(request, authorization)) {
+					return errorResponse(new NotFoundError(), request, false);
+				}
 
-			return new Response(registry.renderMetrics() + (await collect()), {
-				status: 200,
-				headers: {
-					'content-type': 'text/plain; version=0.0.4; charset=utf-8',
-					'cache-control': 'no-store',
-				},
-			});
+				return new Response(registry.renderMetrics() + (await collect()), {
+					status: 200,
+					headers: {
+						'content-type': 'text/plain; version=0.0.4; charset=utf-8',
+						'cache-control': 'no-store',
+					},
+				});
+			},
+		},
+		async close(): Promise<void> {
+			await Promise.all([outbox?.close(), failedJobs?.close()]);
 		},
 	};
 }
 
-export type { MetricsRuntime, MetricsRuntimeOptions } from './metricsRuntime';
-export { createMetricsRuntime } from './metricsRuntime';
 export type { MetricsRoutesOptions };
 export { createMetricsRoutes };

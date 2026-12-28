@@ -5,7 +5,7 @@ import {
 	type MailSender,
 	resolveSmtpConfig,
 } from '#core/mail/mailer';
-import { assertStorageDriver, type StorageDriver } from '#core/storage/storage';
+import { assertStorage, type Storage } from '#core/storage/storage';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -14,14 +14,14 @@ export interface ApplicationDriverFactories {
 	/** Replaces the MAIL_DRIVER log or SMTP driver for every mail the application sends. */
 	readonly mail?: (environment: Environment) => MailDriver;
 	/** Replaces the STORAGE_DRIVER local or S3 driver. */
-	readonly storage?: (environment: Environment) => StorageDriver;
+	readonly storage?: (environment: Environment) => Storage;
 }
 
 interface ApplicationDrivers {
 	/** The one sender of the boot: auth mail and `MAIL_TOKEN` share it. */
 	readonly mail: MailSender;
 	/** The application's storage driver, or undefined to build the configured one. */
-	readonly storage: StorageDriver | undefined;
+	readonly storage: Storage | undefined;
 }
 
 /** Validate built-in settings during preflight without invoking application factories. */
@@ -51,7 +51,7 @@ export function resolveApplicationDrivers(
 	const storage = factories.storage?.(environment);
 
 	if (factories.storage) {
-		assertStorageDriver(storage);
+		assertStorage(storage);
 	}
 
 	return Object.freeze({ mail: new Mailer(mail), storage });

@@ -238,11 +238,11 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 
 			assert.equal(verifyCsrfTokenValue(body.token, csrfTwo), true);
 		});
-		const metricsOne = createMetricsRoutes({
+		const { routes: metricsOne } = createMetricsRoutes({
 			authorization: { token: one.secret, production: true },
 		});
 
-		const metricsTwo = createMetricsRoutes({
+		const { routes: metricsTwo } = createMetricsRoutes({
 			authorization: { token: two.secret, production: true },
 		});
 
@@ -261,7 +261,7 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			(await metricsOne['/metrics'](scrape('foreign-ambient-metrics-token'))).status,
 			404,
 		);
-		const noSecret = createMetricsRoutes({ authorization: { production: true } });
+		const { routes: noSecret } = createMetricsRoutes({ authorization: { production: true } });
 
 		assert.equal(
 			(await noSecret['/metrics'](scrape('foreign-ambient-metrics-token'))).status,

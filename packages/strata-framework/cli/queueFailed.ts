@@ -6,7 +6,7 @@ import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
 import type { QueueInvocation, QueueServices } from '#core/queue/queueServices';
 import type { QueueWorkerConnectionMetrics } from '#core/queue/queueWorkerTransport';
-import type { FailedJobRecord } from '#core/queue/types';
+import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
 
 import type { StrataCommand } from './types.ts';
 
@@ -37,9 +37,9 @@ type QueueFailedBoot = () => QueueCommandApplication | Promise<QueueCommandAppli
 /** Opens the Redis queue quarantine that `queue:recover-quarantined` reads. */
 type QueueRetryQuarantine = () => QueueQuarantine;
 
-async function withQueueApplication<T>(
-	boot: QueueFailedBoot,
-	work: (app: QueueCommandApplication) => Promise<T>,
+async function withQueueApplication<T, App extends QueueCommandApplication>(
+	boot: () => App | Promise<App>,
+	work: (app: App) => Promise<T>,
 ): Promise<T> {
 	const app = await boot();
 
@@ -186,55 +186,139 @@ async function assertNotQuarantined(
 	}
 }
 
+/** The job is queued, but its record could not be deleted. */
+class RecordKeptError extends Error {
+	constructor(id: FailedJobId, cause: unknown) {
+		super(`Failed job #${id} was queued, but its record could not be deleted.`, { cause });
+	}
+}
+
+/** Replays one record through the configured queue; false when it failed again and was kept. */
+async function replayFailedJob(
+	app: QueueCommandApplication,
+	id: FailedJobId,
+	quarantine: QueueRetryQuarantine | undefined,
+): Promise<boolean> {
+	const {
+		queueServices,
+		queueCapabilities: { failedJobs },
+		registry,
+	} = app;
+
+	// Checked before the row is read, so a refused retry leaves it untouched.
+	if (!failedJobs) {
+		throw new Error(
+			`queue:retry cannot replay failed job #${id}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
+		);
+	}
+
+	let queued = false;
+
+	const replay = queueServices.retry(id, async (failedJob) => {
+		await assertNotQuarantined(failedJob, quarantine);
+
+		const job = registry.create(failedJob.job_name);
+
+		if (!job) {
+			throw new Error(`Unknown job "${failedJob.job_name}".`);
+		}
+
+		registry.track(failedJob.job_name, job);
+		queued = await failedJobs.retryFailedJob(job, failedJob);
+
+		return queued;
+	});
+
+	await replay.catch((error: unknown) => {
+		throw queued ? new RecordKeptError(id, error) : error;
+	});
+
+	return queued;
+}
+
+/**
+ * Every failed job that exists when it starts; one that fails again stays for another run. A record
+ * that cannot be deleted after its job was queued ends the run: those after it would stay too.
+ */
+async function retryAll(
+	app: QueueCommandApplication,
+	quarantine: QueueRetryQuarantine | undefined,
+): Promise<void> {
+	const newest = await app.queueServices.newestId();
+
+	let queued = 0;
+
+	let failed = 0;
+
+	try {
+		let after: FailedJobId = 0;
+
+		while (newest !== undefined) {
+			const ids: FailedJobId[] = await app.queueServices.idsAfter(after, newest);
+
+			for (const id of ids) {
+				try {
+					if (await replayFailedJob(app, id, quarantine)) {
+						queued++;
+					} else {
+						failed++;
+						console.log(`Failed job #${id} failed again.`);
+					}
+				} catch (error) {
+					if (error instanceof RecordKeptError) {
+						queued++;
+
+						throw error;
+					}
+
+					failed++;
+					console.log(
+						`Failed job #${id}: ${displayLine(maskSensitiveText(error instanceof Error ? error.message : String(error)))}`,
+					);
+				}
+
+				after = id;
+			}
+
+			if (ids.length === 0) {
+				break;
+			}
+		}
+	} finally {
+		console.log(`Enqueued ${queued} failed job(s); ${failed} failed.`);
+	}
+
+	if (failed > 0) {
+		throw new Error(`${failed} failed job(s) could not be retried and are still recorded.`);
+	}
+}
+
 async function queueRetryCommand(
 	id: string | undefined,
 	boot: QueueFailedBoot,
 	quarantine?: QueueRetryQuarantine,
 ): Promise<void> {
+	if (id === 'all') {
+		await withQueueApplication(boot, (app) => retryAll(app, quarantine));
+
+		return;
+	}
+
 	try {
 		assertFailedJobId(id);
 	} catch {
-		throw new Error('queue:retry requires a positive integer failed job id.');
+		throw new Error('queue:retry requires a positive integer failed job id, or all.');
 	}
 
 	const jobId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
 
-	await withQueueApplication(
-		boot,
-		async ({ queueServices, queueCapabilities: { failedJobs }, registry }) => {
-			// Checked before the row is read, so a refused retry leaves it untouched.
-			if (!failedJobs) {
-				throw new Error(
-					`queue:retry cannot replay failed job #${jobId}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
-				);
-			}
-
-			let retained = false;
-
-			await queueServices.retry(jobId, async (failedJob) => {
-				await assertNotQuarantined(failedJob, quarantine);
-
-				const job = registry.create(failedJob.job_name);
-
-				if (!job) {
-					throw new Error(`Unknown job "${failedJob.job_name}".`);
-				}
-
-				registry.track(failedJob.job_name, job);
-
-				const succeeded = await failedJobs.retryFailedJob(job, failedJob);
-
-				retained = !succeeded;
-
-				return succeeded;
-			});
-			console.log(
-				retained
-					? `Failed job #${jobId} failed again; recovery record retained.`
-					: `Enqueued failed job #${jobId}.`,
-			);
-		},
-	);
+	await withQueueApplication(boot, async (app) => {
+		console.log(
+			(await replayFailedJob(app, jobId, quarantine))
+				? `Enqueued failed job #${jobId}.`
+				: `Failed job #${jobId} failed again; recovery record retained.`,
+		);
+	});
 }
 
 async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[]): Promise<void> {

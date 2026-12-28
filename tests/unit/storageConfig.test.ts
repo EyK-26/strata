@@ -142,7 +142,7 @@ describe('StorageManager over a buffered-only driver', () => {
 		};
 
 		expect(() => new StorageManager(buffered as never)).toThrow(
-			'Storage requires put, get, delete, exists, readStream, and writeStream capabilities.',
+			'The storage driver is missing: exists, readStream, writeStream.',
 		);
 	});
 });

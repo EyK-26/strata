@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import { Schema } from '#core/database/schema/schema';
 
@@ -25,7 +25,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		const token = process.env.METRICS_TOKEN;
 
 		process.env.METRICS_TOKEN = 'postgres-metrics-fixture';
-		let runtime: ReturnType<typeof createMetricsRuntime> | undefined;
+		let runtime: ReturnType<typeof createMetricsRoutes> | undefined;
 
 		try {
 			const observeReadOnly = createOwnedReadOnlyObservation(native.application);
@@ -41,11 +41,11 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 				});
 			});
 			await createOutboxMigration('fixture').up(admin);
-			runtime = createMetricsRuntime({
+			runtime = createMetricsRoutes({
 				failedJobs: { observeReadOnly },
 				outbox: { observeReadOnly },
 			});
-			const routes = createMetricsRoutes(runtime.options);
+			const { routes } = runtime;
 
 			const request = () =>
 				new Request('http://local/metrics', {
@@ -63,15 +63,15 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 			expect(bodies[0]).toContain('strata_outbox_collector_success 1');
 			expect(bodies[0]).toContain('strata_queue_failed_job_collector_success 1');
 			await admin.unsafe('ALTER TABLE strata_outbox_delivery RENAME TO saved_delivery');
-			await expect(runtime.options.outbox?.collect()).rejects.toThrow();
 			const failed = await routes['/metrics'](request()).then((response) => response.text());
 
 			expect(failed).toContain('strata_outbox_collector_success 0');
 			expect(failed).toContain('strata_queue_failed_job_collector_success 1');
 			await admin.unsafe('ALTER TABLE saved_delivery RENAME TO strata_outbox_delivery');
-			expect(
-				(await runtime.options.outbox?.collect())?.states.every((row) => row.count === 0),
-			).toBe(true);
+			const restored = await routes['/metrics'](request()).then((response) => response.text());
+
+			expect(restored).toContain('strata_outbox_collector_success 1');
+			expect(restored).toContain('strata_outbox_deliveries_sample{state="pending_due"} 0');
 		} finally {
 			await runtime?.close();
 			await native.close();

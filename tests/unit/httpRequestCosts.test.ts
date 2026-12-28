@@ -20,6 +20,7 @@ import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMidd
 import { PrometheusRegistry } from '#core/metrics/prometheus';
 
 import { inProcess } from '../helpers/openServer';
+import { requestCounts } from '../helpers/requestMetrics';
 
 test('plain JSON applies the production template without issuing an HTML nonce or sharing response state', async () => {
 	const secure = createSecurityHeadersMiddleware(
@@ -199,8 +200,8 @@ test('suppressed info claims the receipt without a snapshot and preserves error 
 	}
 });
 
-test('metrics reuse only a matching series and keep reset, overflow and escaping semantics', () => {
-	const registry = new PrometheusRegistry(2);
+test('metrics reuse only a matching series and keep reset and escaping semantics', () => {
+	const registry = new PrometheusRegistry();
 
 	const labels = { method: 'GET', status: '200', path: '/report"\\' };
 
@@ -210,12 +211,12 @@ test('metrics reuse only a matching series and keep reset, overflow and escaping
 	registry.recordHttpRequest(labels, 4);
 	registry.recordHttpRequest({ ...labels, method: 'PATCH' }, 5);
 	registry.recordHttpRequest({ ...labels, path: '/other' }, 6);
-	expect(registry.getHttpRequestSummary().byStatus).toEqual({ 200: 3, 403: 1, '000': 2 });
+	expect(requestCounts(registry)).toMatchObject({ series: 4, byStatus: { 200: 5, 403: 1 } });
 	expect(registry.renderMetrics()).toContain('path="/report\\"\\\\"');
 	registry.clear();
 	registry.recordHttpRequest(labels, 1);
-	expect(registry.getStorageStats().series).toBe(1);
-	expect(registry.getHttpRequestSummary().totalRequests).toBe(1);
+	expect(requestCounts(registry).series).toBe(1);
+	expect(requestCounts(registry).total).toBe(1);
 });
 
 test('native throttle digests preserve the exact namespaced key across the upgrade', async () => {

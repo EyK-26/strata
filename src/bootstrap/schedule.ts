@@ -19,19 +19,20 @@ import type { TenantContext } from '#core/tenant/tenantContext';
 import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { forEachActiveWorkspace } from './activeWorkspaces';
+import { pruneRows, type PruneRule } from './retention';
 
 /** How many failures the summary of a run names. */
 const REPORTED_FAILURES = 10;
 
-import {
-	type AuthCredentialPruningOptions,
-	createAuthCredentialPruner,
-} from './authCredentialPruning';
-
 interface AppScheduleOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly auditExport: (signal?: AbortSignal) => Promise<number>;
-	readonly authCredentialPruning?: AuthCredentialPruningOptions;
+	/** The connection that reaches every workspace's rows, and what it deletes. */
+	readonly pruning?: {
+		readonly invoke: PersistenceInvocation;
+		readonly credentials: readonly PruneRule[];
+		readonly records: readonly PruneRule[];
+	};
 	readonly invoke: PersistenceInvocation;
 	readonly operations?: PersistenceInvocation;
 }
@@ -44,6 +45,23 @@ function taskEnvelope(context: ScheduledTaskContext, tenant?: TenantContext): Ex
 		actor: { kind: 'system', policy: 'scheduler.task' },
 		metadata: { taskName: context.taskName },
 		...(tenant ? { tenant: { id: tenant.id } } : {}),
+	};
+}
+
+function pruneTask(invoke: PersistenceInvocation, rules: readonly PruneRule[]) {
+	return async (context: ScheduledTaskContext) => {
+		await pruneRows(rules, {
+			invoke,
+			envelope: {
+				...taskEnvelope(context),
+				actor: { kind: 'system', policy: 'retention.prune' },
+			},
+			check: async () => {
+				context.signal.throwIfAborted();
+				await context.assertOwnership();
+				context.signal.throwIfAborted();
+			},
+		});
 	};
 }
 
@@ -154,12 +172,14 @@ export function createAppSchedule(options: AppScheduleOptions): ApplicationSched
 		});
 	}
 
-	if (options.authCredentialPruning) {
-		schedule.command(
-			'*/15 * * * *',
-			'auth-credential-prune',
-			createAuthCredentialPruner(options.authCredentialPruning),
-		);
+	if (options.pruning) {
+		const { invoke, credentials, records } = options.pruning;
+
+		if (credentials.length) {
+			schedule.command('*/15 * * * *', 'auth-credential-prune', pruneTask(invoke, credentials));
+		}
+
+		schedule.command('17 3 * * *', 'prune', pruneTask(invoke, records));
 	}
 
 	return schedule;

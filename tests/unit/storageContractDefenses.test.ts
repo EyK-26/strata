@@ -270,39 +270,27 @@ test('native S3 metadata uses HEAD and native temporary URLs are signed without 
 	}
 });
 
-test('S3 upload cancellation terminates a native multipart writer with a pending write', async () => {
+test('S3 upload cancellation ends the pending upload and cancels the source', async () => {
 	const controller = new AbortController();
 
 	const reason = new Error('stop multipart transfer');
 
-	let ready!: () => void;
-
-	const writing = new Promise<void>((resolve) => {
-		ready = resolve;
-	});
-
-	let rejectWrite!: (error: unknown) => void;
+	const writing = Promise.withResolvers<void>();
 
 	let cancelled: unknown;
 
-	const end = mock(async (error?: Error) => {
-		if (error) {
-			rejectWrite(error);
-		}
-	});
-
 	const driver = new S3StorageDriver({
 		file: () => ({
-			writer: () => ({
-				write: () => {
-					ready();
+			async write(data: Response) {
+				const reader = (data.body as ReadableStream<Uint8Array>).getReader();
 
-					return new Promise<number>((_resolve, reject) => {
-						rejectWrite = reject;
-					});
-				},
-				end,
-			}),
+				await reader.read();
+				writing.resolve();
+
+				for (;;) {
+					await reader.read();
+				}
+			},
 		}),
 	} as never);
 
@@ -318,16 +306,13 @@ test('S3 upload cancellation terminates a native multipart writer with a pending
 		{ highWaterMark: 0 },
 	);
 
-	const pending = driver.writeStream('file', source, { signal: controller.signal });
-
-	const outcome = pending.then(
+	const outcome = driver.writeStream('file', source, { signal: controller.signal }).then(
 		() => undefined,
 		(error: unknown) => error,
 	);
 
-	await writing;
+	await writing.promise;
 	controller.abort(reason);
 	expect(await outcome).toBe(reason);
 	expect(cancelled).toBe(reason);
-	expect(end).toHaveBeenCalledWith(reason);
 });

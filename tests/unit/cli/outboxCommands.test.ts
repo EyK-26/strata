@@ -16,53 +16,6 @@ import { createApplication } from '../../../src/core/runtime/application';
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
-test('outbox pruning validates arguments before boot and forwards retention and limit to its owner', async () => {
-	const application = createApplication({ providers: [] });
-
-	const pruneCompleted = spyOn(
-		{ pruneCompleted: async (_days?: number, _limit?: number) => 4 },
-		'pruneCompleted',
-	);
-
-	const boot = spyOn(
-		{
-			boot: async () => ({
-				application,
-				outboxOperations: {
-					getDelivery: async () => null,
-					pruneCompleted,
-					listFailed: async () => [],
-					listUnregistered: async () => [],
-					retry: async () => false,
-					forget: async () => ({ forgotten: 0, running: 0, registered: 0 }),
-				},
-			}),
-		},
-		'boot',
-	);
-
-	const log = spyOn(console, 'log').mockImplementation(() => {});
-
-	try {
-		const { outboxPruneCommand: prune } = createOutboxFailedCommands(boot);
-
-		await expect(prune('0')).rejects.toThrow('outbox:prune takes retention days and a limit');
-		await expect(prune('7', '1e3')).rejects.toThrow(
-			'outbox:prune takes retention days and a limit',
-		);
-		await expect(prune('7', '100', 'unexpected')).rejects.toThrow(
-			'outbox:prune takes retention days and a limit',
-		);
-		expect(boot).not.toHaveBeenCalled();
-		await application.start();
-		await prune('14', '200');
-		expect(pruneCompleted).toHaveBeenCalledWith(14, 200);
-		expect(log).toHaveBeenCalledWith('Pruned 4 completed outbox event(s).');
-	} finally {
-		log.mockRestore();
-	}
-});
-
 test('outbox commands use command boots and preserve shutdown failures', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-outbox-cli-'));
 
@@ -107,7 +60,7 @@ export function boot({ migrate, mode }) {
 
 		const forget = await commands['outbox:forget']?.();
 
-		if (!list || !retry || !forget || !commands['outbox:prune']) {
+		if (!list || !retry || !forget) {
 			throw new Error('Missing outbox commands');
 		}
 
@@ -172,7 +125,6 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 			},
 			'forget',
 		),
-		pruneCompleted: async () => 0,
 	};
 
 	const boots: ReturnType<typeof createApplication>[] = [];
@@ -239,7 +191,6 @@ function commandsWith(answers: Partial<OutboxCommandOperations>) {
 				listUnregistered: async () => [],
 				retry: async () => false,
 				forget: async () => ({ forgotten: 0, running: 0, registered: 0 }),
-				pruneCompleted: async () => 0,
 				...answers,
 			},
 		};

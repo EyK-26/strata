@@ -18,7 +18,7 @@ import type { AppModule } from '../contracts';
 import { importApplicationFile, type RegisteredDeclarations } from '../discovery';
 import type { IntegrationSelection } from '../integrations/compose';
 import type { LanguageSetting } from '../language';
-import type { MetricsRuntimeOptions } from '../metricsRuntime';
+import type { MetricsRoutesOptions } from '../metricsRoutes';
 import type { ApplicationHttpExtensions } from '../persistenceContracts';
 import { readDefinition } from '../router/define';
 
@@ -51,10 +51,11 @@ export interface ApplicationTenants {
 	readonly resolve?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 }
 
-/** The collectors of a metrics runtime; the application supplies the read-only connection. */
-type ApplicationMetrics = Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
-	readonly failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
-	readonly outbox?: Omit<NonNullable<MetricsRuntimeOptions['outbox']>, 'observeReadOnly'>;
+/** What `metrics` collects beside HTTP; the application supplies the read-only session. */
+type ApplicationMetrics = {
+	readonly queue?: MetricsRoutesOptions['queue'];
+	readonly outbox?: Omit<NonNullable<MetricsRoutesOptions['outbox']>, 'observeReadOnly'>;
+	readonly failedJobs?: Omit<NonNullable<MetricsRoutesOptions['failedJobs']>, 'observeReadOnly'>;
 };
 
 export interface ApplicationInput extends ApplicationDriverFactories, IntegrationSelection {
@@ -201,7 +202,7 @@ export interface ApplicationBootOptions<M extends BootMode = 'command'> {
 		) => void;
 		/** Receives the log instead of the process streams. */
 		readonly log?: import('#core/logging/logger').LogSink;
-		readonly storage?: import('#core/storage/storage').StorageDriver;
+		readonly storage?: import('#core/storage/storage').Storage;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
 	};

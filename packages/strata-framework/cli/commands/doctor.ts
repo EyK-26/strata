@@ -264,7 +264,7 @@ async function failedJobsCheck(app: Runtime, env: EnvRecord) {
 			({ database }) =>
 				database.execute<{ role: string; missing: string[] | null; sequence: boolean | null }>({
 					text: `SELECT current_user AS role,
-(SELECT json_agg(p) FROM unnest(ARRAY['SELECT','INSERT','DELETE']) p
+(SELECT json_agg(p) FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p
 WHERE NOT has_table_privilege(to_regclass('public.failed_job'), p)) AS missing,
 NOT has_sequence_privilege(to_regclass('public.failed_job_id_seq'), 'USAGE') AS sequence`,
 					params: [],
@@ -279,7 +279,7 @@ NOT has_sequence_privilege(to_regclass('public.failed_job_id_seq'), 'USAGE') AS 
 		if (missing.length) {
 			result = warning(
 				'failed-jobs',
-				`Login "${row?.role}" lacks ${missing.join(' and ')}, so failed jobs cannot be fully recorded or replayed.`,
+				`Login "${row?.role}" lacks ${missing.join(' and ')}, so failed jobs cannot be fully recorded, replayed or pruned.`,
 				`Grant them as described in ${grantGuide(login)}.`,
 			);
 		}
@@ -301,6 +301,57 @@ NOT has_sequence_privilege(to_regclass('public.failed_job_id_seq'), 'USAGE') AS 
 	}
 
 	return { result, count };
+}
+
+/**
+ * The schedule, events and pruning run beside requests, so a missing grant for them is a warning.
+ * Tables the application does not have are left to the schema check.
+ */
+async function tableRightsCheck(app: Runtime, env: EnvRecord): Promise<DoctorCheck> {
+	const invoke = app.operations ?? app.invoke;
+
+	const login = app.operations ? 'operations' : 'runtime';
+
+	// The failed-jobs check asks for `failed_job`, with its sequence.
+	const needed = app
+		.maintenanceRights()
+		.filter(({ table }) => table !== 'failed_job')
+		.flatMap(({ table, privileges }) => privileges.map((privilege) => ({ table, privilege })));
+
+	try {
+		const missing = await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'cli.doctor' } },
+			({ database }) =>
+				database.execute<{ role: string; table: string; privileges: string }>({
+					text: `SELECT current_user AS role, need.name AS "table",
+string_agg(need.privilege, ', ' ORDER BY need.position) AS privileges
+FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS need(name, privilege, position)
+WHERE NOT has_table_privilege(to_regclass('public.' || need.name), need.privilege)
+GROUP BY need.name ORDER BY min(need.position)`,
+					params: [needed.map(({ table }) => table), needed.map(({ privilege }) => privilege)],
+				}),
+		);
+
+		const [first] = missing;
+
+		return first
+			? warning(
+					'table-rights',
+					`Login "${first.role}" lacks ${missing.map(({ table, privileges }) => `${privileges} on public.${table}`).join('; ')}, so scheduled tasks, events or pruning fail.`,
+					`Grant them as described in ${grantGuide(login)}.`,
+				)
+			: ok('table-rights');
+	} catch (error) {
+		return advisory(
+			thrown(
+				'table-rights',
+				error,
+				{ command: 'doctor', env, login },
+				'Table rights could not be read',
+				'Check the database.',
+			),
+		);
+	}
 }
 
 /** The CLI loads these only when one is named, so nothing else here has read them. */
@@ -404,6 +455,7 @@ async function runDoctorChecks(
 		await migrationsCheck(project, env),
 		await modelsCheck(app, env, tables),
 		await modelDriftCheck(app),
+		await tableRightsCheck(app, env),
 		await storageCheck(app),
 		await commandsCheck(project, env),
 	);

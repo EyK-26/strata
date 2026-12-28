@@ -31,14 +31,12 @@ interface Storage {
 	get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null>;
 	delete(path: string, options?: StorageOperationOptions): Promise<void>;
 	exists(path: string, options?: StorageOperationOptions): Promise<boolean>;
-}
-
-/** Streams are single-use. Late read errors reject reader.read(); cancellation closes the source. */
-interface StreamingStorage extends Storage {
+	/** Streams are single-use. A late read error rejects `reader.read()`; cancelling closes it. */
 	readStream(
 		path: string,
 		options?: StorageOperationOptions,
 	): Promise<ReadableStream<Uint8Array> | null>;
+	/** A source that fails stores nothing under the key. */
 	writeStream(
 		path: string,
 		contents: ReadableStream<Uint8Array> | Blob,
@@ -46,58 +44,26 @@ interface StreamingStorage extends Storage {
 	): Promise<string>;
 }
 
-/** Every driver implements the buffered, metadata and streaming operations. */
-interface StorageDriver extends StreamingStorage {}
-
 /** Presigned read URLs: a separate capability, present only on drivers that can sign them. */
 interface TemporaryUrlStorage {
 	temporaryUrl(path: string, options?: TemporaryUrlOptions): Promise<string>;
 }
 
-const STORAGE_DRIVER_OPERATIONS = [
-	'put',
-	'get',
-	'delete',
-	'exists',
-	'readStream',
-	'writeStream',
-] as const;
+const STORAGE_OPERATIONS = ['put', 'get', 'delete', 'exists', 'readStream', 'writeStream'] as const;
 
 /** Reject an incomplete custom driver when it is supplied, not on its first missing call. */
-function assertStorageDriver(driver: unknown): asserts driver is StorageDriver {
-	if (
-		typeof driver !== 'object' ||
-		driver === null ||
-		STORAGE_DRIVER_OPERATIONS.some(
-			(operation) => typeof Reflect.get(driver, operation) !== 'function',
-		)
-	) {
-		throw new TypeError(
-			'Storage requires put, get, delete, exists, readStream, and writeStream capabilities.',
-		);
-	}
-}
-
-function isStreamingStorage(storage: Storage): storage is StreamingStorage {
-	return (
-		'readStream' in storage &&
-		typeof storage.readStream === 'function' &&
-		'writeStream' in storage &&
-		typeof storage.writeStream === 'function'
+function assertStorage(driver: unknown): asserts driver is Storage {
+	const missing = STORAGE_OPERATIONS.filter(
+		(operation) => typeof Reflect.get(Object(driver), operation) !== 'function',
 	);
+
+	if (missing.length) {
+		throw new TypeError(`The storage driver is missing: ${missing.join(', ')}.`);
+	}
 }
 
 function signsTemporaryUrls<T extends object>(storage: T): storage is T & TemporaryUrlStorage {
 	return 'temporaryUrl' in storage && typeof storage.temporaryUrl === 'function';
-}
-
-/** Narrow a consumer port when an operation requires native streaming support. */
-function requireStreamingStorage(storage: Storage): StreamingStorage {
-	if (!isStreamingStorage(storage)) {
-		throw new TypeError('Storage does not support streaming.');
-	}
-
-	return storage;
 }
 
 /** The presigned URL capability behind a consumer port, or null when its driver cannot sign. */
@@ -245,7 +211,7 @@ function hasErrorCode(error: unknown, code: string): boolean {
 	return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
-class LocalStorageDriver implements StorageDriver {
+class LocalStorageDriver implements Storage {
 	private readonly rootDirectory: string;
 
 	constructor(rootDirectory = 'storage') {
@@ -390,7 +356,7 @@ class LocalStorageDriver implements StorageDriver {
 	}
 }
 
-class S3StorageDriver implements StorageDriver, TemporaryUrlStorage {
+class S3StorageDriver implements Storage, TemporaryUrlStorage {
 	constructor(private readonly client: S3Client) {}
 
 	async put(
@@ -492,52 +458,26 @@ class S3StorageDriver implements StorageDriver, TemporaryUrlStorage {
 		const key = normalizeStorageKey(path);
 
 		signal?.throwIfAborted();
+
 		const file = this.client.file(key);
 
 		if (contents instanceof Blob && !signal) {
 			await file.write(contents);
 		} else {
-			const writer = file.writer();
+			const failed = new AbortController();
 
-			const source = contents instanceof Blob ? contents.stream() : contents;
-
-			let terminated: Promise<void> | undefined;
-
-			const terminate = (reason: unknown) => {
-				terminated ??= (async () => {
-					try {
-						await writer.end(reason instanceof Error ? reason : new Error(String(reason)));
-					} catch {
-						// The transfer failure takes precedence over multipart cleanup failures.
-					}
-				})();
-
-				return terminated;
-			};
-
-			const abort = () => {
-				void terminate(signal?.reason);
-			};
-
-			signal?.addEventListener('abort', abort, { once: true });
+			const source = signalStream(
+				contents instanceof Blob ? contents.stream() : contents,
+				signal ? AbortSignal.any([signal, failed.signal]) : failed.signal,
+			);
 
 			try {
-				await source.pipeTo(
-					new WritableStream<Uint8Array>({
-						async write(chunk) {
-							await writer.write(chunk);
-						},
-						async close() {
-							await writer.end();
-						},
-					}),
-					{ signal },
-				);
+				// A `writer()` ended with an error stores what it holds; this stores nothing.
+				await file.write(new Response(source));
 			} catch (error) {
-				await terminate(error);
+				// Closes the source when it was the store that failed.
+				failed.abort(error);
 				throw error;
-			} finally {
-				signal?.removeEventListener('abort', abort);
 			}
 		}
 
@@ -561,16 +501,16 @@ class S3StorageDriver implements StorageDriver, TemporaryUrlStorage {
 	}
 }
 
-class StorageManager implements StreamingStorage {
+class StorageManager implements Storage {
 	private readonly signer: TemporaryUrlStorage | null;
 
 	private readonly workspaceScoped: boolean;
 	constructor(
-		private readonly driver: StorageDriver,
+		private readonly driver: Storage,
 		options: { workspaceScoped?: boolean } = {},
 	) {
 		this.workspaceScoped = options.workspaceScoped === true;
-		assertStorageDriver(driver);
+		assertStorage(driver);
 		this.signer = signsTemporaryUrls(driver)
 			? Object.freeze(signerFor(driver, (path) => this.key(path)))
 			: null;
@@ -790,7 +730,7 @@ function createS3Client(config: Readonly<S3StorageConfig>): S3Client {
 	return new S3Client(snapshotS3Config(copyApplicationConfig(config)));
 }
 
-function createStorageDriver(config: StorageConfig): StorageDriver {
+function createStorageDriver(config: StorageConfig): Storage {
 	const snapshot = snapshotStorageConfig(config);
 
 	return snapshot.driver === 's3'
@@ -802,22 +742,19 @@ export type {
 	S3StorageConfig,
 	Storage,
 	StorageConfig,
-	StorageDriver,
 	StorageOperationOptions,
-	StreamingStorage,
 	TemporaryUrlOptions,
 	TemporaryUrlStorage,
 };
 export {
 	STORAGE_DRIVERS,
 	storageEnvSchema,
-	assertStorageDriver,
+	assertStorage,
 	STORAGE_TOKEN,
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
 	normalizeStorageKey,
-	requireStreamingStorage,
 	resolveS3Config,
 	resolveStorageConfig,
 	S3StorageDriver,

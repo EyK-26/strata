@@ -261,6 +261,8 @@ const OWN_FIELDS: Record<Mode, readonly string[]> = {
 		'schedule',
 		'seed',
 		'outboxOperations',
+		'prune',
+		'maintenanceRights',
 	],
 	worker: ['worker'],
 	'outbox-worker': ['outboxWorker'],

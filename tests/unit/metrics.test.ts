@@ -4,21 +4,21 @@ import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
 import { composeMiddleware } from '#core/http/middleware';
 import type { Middleware } from '#core/http/middleware';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '#core/metrics/prometheus';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 
 import { enterTransport } from '../helpers/enterTransport';
 import { serve } from '../helpers/openServer';
+import { requestCounts } from '../helpers/requestMetrics';
 
 const prometheusRegistry = new PrometheusRegistry();
 
 describe('prometheusRegistry', () => {
 	test('renders counter metrics', () => {
 		prometheusRegistry.clear();
-		prometheusRegistry.incrementHttpRequest({
-			method: 'GET',
-			path: '/api/v1/projects',
-			status: '200',
-		});
+		prometheusRegistry.recordHttpRequest(
+			{ method: 'GET', path: '/api/v1/projects', status: '200' },
+			1,
+		);
 
 		const output = prometheusRegistry.renderMetrics();
 
@@ -30,12 +30,12 @@ describe('prometheusRegistry', () => {
 		prometheusRegistry.clear();
 		const labels = { method: 'POST', path: '/api/v1/orders', status: '500' };
 
-		prometheusRegistry.observeHttpDuration(labels, 3);
-		prometheusRegistry.observeHttpDuration(labels, 30);
-		prometheusRegistry.observeHttpDuration(labels, 20_000);
+		prometheusRegistry.recordHttpRequest(labels, 3);
+		prometheusRegistry.recordHttpRequest(labels, 30);
+		prometheusRegistry.recordHttpRequest(labels, 20_000);
 
 		for (let index = 0; index < 100_000; index += 1) {
-			prometheusRegistry.observeHttpDuration({ method: 'GET', path: '/health', status: '200' }, 1);
+			prometheusRegistry.recordHttpRequest({ method: 'GET', path: '/health', status: '200' }, 1);
 		}
 
 		const output = prometheusRegistry.renderMetrics();
@@ -44,7 +44,8 @@ describe('prometheusRegistry', () => {
 			.split('\n')
 			.filter((line) => line.startsWith('http_request_duration_ms_bucket{'));
 
-		expect(buckets).toHaveLength((HTTP_DURATION_BUCKETS_MS.length + 1) * 2);
+		// Eleven bounds and +Inf, for each of the two series.
+		expect(buckets).toHaveLength(24);
 		expect(output).toContain('le="5"');
 		expect(output).toContain('le="+Inf"');
 		expect(output).toContain('http_request_duration_ms_count{');
@@ -57,72 +58,41 @@ describe('prometheusRegistry', () => {
 });
 
 describe('bounded route metrics', () => {
-	test('combined observations match separate counters and histograms through overflow and invalid durations', () => {
-		const paired = new PrometheusRegistry(2);
-
-		const separate = new PrometheusRegistry(2);
-
-		for (const [path, duration] of [
-			['/a', 0],
-			['/b', 5],
-			['/a', 10],
-			['/c', 234],
-			['/d', Number.NaN],
-			['/a', -1],
-		] as const) {
-			const labels = { path, method: 'GET', status: '200' };
-
-			paired.recordHttpRequest(labels, duration);
-			separate.incrementHttpRequest(labels);
-			separate.observeHttpDuration(labels, duration);
-		}
-
-		expect(paired.renderMetrics()).toBe(separate.renderMetrics());
-		expect(paired.getHttpRequestSummary()).toEqual(separate.getHttpRequestSummary());
-		expect(paired.getStorageStats()).toEqual(separate.getStorageStats());
-	});
-
-	test('caps retained storage and scrape output under 100,000 unique labels', () => {
-		const registry = new PrometheusRegistry(8);
+	test('caps retained series and scrape output under 100,000 unique labels', () => {
+		const registry = new PrometheusRegistry();
 
 		for (let index = 0; index < 100_000; index += 1) {
 			const labels = { method: `METHOD${index}`, path: `/unknown/${index}`, status: '999' };
 
-			registry.incrementHttpRequest(labels);
-			registry.observeHttpDuration(labels, 12);
+			registry.recordHttpRequest(labels, 12);
 		}
 
-		expect(registry.getStorageStats()).toEqual({ series: 9, histograms: 9, bucketCounters: 99 });
-		expect(registry.getHttpRequestSummary().totalRequests).toBe(100_000);
+		// The series a registry keeps and the one the rest share.
+		expect(requestCounts(registry)).toMatchObject({ series: 4097, total: 100_000 });
 		const output = registry.renderMetrics();
 
 		expect(output).toContain('path="__overflow__"');
-		expect(output.length).toBeLessThan(20_000);
-		for (let index = 0; index < 100; index += 1) {
-			expect(registry.renderMetrics().length).toBe(output.length);
-		}
-
+		expect(registry.renderMetrics()).toBe(output);
 		registry.clear();
-		expect(registry.getStorageStats().series).toBe(0);
+		expect(requestCounts(registry).series).toBe(0);
 	});
 
-	test('validates storage limits, escapes labels, and rejects invalid observations', () => {
-		expect(() => new PrometheusRegistry(0)).toThrow();
-		expect(() => new PrometheusRegistry(1.5)).toThrow();
-		const registry = new PrometheusRegistry(2);
+	test('escapes labels, bounds them and times only valid durations', () => {
+		const registry = new PrometheusRegistry();
 
 		const labels = { method: 'GET', path: '/a"b\\c\nd', status: '200' };
 
-		registry.incrementHttpRequest(labels);
-		for (const duration of [NaN, Infinity, -1]) {
-			registry.observeHttpDuration(labels, duration);
+		for (const duration of [NaN, Infinity, -1, 0]) {
+			registry.recordHttpRequest(labels, duration);
 		}
 
-		registry.observeHttpDuration(labels, 0);
-		expect(registry.getStorageStats().histograms).toBe(1);
-		expect(registry.renderMetrics()).toContain('path="/a\\"b\\\\c\\nd"');
-		expect(registry.getHttpRequestSummary().topPaths[0]?.path).toBe(labels.path);
-		registry.incrementHttpRequest({ ...labels, path: 'x'.repeat(1000) });
+		const output = registry.renderMetrics();
+
+		expect(output).toContain('path="/a\\"b\\\\c\\nd"');
+		expect(output).toContain('status="200"} 4');
+		expect(output).toContain('http_request_duration_ms_count{method="GET",path="/a');
+		expect(output).toMatch(/http_request_duration_ms_count\{.*\} 1$/m);
+		registry.recordHttpRequest({ ...labels, path: 'x'.repeat(1000) }, 1);
 		expect(registry.renderMetrics()).not.toContain('x'.repeat(1000));
 	});
 
@@ -150,12 +120,12 @@ describe('bounded route metrics', () => {
 		);
 
 		await expect(failure(new Request('http://example.test/fail'))).rejects.toThrow('failure');
-		expect(prometheusRegistry.getStorageStats().series).toBe(2);
+		expect(requestCounts(prometheusRegistry).series).toBe(2);
 		expect(prometheusRegistry.renderMetrics()).toContain(
 			'path="__unmatched__",status="404"} 10000',
 		);
 		expect(prometheusRegistry.renderMetrics()).not.toContain('secret');
-		expect(prometheusRegistry.getHttpRequestSummary().byStatus['500']).toBe(1);
+		expect(requestCounts(prometheusRegistry).byStatus['500']).toBe(1);
 		prometheusRegistry.clear();
 	});
 
@@ -209,8 +179,8 @@ describe('bounded route metrics', () => {
 				await fetch(new URL(`/random-path-${index}`, server.url));
 			}
 
-			expect(prometheusRegistry.getStorageStats().series).toBe(3);
-			expect(prometheusRegistry.getHttpRequestSummary().totalRequests).toBe(110);
+			expect(requestCounts(prometheusRegistry).series).toBe(3);
+			expect(requestCounts(prometheusRegistry).total).toBe(110);
 			expect(prometheusRegistry.renderMetrics()).not.toContain('slug-99');
 			expect(prometheusRegistry.renderMetrics()).not.toContain('hidden');
 		} finally {

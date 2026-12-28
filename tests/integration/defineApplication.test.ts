@@ -1393,6 +1393,9 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 
 	expect(scraped).toContain('strata_queue_failed_job_collector_success');
 	expect(scraped).toContain('strata_outbox_collector_success');
+	// The pool and the application's tracing need no entry in the definition.
+	expect(scraped).toContain('strata_database_pool_collector_success 1');
+	expect(scraped).toContain('strata_tracing_enabled 1');
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	await expect(fetch(new URL('/health', url))).rejects.toBeDefined();
 });
@@ -1845,7 +1848,6 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 		'getDelivery',
 		'listFailed',
 		'listUnregistered',
-		'pruneCompleted',
 		'retry',
 	]);
 	expect(Object.isFrozen(operations)).toBe(true);

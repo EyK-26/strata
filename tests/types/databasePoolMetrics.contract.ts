@@ -1,5 +1,5 @@
 /** Compiled against source and packed package exports; not executed. */
-import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import type { ServiceToken } from '#core/contracts/token';
 import {
 	type DatabasePoolMetrics,
@@ -14,9 +14,7 @@ export function databasePoolMetricsContract(
 ): void {
 	const token: ServiceToken<DatabasePoolMetrics> = DATABASE_POOL_METRICS_TOKEN;
 
-	const runtime = createMetricsRuntime({ databasePools: metrics });
-
-	createMetricsRoutes(runtime.options);
+	createMetricsRoutes({ databasePools: metrics });
 	renderDatabasePoolMetrics(metrics.snapshot());
 	const waiting: number = snapshot.waiting;
 

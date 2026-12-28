@@ -143,7 +143,7 @@ postgresAdminTest(
 			await expect(
 				inTenant((sql) =>
 					sql.unsafe(
-						"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,2,'other-delivery','updated','{}','delivered')",
+						"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, outcome) VALUES(1,2,'other-delivery','updated','delivered')",
 					),
 				),
 			).rejects.toMatchObject({ errno: '23503' });
@@ -191,7 +191,7 @@ postgresAdminTest(
 					{ url: 'https://hooks.example.test/' },
 				]);
 				await sql.unsafe(
-					"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,1,'fixture','updated','{}','delivered')",
+					"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, outcome) VALUES(1,1,'fixture','updated','delivered')",
 				);
 				// Stripe idempotency: the runtime records an event id and learns whether it was new,
 				// without reading the table (another tenant recorded 'other').

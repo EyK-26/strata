@@ -1,6 +1,6 @@
 # Files and images
 
-`services.storage` has `put`, `get`, `delete` and `exists`. A missing file reads as `null`.
+`services.storage` has `put`, `get`, `delete`, `exists`, `readStream` and `writeStream`. A missing file reads as `null`.
 
 ## Uploads
 
@@ -110,7 +110,6 @@ Your own driver goes in `storage: (environment) => driver` in `defineApplication
 ```ts
 import type { ModuleServices } from '@getstrata/framework/application';
 import { NotFoundError } from '@getstrata/framework/errors';
-import { requireStreamingStorage } from '@getstrata/framework/storage';
 
 export async function download(
 	{ storage }: ModuleServices,
@@ -118,7 +117,7 @@ export async function download(
 	userId: number,
 ) {
 	if (document.ownerId !== userId) throw new NotFoundError();
-	const stream = await requireStreamingStorage(storage).readStream(document.key);
+	const stream = await storage.readStream(document.key);
 	if (!stream) throw new NotFoundError();
 	return new Response(stream, {
 		headers: {
@@ -133,7 +132,7 @@ export async function download(
 
 With S3, `temporaryUrlStorage(storage)?.temporaryUrl(key, { expiresIn: 300 })` gives a link instead (1 second to 7 days, 900 by default). Check access first. S3 sends the file with its own headers.
 
-A failed write to local storage can leave a partial file.
+A failed write stores nothing and keeps what the key held.
 
 ## When something fails
 

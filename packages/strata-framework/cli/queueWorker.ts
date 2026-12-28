@@ -65,7 +65,7 @@ function serveQueueMetrics(
 	listener: QueueMetricsListener,
 	application: QueueCommandApplication,
 ): Server<undefined> {
-	const routes = createMetricsRoutes({
+	const { routes } = createMetricsRoutes({
 		authorization: { token: listener.token, production: listener.production },
 		...(listener.redisUrl
 			? { queue: { redisUrl: listener.redisUrl, queueKeys: listener.queueKeys } }

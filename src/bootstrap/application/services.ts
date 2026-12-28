@@ -37,7 +37,7 @@ import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices, type QueueServices } from '#core/queue/queueServices';
 import { appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
-import { createStorageDriver, type StorageDriver, StorageManager } from '#core/storage/storage';
+import { createStorageDriver, type Storage, StorageManager } from '#core/storage/storage';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { resolveTenant } from '#core/tenant/resolveTenant';
 import { readTenancyDriver } from '#core/tenant/tenancyConfig';
@@ -196,7 +196,7 @@ export function createApplicationServices(
 		config: ApplicationServiceConfig;
 		logging: ReturnType<typeof createApplicationLogging>;
 		/** The application's storage driver; the configured local or S3 driver when absent. */
-		storage?: StorageDriver;
+		storage?: Storage;
 		/** Which integrations `defineApplication` switched on. */
 		billing?: boolean;
 		plans?: Readonly<Record<string, string>>;

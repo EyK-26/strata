@@ -7,7 +7,6 @@ import {
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
-	requireStreamingStorage,
 	resolveS3Config,
 	S3StorageDriver,
 	StorageManager,
@@ -20,7 +19,7 @@ describe('storage', () => {
 	test('native local streams transfer large inputs, blobs, missing paths and reader cancellation', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-streams-'));
 
-		const storage = requireStreamingStorage(new StorageManager(new LocalStorageDriver(directory)));
+		const storage = new StorageManager(new LocalStorageDriver(directory));
 
 		try {
 			let produced = 0;
@@ -108,8 +107,6 @@ describe('storage', () => {
 
 		let written = 0;
 
-		let activeWrites = 0;
-
 		const client = {
 			file: mock((_path: string) => ({
 				stream() {
@@ -132,23 +129,13 @@ describe('storage', () => {
 						{ highWaterMark: 0 },
 					);
 				},
-				write: mock(async (_blob: Blob) => undefined),
-				writer() {
-					return {
-						async write(chunk: Uint8Array) {
-							activeWrites++;
-							expect(activeWrites).toBe(1);
-							await Promise.resolve();
+				write: mock(async (data: Blob | Response) => {
+					if (data instanceof Response) {
+						for await (const chunk of data.body as ReadableStream<Uint8Array>) {
 							written += chunk.length;
-							activeWrites--;
-						},
-						end: mock(async (error?: Error) => {
-							if (error) {
-								throw error;
-							}
-						}),
-					};
-				},
+						}
+					}
+				}),
 			})),
 		};
 
@@ -220,13 +207,8 @@ describe('storage', () => {
 							{ highWaterMark: 0 },
 						);
 					},
-					writer() {
-						return {
-							async write() {
-								throw failure;
-							},
-							async end() {},
-						};
+					async write() {
+						throw failure;
 					},
 				};
 			},
@@ -258,7 +240,7 @@ describe('storage', () => {
 		expect(cancelled).toBe(failure);
 	});
 
-	test('streaming capability narrowing preserves manager identity and subclass overrides', async () => {
+	test('a subclass of the manager decides what a stream write does', async () => {
 		let writes = 0;
 
 		const driver = {
@@ -293,33 +275,10 @@ describe('storage', () => {
 
 		const manager = new AuthorizedStorage(driver);
 
-		const storage = requireStreamingStorage(manager);
-
-		expect(storage).toBe(manager);
-		await expect(storage.writeStream('private', new Blob(['secret']))).rejects.toThrow(
+		await expect(manager.writeStream('private', new Blob(['secret']))).rejects.toThrow(
 			'Access denied',
 		);
 		expect(writes).toBe(0);
-	});
-
-	test('a handwritten buffered consumer port is not claimed as streaming storage', () => {
-		const storage = {
-			async get() {
-				return null;
-			},
-			async put(path: string) {
-				return path;
-			},
-			async delete() {},
-			async exists() {
-				return false;
-			},
-		};
-
-		expect(() => requireStreamingStorage(storage)).toThrow('Storage does not support streaming.');
-		const readOnly = { ...storage, readStream: async () => null };
-
-		expect(() => requireStreamingStorage(readOnly)).toThrow('Storage does not support streaming.');
 	});
 
 	test('local missing objects stay distinct from invalid paths and filesystem failures', async () => {

@@ -9,7 +9,7 @@ import type { MailDriver, MailMessage } from '#core/mail/mailer';
 import type { Notification } from '#core/notifications/notification';
 import type { Notifiable } from '#core/notifications/types';
 import { type QueueDispatcher, snapshotQueuePayload } from '#core/queue/index';
-import type { StorageDriver } from '#core/storage/storage';
+import type { Storage } from '#core/storage/storage';
 
 export type RecordedMail = Readonly<Omit<MailMessage, 'signal'>>;
 
@@ -241,7 +241,7 @@ export function storageFake() {
 	const bytes = async (value: string | Uint8Array | Blob | ReadableStream) =>
 		new Uint8Array(await new Response(value).arrayBuffer());
 
-	const driver: StorageDriver = {
+	const driver: Storage = {
 		async get(key, options) {
 			options?.signal?.throwIfAborted();
 

@@ -142,7 +142,7 @@ try {
 			handled: 1,
 			booted: 1,
 			commands: ['bundle:report'],
-			tasks: ['auth-credential-prune', 'bundle.task'],
+			tasks: ['auth-credential-prune', 'prune', 'bundle.task'],
 		});
 	} finally {
 		await rm(root, { recursive: true, force: true });

@@ -62,6 +62,7 @@ test.each([
 	['outbox:work', 'strata_outbox_delivery'],
 	['queue:monitor', 'failed_job'],
 	['queue:failed', 'failed_job'],
+	['prune', 'auth_one_time_tokens'],
 	[
 		'auth:provision-admin --email a@example.test --name Admin --password-stdin --tenant 1',
 		'initial_admin_provisioning',
@@ -113,19 +114,30 @@ test('database and Redis refusals say which service', async () => {
 	}
 });
 
-test('doctor warns for the optional failed-job grant and exits successfully', async () => {
+test('doctor warns for the grants the operations login lacks and exits successfully', async () => {
 	const result = await app.strata(['doctor', '--json']);
 
 	expect(result.code).toBe(0);
 	const report = JSON.parse(result.stdout);
 
 	expect(report.ready).toBe(true);
-	expect(report.checks.filter((check: { status: string }) => check.status !== 'ok')).toEqual([
+	const problems = report.checks.filter((check: { status: string }) => check.status !== 'ok');
+
+	// The tables of this application's own schedule, events and pruning, and no others.
+	expect(problems[0]).toMatchObject({ name: 'table-rights', status: 'warning', readiness: false });
+	expect(problems[0].reason).toStartWith(
+		`Login "${app.roles.operations}" lacks SELECT, INSERT, UPDATE on public.scheduled_run; SELECT, UPDATE on public.strata_outbox_delivery; `,
+	);
+	expect(problems[0].reason).toContain('SELECT, UPDATE, DELETE on public.strata_outbox_event');
+	expect(problems[0].reason).not.toContain('webhook_deliveries');
+	// The failed-jobs check below names that table, once.
+	expect(problems[0].reason).not.toContain('failed_job');
+	expect(problems.slice(1)).toEqual([
 		{
 			name: 'failed-jobs',
 			status: 'warning',
 			readiness: false,
-			reason: `Login "${app.roles.operations}" lacks SELECT, INSERT, DELETE on public.failed_job and USAGE on public.failed_job_id_seq, so failed jobs cannot be fully recorded or replayed.`,
+			reason: `Login "${app.roles.operations}" lacks SELECT, INSERT, UPDATE, DELETE on public.failed_job and USAGE on public.failed_job_id_seq, so failed jobs cannot be fully recorded, replayed or pruned.`,
 			fix: expect.stringContaining('PostgreSQL provisioning guide'),
 		},
 	]);

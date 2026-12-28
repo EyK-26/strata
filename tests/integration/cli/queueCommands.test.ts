@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { presentError } from '#cli/presentError';
 import {
 	type QueueCommandApplication,
 	queueFailedCommand,
@@ -32,13 +33,16 @@ import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 import { captureConsole } from '../../unit/cli/helpers';
 
-/** A replayer that admits every record through `admit`. */
-function replayer(admit: (job: Job, record: FailedJobRecord) => Promise<void>): FailedJobReplayer {
+/**
+ * A replayer that admits every record through `admit`. An answer of false stands for a job that ran
+ * at once and failed again.
+ */
+function replayer(
+	admit: (job: Job, record: FailedJobRecord) => Promise<unknown>,
+): FailedJobReplayer {
 	return {
 		async retryFailedJob(job, record) {
-			await admit(job, record);
-
-			return true;
+			return (await admit(job, record)) !== false;
 		},
 	};
 }
@@ -506,6 +510,132 @@ describe('queueRetryCommand', () => {
 		expect(reads).toBe(0);
 		expect(refused.application.state.phase).toBe('stopped');
 	});
+	test('all replays every record in batches, keeps those that fail and says how many', async () => {
+		const replayed: string[] = [];
+
+		const fixture = await failedFixture(
+			replayer(async (_job, row) => {
+				replayed.push(row.job_id);
+
+				// A job that fails again in a worker is recorded anew: this run leaves it.
+				if (row.job_id === 'job-1') {
+					await record(fixture, registeredJob(), 'recorded-meanwhile');
+				}
+
+				if (row.job_id === 'job-7') {
+					throw new Error('the queue refused it');
+				}
+
+				return row.job_id !== 'job-9';
+			}),
+		);
+
+		const name = registeredJob();
+
+		const output = captureConsole();
+
+		try {
+			for (let index = 1; index <= 150; index++) {
+				await record(fixture, index === 3 ? 'unknown-job' : name, `job-${index}`);
+			}
+
+			// Stopping would drop the database that the assertions read.
+			const boot = async () => ({
+				...(await fixture.boot()),
+				application: { stop: async () => ({ successful: true }) } as never,
+			});
+
+			await expect(queueRetryCommand('all', boot)).rejects.toThrow(
+				'3 failed job(s) could not be retried and are still recorded.',
+			);
+			expect(replayed).toHaveLength(149);
+			expect(output.logs.at(-1)).toBe('Enqueued 147 failed job(s); 3 failed.');
+			expect(output.logs.join('\n')).toContain('Unknown job "unknown-job".');
+			expect(output.logs.join('\n')).toContain('the queue refused it');
+			expect(output.logs.join('\n')).toContain('failed again.');
+			expect((await fixture.services.listRecent()).map((row) => row.job_id).sort()).toEqual([
+				'job-3',
+				'job-7',
+				'job-9',
+				'recorded-meanwhile',
+			]);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
+	});
+
+	test('a retry whose record cannot be deleted says that the job is queued, and all stops there', async () => {
+		let replayed = 0;
+
+		const fixture = await failedFixture(
+			replayer(async () => {
+				replayed++;
+			}),
+		);
+
+		const output = captureConsole();
+
+		try {
+			const first = await record(fixture);
+
+			await record(fixture);
+			await fixture.run(async (db) => {
+				await db.execute({
+					text: `CREATE FUNCTION keep_failed_job() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for table failed_job'; END $$`,
+					params: [],
+				});
+				await db.execute({
+					text: 'CREATE TRIGGER keep BEFORE DELETE ON failed_job EXECUTE FUNCTION keep_failed_job()',
+					params: [],
+				});
+			});
+
+			// Stopping would drop the database that the assertions read.
+			const boot = async () => ({
+				...(await fixture.boot()),
+				application: { stop: async () => ({ successful: true }) } as never,
+			});
+
+			const refused = await queueRetryCommand('all', boot).then(
+				() => undefined,
+				(error: Error) => error,
+			);
+
+			// What the command line prints: which job, and the table and login to grant.
+			const printed = presentError(refused, { command: 'queue:retry', env: {} });
+
+			expect(printed).toContain(
+				`Failed job #${first.id} was queued, but its record could not be deleted.`,
+			);
+			expect(printed).toContain('permission denied for table failed_job (SQLSTATE 42501)');
+			expect(replayed).toBe(1);
+			expect(output.logs).toEqual(['Enqueued 1 failed job(s); 0 failed.']);
+			expect(await fixture.services.listRecent()).toHaveLength(2);
+			await expect(queueRetryCommand(String(first.id), boot)).rejects.toThrow(
+				`Failed job #${first.id} was queued, but its record could not be deleted.`,
+			);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
+	});
+
+	test('all with nothing recorded succeeds', async () => {
+		const fixture = await failedFixture();
+
+		const output = captureConsole();
+
+		try {
+			await queueRetryCommand('all', fixture.boot);
+			expect(output.logs).toEqual(['Enqueued 0 failed job(s); 0 failed.']);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
+	});
+
 	test('checks the queue quarantine before replaying a Streams delivery, and closes it', async () => {
 		let replayed = 0;
 

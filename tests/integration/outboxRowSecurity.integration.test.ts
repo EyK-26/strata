@@ -367,8 +367,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			process.env.METRICS_TOKEN = 'outbox-metrics-fixture';
 			try {
-				const routes = createMetricsRoutes({
-					outbox: collector,
+				const { routes } = createMetricsRoutes({
+					outbox: { observeReadOnly, sampleLimit: 2 },
 					queue: { redisUrl: 'invalid-url', timeoutMs: 50 },
 				});
 

@@ -17,6 +17,7 @@ import {
 import { createApplication } from '#core/runtime/application';
 import { currentTenant } from '#core/tenant/tenantContext';
 
+import { pruneRows, pruningRules } from '../../src/bootstrap/retention';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -277,8 +278,8 @@ async function operationsFixture(url: string, leaseMs?: number) {
 	}
 }
 
-test('outbox pruning deletes only bounded fully completed events through the RLS operations owner', () =>
-	withOperations(async ({ admin, invoke, outbox, phases, publish, delivery }) => {
+test('outbox pruning deletes only fully completed events through the RLS operations owner', () =>
+	withOperations(async ({ admin, operations, outbox, publish, delivery }) => {
 		const ids = [
 			'oldest',
 			'older',
@@ -288,7 +289,7 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 			'processing',
 			'recent',
 			'unknown',
-			'two-days',
+			'eight-days',
 		];
 
 		for (const [index, id] of ids.entries()) {
@@ -304,33 +305,38 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 				('pending', 'other', 'pending', 2, 100), ('processing', 'other', 'processing', 2, 100);
 			UPDATE strata_outbox_delivery SET completed_at = 32503680000000 WHERE event_id = 'recent';
 			UPDATE strata_outbox_delivery SET completed_at =
-				(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 172800000 WHERE event_id = 'two-days';
+				(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 691200000 WHERE event_id = 'eight-days';
 			UPDATE strata_outbox_delivery SET completed_at = NULL WHERE event_id = 'unknown';`);
 		const retentionIndex = async () =>
 			(await admin.unsafe("SELECT to_regclass('strata_outbox_retention')::text AS name"))[0]?.name;
 
 		// The outbox migration creates the index pruning scans.
 		expect(await retentionIndex()).toBe('strata_outbox_retention');
-		await expect(outbox.pruneCompleted(0)).rejects.toThrow('between 1 and 36500 days');
-		await expect(outbox.pruneCompleted(7, 1001)).rejects.toThrow('between 1 and 1000 events');
-		await expect(
-			invoke({ kind: 'command' }, ({ database }) =>
-				database.transaction(() => outbox.pruneCompleted()),
-			),
-		).rejects.toThrow();
-		expect(phases).not.toContain('outbox.prune');
+
+		const prune = async (days: number) => {
+			const [events] = await pruneRows(
+				pruningRules(
+					{ accounts: false, billing: false, webhooks: false },
+					{ RETENTION_DAYS: String(days) },
+				).records.filter(({ table }) => table === 'strata_outbox_event'),
+				{ invoke: operations, envelope: { kind: 'command' } },
+			);
+
+			return events?.count;
+		};
+
 		await admin.begin(async (transaction) => {
 			await transaction.unsafe("SELECT id FROM strata_outbox_event WHERE id='oldest' FOR UPDATE");
-			expect(await outbox.pruneCompleted(3, 1)).toBe(1);
+			// A locked event is passed over.
+			expect(await prune(30)).toBe(2);
 			expect(await delivery('older')).toBeNull();
 			expect(await delivery('oldest')).toMatchObject({ status: 'completed' });
 		});
-		expect(await outbox.pruneCompleted(7, 1)).toBe(1);
+		expect(await prune(30)).toBe(1);
 		expect(await delivery('oldest')).toBeNull();
-		expect(await outbox.pruneCompleted()).toBe(1);
-		expect(await outbox.pruneCompleted()).toBe(0);
-		expect(await outbox.pruneCompleted(1)).toBe(1);
-		expect(phases).toEqual(Array(5).fill('outbox.prune'));
+		expect(await delivery('eight-days')).not.toBeNull();
+		expect(await prune(7)).toBe(1);
+		expect(await prune(7)).toBe(0);
 		expect(
 			Array.from(await admin.unsafe('SELECT id FROM strata_outbox_event ORDER BY id')),
 		).toEqual(['failed', 'pending', 'processing', 'recent', 'unknown'].map((id) => ({ id })));
@@ -391,7 +397,6 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 						() => outbox.listFailed(),
 						() => outbox.listUnregistered(),
 						() => outbox.forget('effect'),
-						() => outbox.pruneCompleted(),
 					]) {
 						await expect(operation()).rejects.toThrow('outside business transactions');
 					}

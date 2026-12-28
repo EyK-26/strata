@@ -287,6 +287,7 @@ describe('schedule commands', () => {
 		expect(output.code).toBe(0);
 		expect(output.logs).toEqual([
 			expect.stringMatching(/^audit-export .* next \d{4}-/),
+			expect.stringMatching(/^prune .* next \d{4}-/),
 			expect.stringMatching(/^record-run .* next \d{4}-/),
 		]);
 		expect(output.errors).toBe('');

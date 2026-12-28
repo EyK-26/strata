@@ -95,7 +95,7 @@ test('native max-one saturation is visible without scrape checkout and stays app
 			const route = createMetricsRoutes({
 				authorization: { token: 'pool-fixture', production: true },
 				databasePools: metrics,
-			})['/metrics'];
+			}).routes['/metrics'];
 
 			const response = await bounded(
 				route(

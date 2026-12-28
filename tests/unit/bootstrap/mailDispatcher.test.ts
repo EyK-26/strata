@@ -329,7 +329,7 @@ test('the bound is configurable, and drops are counted with a rate-limited warni
 		],
 	]);
 
-	const metrics = createMetricsRoutes({
+	const { routes: metrics } = createMetricsRoutes({
 		authorization: { production: false },
 		accountMail: dispatch,
 	});
@@ -354,7 +354,7 @@ test('the bound is configurable, and drops are counted with a rate-limited warni
 		).toThrow('Account mail maxPending must be a positive integer.');
 	}
 
-	const failing = createMetricsRoutes({
+	const { routes: failing } = createMetricsRoutes({
 		authorization: { production: false },
 		accountMail: {
 			snapshot() {

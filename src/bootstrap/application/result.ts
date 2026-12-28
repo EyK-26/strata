@@ -13,6 +13,7 @@ import { OUTBOX_TOKEN, URL_TOKEN } from '../applicationTokens';
 import { createCommandScope } from '../commandScope';
 import type { ModuleServices } from '../contracts';
 import { servicesOver } from '../moduleServices';
+import { maintenanceRights, pruneRows, pruningRules } from '../retention';
 import { type ApplicationSchedule, createAppSchedule, openScheduledRuns } from '../schedule';
 import { createSeedRunner } from '../seeding';
 
@@ -45,11 +46,25 @@ function effectiveQueueCapabilities(
 	});
 }
 
+/** What the application deletes by itself, and the connection that reaches all of it. */
+function applicationPruning({ context, definition, env, persistence }: Started) {
+	const { billing, webhooks } = definition.integrations;
+
+	const accounts = Boolean(definition.accounts.accounts);
+
+	return {
+		invoke: persistence.operations ?? context.invoke,
+		...pruningRules({ accounts, billing, webhooks }, env),
+	};
+}
+
 /** The framework's tasks, then those of the modules and of `src/schedule.ts`. */
 async function applicationSchedule(
-	{ context, definition, env, modules, persistence, schedule: own, services }: Started,
+	started: Started,
 	provided: ModuleServices,
 ): Promise<ApplicationSchedule> {
+	const { context, env, modules, persistence, schedule: own, services } = started;
+
 	const { operations } = persistence;
 
 	const schedule = createAppSchedule({
@@ -57,13 +72,7 @@ async function applicationSchedule(
 		invoke: context.invoke,
 		operations,
 		auditExport: services.resolve(APPLICATION_AUDIT_EXPORT),
-		// Accounts keep expiring credentials, which only this task removes.
-		authCredentialPruning: definition.accounts.accounts
-			? {
-					invoke: operations ?? context.invoke,
-					tables: ['auth_one_time_tokens', 'sessions', 'api_tokens', 'auth_passkey_challenges'],
-				}
-			: undefined,
+		pruning: applicationPruning(started),
 	});
 
 	for (const owner of [...modules, { schedule: own }]) {
@@ -106,6 +115,19 @@ function commandFields(
 		seed: createSeedRunner({ ...access, rls: privileged !== undefined, services }),
 		openScheduledRuns: () => openScheduledRuns(privileged ?? dbOptions),
 		schedule: () => applicationSchedule(started, services),
+		maintenanceRights: () => {
+			const { credentials, records } = applicationPruning(started);
+
+			return maintenanceRights([...credentials, ...records]);
+		},
+		prune: () => {
+			const { invoke, credentials, records } = applicationPruning(started);
+
+			return pruneRows([...credentials, ...records], {
+				invoke,
+				envelope: { kind: 'command', actor: { kind: 'system', policy: 'retention.prune' } },
+			});
+		},
 	};
 }
 

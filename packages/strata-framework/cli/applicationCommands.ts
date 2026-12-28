@@ -7,6 +7,7 @@ import type { QueueCommandApplication } from './queueFailed';
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
 	readonly schedule: CommandBootstrappedApp['schedule'];
 	readonly openScheduledRuns: CommandBootstrappedApp['openScheduledRuns'];
+	readonly prune: CommandBootstrappedApp['prune'];
 	readonly context: { dispose(): Promise<void> };
 }
 
@@ -17,7 +18,7 @@ import { loadApplication } from './loadApplication';
 import { createOpenApiCheckCommand, createOpenApiGenerateCommand } from './openapi';
 import { createOutboxFailedCommands } from './outboxFailed';
 import { runOutboxWorkerCommand } from './outboxWorker';
-import { createQueueFailedCommands } from './queueFailed';
+import { createQueueFailedCommands, withQueueApplication } from './queueFailed';
 import { createQueueQuarantineCommands, environmentQuarantineOpener } from './queueQuarantine';
 import { runQueueWorkerCommand } from './queueWorker';
 import { createScheduleRunCommand } from './schedule';
@@ -30,7 +31,7 @@ interface ApplicationRuntime {
 	readonly outboxFailed: StrataCommandLoader;
 	readonly outboxRetry: StrataCommandLoader;
 	readonly outboxForget: StrataCommandLoader;
-	readonly outboxPrune: StrataCommandLoader;
+	readonly prune: StrataCommandLoader;
 	readonly queueFailed: StrataCommandLoader;
 	readonly queueRetry: StrataCommandLoader;
 	readonly queueFlushFailed: StrataCommandLoader;
@@ -85,7 +86,13 @@ function applicationRuntime(application: StrataAppConfig): ApplicationRuntime {
 		outboxFailed: async () => outboxFailed.outboxFailedCommand,
 		outboxRetry: async () => outboxFailed.outboxRetryCommand,
 		outboxForget: async () => outboxFailed.outboxForgetCommand,
-		outboxPrune: async () => outboxFailed.outboxPruneCommand,
+		prune: async () => async () => {
+			await withQueueApplication(boot, async (app) => {
+				for (const { table, count } of await app.prune()) {
+					console.log(`Deleted ${count} from ${table}.`);
+				}
+			});
+		},
 		queueFailed: async () => failed.queueFailedCommand,
 		queueRetry: async () => failed.queueRetryCommand,
 		queueFlushFailed: async () => failed.queueFlushFailedCommand,

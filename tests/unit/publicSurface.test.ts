@@ -83,8 +83,8 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'ServiceToken',
 	},
 	storage: {
-		values: 'requireStreamingStorage temporaryUrlStorage transformImageContents',
-		types: 'StorageDriver',
+		values: 'temporaryUrlStorage transformImageContents',
+		types: 'Storage',
 	},
 	testing: {
 		values:

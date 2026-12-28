@@ -130,7 +130,6 @@ export function createWebhooksSchemaMigration(
 
 					table.string('delivery_id', 64);
 					table.string('event', 128);
-					table.text('payload');
 					table.integer('response_status').nullable();
 					table.string('outcome', 32);
 					table.timestamp('attempted_at').defaultRaw('NOW()');
