@@ -3,20 +3,20 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
+import { databaseName, loginName } from './isolatedPostgres';
+
 /**
  * An owner that migrates and is no superuser, a restricted runtime login and an operations login
  * that bypasses row-level security. The migrations grant the runtime its tables.
  */
 export function testDatabase(label: string) {
-	const suffix = crypto.randomUUID().slice(0, 8);
+	const name = databaseName(label);
 
-	const name = `strata_${label}_test_${suffix}`;
+	const owner = loginName('owner');
 
-	const owner = `strata_${label}_owner_${suffix}`;
+	const runtime = loginName('app');
 
-	const runtime = `strata_${label}_app_${suffix}`;
-
-	const operations = `strata_${label}_ops_${suffix}`;
+	const operations = loginName('ops');
 
 	const password = `Harness-${crypto.randomUUID()}`;
 

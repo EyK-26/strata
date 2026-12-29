@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,16 +7,44 @@ import { SQL } from 'bun';
 
 import { parseFlags } from '../../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
+import { collectSpawnOutput } from '../../scripts/bun-test-output';
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/workspace/postgresAppRole';
 
 import { installOnCheckout } from './checkoutFramework';
-import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
+import { createFixtureDatabase } from './fixtureDatabase';
 import { generatedRuntimeGrants } from './generatedStarterMigrations';
+import { loginName } from './isolatedPostgres';
 import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts';
 
 const repoRoot = join(import.meta.dir, '../..');
+
+async function run(args: string[], cwd: string, timeout: number): Promise<void> {
+	const child = Bun.spawn(args, {
+		cwd,
+		stdin: 'ignore',
+		stdout: 'pipe',
+		stderr: 'pipe',
+		timeout,
+		killSignal: 'SIGKILL',
+	});
+
+	const { exitCode, output } = await collectSpawnOutput(child);
+
+	assert.equal(exitCode, 0, `Generated fixture child failed:\n${output}`);
+}
+
+/** Drop a login once the database it held rights in is gone. */
+async function dropLogin(role: string): Promise<void> {
+	const sql = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''), max: 1 });
+
+	try {
+		await sql.unsafe(`DROP ROLE IF EXISTS ${role}`);
+	} finally {
+		await sql.close();
+	}
+}
 
 /**
  * A generated application of its own for one caller, on the published package unless `checkout` is
@@ -49,35 +78,6 @@ export async function createGeneratedSecurityApp(
 		);
 	}
 
-	const migrationUrl = process.env.MIGRATION_DATABASE_URL;
-
-	const runtimeUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
-
-	if (!migrationUrl || !runtimeUrl) {
-		throw new Error(
-			'Generated security acceptance requires migration and restricted runtime Postgres URLs.',
-		);
-	}
-
-	if (
-		options.parentDirectory !== undefined &&
-		(typeof options.parentDirectory !== 'string' || !options.parentDirectory.trim())
-	) {
-		throw new Error('Invalid generated fixture parent directory.');
-	}
-
-	const admin = new URL(migrationUrl);
-
-	const runtime = new URL(runtimeUrl);
-
-	if (!['postgres:', 'postgresql:'].includes(admin.protocol)) {
-		throw new Error('Invalid generated fixture admin URL protocol.');
-	}
-
-	if (!['postgres:', 'postgresql:'].includes(runtime.protocol)) {
-		throw new Error('Invalid generated fixture runtime URL protocol.');
-	}
-
 	const flagName = (arg: string) => arg.split('=', 1)[0];
 
 	const explicitFlags = new Set(extraFlags.map(flagName));
@@ -94,127 +94,94 @@ export async function createGeneratedSecurityApp(
 
 	const selected = parseFlags(['security-acceptance', ...flags]);
 
-	const databaseName = `generated_security_test_${crypto.randomUUID().replaceAll('-', '')}`;
+	// Disposed in reverse order when a step below fails, and by `close` otherwise.
+	await using setup = new AsyncDisposableStack();
 
-	const owner = new GeneratedSecurityAppOwner(databaseName);
+	const root = await mkdtemp(join(options.parentDirectory ?? tmpdir(), 'strata-security-'));
 
-	const setup = (async () => {
-		owner.admit();
-		const root = await mkdtemp(join(options.parentDirectory ?? tmpdir(), 'strata-security-'));
+	setup.defer(() => rm(root, { recursive: true, force: true }));
+	const app = join(root, 'app');
 
-		owner.root = root;
-		owner.admit();
-		const app = join(root, 'app');
+	if (installedGenerator) {
+		await run(['bun', installedGenerator, 'app', ...flags], root, 60000);
+	} else {
+		const generation = {
+			projectName: 'security-acceptance',
+			targetDir: app,
+			flags: selected,
+			templateRoot: resolveTemplateRoot(),
+		};
 
-		const controlUrl = new URL(admin);
-
-		controlUrl.pathname = '/postgres';
-		owner.connectionAttempted = true;
-		const control = new SQL(postgresUrlOptions(controlUrl.href));
-
-		owner.postgres = control;
-
-		if (installedGenerator) {
-			await owner.runChild(['bun', installedGenerator, 'app', ...flags], root, 60000);
-		}
-
-		owner.admit();
-
-		if (!installedGenerator) {
-			const generation = {
-				projectName: 'security-acceptance',
-				targetDir: app,
-				flags: selected,
-				templateRoot: resolveTemplateRoot(),
-			};
-
-			if (options.reference === 'work-tracker') {
-				generateWorkTrackerProject(generation);
-			} else {
-				generateProject(generation);
-			}
-		}
-
-		owner.admit();
-		const install = (directory: string) =>
-			owner.runChild(['bun', 'install', '--prefer-offline'], directory, 30000);
-
-		if (checkout) {
-			await installOnCheckout(app, { checkout, install });
+		if (options.reference === 'work-tracker') {
+			generateWorkTrackerProject(generation);
 		} else {
-			const manifestPath = join(app, 'package.json');
-
-			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-			const samlPeer = JSON.parse(
-				await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
-			);
-
-			// This suite enables SAML at runtime; an external app must install its optional peer.
-			manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
-			useStrataPackage(manifest, await candidatePackage(root));
-			owner.admit();
-			await writeFile(manifestPath, JSON.stringify(manifest));
-			await install(app);
+			generateProject(generation);
 		}
+	}
 
-		owner.admit();
-		owner.database = 'attempted';
-		await control.unsafe(`CREATE DATABASE ${databaseName}`);
-		owner.database = 'acquired';
-		owner.admit();
-		admin.pathname = runtime.pathname = `/${databaseName}`;
+	const install = (directory: string) =>
+		run(['bun', 'install', '--prefer-offline'], directory, 30000);
 
-		if (options.runtimeRole === 'dedicated') {
-			const role = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
+	if (checkout) {
+		await installOnCheckout(app, { checkout, install });
+	} else {
+		const manifestPath = join(app, 'package.json');
 
-			const password = crypto.randomUUID().replaceAll('-', '');
+		const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
-			owner.role = role;
-			owner.admit();
-			owner.roleState = 'attempted';
-			await control.unsafe(
+		const samlPeer = JSON.parse(
+			await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
+		);
+
+		// This suite enables SAML at runtime; an external app must install its optional peer.
+		manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
+		useStrataPackage(manifest, await candidatePackage(root));
+		await writeFile(manifestPath, JSON.stringify(manifest));
+		await install(app);
+	}
+
+	const role = options.runtimeRole === 'dedicated' ? loginName('app') : undefined;
+
+	// Registered before the database, so that it is dropped after it.
+	if (role) {
+		setup.defer(() => dropLogin(role));
+	}
+
+	const database = await createFixtureDatabase(setup, 'generated', selected.workspaces);
+
+	const runtime = new URL(database.runtimeUrl);
+
+	if (role) {
+		const password = crypto.randomUUID().replaceAll('-', '');
+
+		const target = new SQL({ ...postgresUrlOptions(database.migrationUrl), max: 1 });
+
+		try {
+			await target.unsafe(
 				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
 			);
-			owner.roleState = 'acquired';
-			const target = new SQL({ ...postgresUrlOptions(admin.href), max: 1 });
+			const rls = selected.workspaces;
 
-			try {
-				const rls = selected.workspaces;
-
-				await grantPostgresAppRolePrivileges(target, {
-					database: databaseName,
-					role,
-					rls,
-					runtimeGrants: rls ? await generatedRuntimeGrants(app) : undefined,
-				});
-			} finally {
-				await target.close();
-			}
-			runtime.username = role;
-			runtime.password = password;
+			await grantPostgresAppRolePrivileges(target, {
+				database: database.name,
+				role,
+				rls,
+				runtimeGrants: rls ? await generatedRuntimeGrants(app) : undefined,
+			});
+		} finally {
+			await target.close();
 		}
-
-		const operationsUrl = selected.workspaces
-			? await owner.provisionOperationsRole(admin.href, runtime.href)
-			: undefined;
-
-		return {
-			app,
-			migrationUrl: admin.href,
-			runtimeUrl: runtime.href,
-			operationsUrl,
-			close: owner.close,
-		};
-	})();
-
-	try {
-		const fixture = await owner.observeSetup(setup);
-
-		owner.handoff();
-
-		return fixture;
-	} catch (error) {
-		return owner.failSetup(error);
+		runtime.username = role;
+		runtime.password = password;
 	}
+
+	const owned = setup.move();
+
+	return {
+		app,
+		migrationUrl: database.migrationUrl,
+		runtimeUrl: runtime.href,
+		operationsUrl: database.operationsUrl,
+		close: () => owned.disposeAsync(),
+	};
 }

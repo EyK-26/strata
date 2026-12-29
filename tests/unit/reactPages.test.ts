@@ -31,9 +31,16 @@ afterAll(async () => {
 	}
 });
 
-/** An application beside the fixtures, so that its pages resolve React and the framework. */
+/**
+ * An application inside the repository, so that its pages resolve React and the framework. It is
+ * under `.tmp`, which git and the type check pass over if a killed run leaves it.
+ */
 async function application(files: Record<string, string>): Promise<string> {
-	const root = await mkdtemp(join(FIXTURE, '../reactPages-'));
+	const temporary = join(import.meta.dir, '../.tmp');
+
+	await mkdir(temporary, { recursive: true });
+
+	const root = await mkdtemp(join(temporary, 'reactPages-'));
 
 	made.push(root);
 
@@ -309,7 +316,7 @@ export default function Boxes() {
 		await writeFile(
 			join(root, 'tsconfig.json'),
 			JSON.stringify({
-				extends: '../reactPages/tsconfig.json',
+				extends: join(FIXTURE, 'tsconfig.json'),
 				compilerOptions: {
 					paths: {
 						'@/*': ['./resources/js/*'],

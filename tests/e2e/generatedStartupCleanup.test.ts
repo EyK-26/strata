@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
-import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp.ts';
-import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../../helpers/startupProbe.ts';
+import { encryptionKeyring } from '../helpers/encryptionKeyring.ts';
+import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
+import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
 test('generated entrypoint retains native startup cause when provider close also fails', async () => {
 	const fixture = await createGeneratedSecurityApp(false, STARTUP_PROBE_OPTIONS);

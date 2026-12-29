@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { starterJourneyProfiles } from '../../helpers/starterJourneyProfiles';
+import { journeyProfiles } from '../helpers/starterJourneyProfiles';
 
-for (const profile of starterJourneyProfiles) {
+for (const profile of journeyProfiles) {
 	test(`starter journey ${profile.name}: signup, SMTP verification, reset, replay and credential revocation`, async () => {
 		const child = Bun.spawn(
 			[
 				process.execPath,
-				join(import.meta.dir, '../../../scripts/verify-starter-auth-journey.ts'),
+				join(import.meta.dir, '../../scripts/verify-starter-auth-journey.ts'),
 				profile.name,
 			],
 			{
-				cwd: join(import.meta.dir, '../../..'),
+				cwd: join(import.meta.dir, '../..'),
 				// Exercise the encrypted journey even on a host using the stock starter default.
 				env: { ...process.env },
 				stdout: 'inherit',

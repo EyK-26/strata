@@ -10,7 +10,7 @@ for (const workspaces of [false, true]) {
 				...(workspaces ? ['--workspaces'] : []),
 			],
 			{
-				cwd: join(import.meta.dir, '../../..'),
+				cwd: join(import.meta.dir, '../..'),
 				env: process.env,
 				stdout: 'inherit',
 				stderr: 'inherit',

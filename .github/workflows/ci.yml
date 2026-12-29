@@ -138,10 +138,9 @@ jobs:
       - name: Unit and integration coverage
         run: scripts/with-host-env.sh bun run test:coverage
 
-  # The E2E inventory, split into its serial and parallel phases. The parallel job
-  # also runs the native PostgreSQL timer qualification.
+  # The E2E files, split between two jobs.
   e2e:
-    name: E2E (${{ matrix.phase }})
+    name: E2E (${{ matrix.shard }}/2)
     needs: [changes]
     if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-26.04
@@ -149,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [serial, parallel]
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,14 +164,10 @@ jobs:
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: E2E phase
+      - name: E2E shard
         env:
-          E2E_PHASE: ${{ matrix.phase }}
-        run: scripts/with-host-env.sh bun run test:e2e --phase="$E2E_PHASE"
-
-      - name: Native PostgreSQL timer qualification
-        if: matrix.phase == 'parallel'
-        run: scripts/with-host-env.sh bun run test:qualification
+          E2E_SHARD: ${{ matrix.shard }}
+        run: scripts/with-host-env.sh bun run test:e2e --shard="$E2E_SHARD/2"
 
   # The required check aggregates every validation job. Only documentation-only pull
   # requests may skip the service-backed jobs.

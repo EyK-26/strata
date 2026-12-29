@@ -13,27 +13,6 @@ const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 
 const MANIFEST = join(ROOT, 'packages/strata-framework/package.json');
 
-type PackChild = ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
-
-/** A rejected exit observer leaves this exact packer/destination owned, not cleaned. */
-export class CandidatePackageOwnershipError extends AggregateError {
-	readonly disposition = 'unresolved';
-	readonly pid: number;
-	readonly #child: PackChild;
-	constructor(
-		errors: unknown[],
-		readonly destination: string,
-		child: PackChild,
-	) {
-		super(errors, 'Candidate pack termination is unconfirmed; destination retained.');
-		this.pid = child.pid;
-		this.#child = child;
-	}
-	requestStop(): void {
-		this.#child.kill('SIGTERM');
-	}
-}
-
 async function packCandidate(destination: string): Promise<string> {
 	const child = Bun.spawn(['npm', 'pack', '--silent', '--pack-destination', destination], {
 		cwd: join(ROOT, 'packages/strata-framework'),
@@ -43,54 +22,13 @@ async function packCandidate(destination: string): Promise<string> {
 		timeout: 30000,
 	});
 
-	// Packing may already be writing into a fixture directory: join exit and BOTH
-	// streams even if one observer fails before allowing its caller to remove it.
-	const stopErrors: unknown[] = [];
-
-	const exited = child.exited.catch((reason) => {
-		try {
-			child.kill('SIGTERM');
-		} catch (error) {
-			stopErrors.push(error);
-		}
-		throw reason;
-	});
-
-	const results = await Promise.allSettled([
+	const [stdout, stderr, exitCode] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
-		exited,
-	] as const);
+		child.exited,
+	]);
 
-	const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
-
-	errors.push(...stopErrors);
-	const [out, err, terminal] = results;
-
-	const stdout = out.status === 'fulfilled' ? out.value : '';
-
-	const stderr = err.status === 'fulfilled' ? err.value : '';
-
-	if (terminal.status === 'rejected') {
-		throw new CandidatePackageOwnershipError(errors, destination, child);
-	}
-
-	if (terminal.status === 'fulfilled') {
-		try {
-			assert.equal(terminal.value, 0, `Candidate pack failed: ${stdout}\n${stderr}`);
-		} catch (error) {
-			errors.push(error);
-		}
-	}
-
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, 'Candidate packing failed.');
-	}
-
+	assert.equal(exitCode, 0, `Candidate pack failed: ${stdout}\n${stderr}`);
 	const file = stdout.trim().split('\n').at(-1);
 
 	assert.ok(file && file === basename(file) && file.endsWith('.tgz'), 'Invalid tarball');

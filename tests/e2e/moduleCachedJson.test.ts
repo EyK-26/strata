@@ -5,13 +5,13 @@ test('installed module cached reads: cache, ETag, invalidation and failure recov
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../../scripts/verify-starter-resource.ts'),
+			join(import.meta.dir, '../../scripts/verify-starter-resource.ts'),
 			'--auth=cookie',
 			'--with-web',
 			'--cached-json',
 		],
 		{
-			cwd: join(import.meta.dir, '../../..'),
+			cwd: join(import.meta.dir, '../..'),
 			env: process.env,
 			stdout: 'inherit',
 			stderr: 'inherit',

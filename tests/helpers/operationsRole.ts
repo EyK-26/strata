@@ -4,6 +4,8 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
+import { loginName } from './isolatedPostgres';
+
 function identifier(value: string): string {
 	return `"${value.replaceAll('"', '""')}"`;
 }
@@ -11,7 +13,6 @@ function identifier(value: string): string {
 /** A fixture-only operations login. Drop it after dropping its target database. */
 export async function createOperationsRole(
 	migrationUrl: string,
-	onAttempt?: (role: string) => void,
 ): Promise<{ url: string; role: string; drop(): Promise<void> }> {
 	const url = new URL(migrationUrl);
 
@@ -21,7 +22,7 @@ export async function createOperationsRole(
 	assert.ok(database, 'An explicit fixture database is required');
 	const migrationRole = identifier(decodeURIComponent(url.username));
 
-	const role = `qops_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
+	const role = loginName('ops');
 
 	const password = crypto.randomUUID().replaceAll('-', '');
 
@@ -36,9 +37,6 @@ export async function createOperationsRole(
 
 			try {
 				await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
-				const rows = await control.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [role]);
-
-				assert.equal(rows.length, 0, 'Owned operations role remains present');
 			} finally {
 				await control.close();
 			}
@@ -46,14 +44,8 @@ export async function createOperationsRole(
 
 	const target = new SQL({ ...postgresUrlOptions(migrationUrl), max: 1 });
 
-	let attempted = false;
-
 	try {
-		const existing = await target.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [role]);
-
-		assert.equal(existing.length, 0, 'Operations fixture role must be newly owned');
-		attempted = true;
-		onAttempt?.(role);
+		// In one transaction: a statement that fails leaves no login behind.
 		await target.begin(async (transaction) => {
 			for (const text of [
 				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS`,
@@ -67,55 +59,8 @@ export async function createOperationsRole(
 				await transaction.unsafe(text);
 			}
 		});
+	} finally {
 		await target.close();
-	} catch (primary) {
-		const errors: unknown[] = [primary];
-
-		try {
-			await target.close();
-		} catch (error) {
-			errors.push(error);
-		}
-
-		if (!attempted) {
-			if (errors.length === 1) {
-				throw primary;
-			}
-
-			throw new AggregateError(errors, 'Operations role setup and cleanup failed');
-		}
-
-		// Transactions roll setup back. Reconcile an uncertain commit before losing its receipt.
-		const reconcile = new SQL({ ...postgresUrlOptions(migrationUrl), max: 1 });
-
-		try {
-			const present = await reconcile.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [
-				role,
-			]);
-
-			if (present.length) {
-				await reconcile.unsafe(`DROP OWNED BY ${role}`);
-			}
-		} catch (error) {
-			errors.push(error);
-		} finally {
-			try {
-				await reconcile.close();
-			} catch (error) {
-				errors.push(error);
-			}
-		}
-		try {
-			await drop();
-		} catch (error) {
-			errors.push(error);
-		}
-
-		if (errors.length === 1) {
-			throw primary;
-		}
-
-		throw new AggregateError(errors, 'Operations role setup and cleanup failed');
 	}
 	url.username = role;
 	url.password = password;

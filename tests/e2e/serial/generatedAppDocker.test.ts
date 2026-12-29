@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 test('a generated app builds its Dockerfile, migrates and serves through the Compose prod profile', async () => {
 	const child = Bun.spawn([process.execPath, 'scripts/verify-generated-app-docker.ts'], {
-		cwd: join(import.meta.dir, '../..'),
+		cwd: join(import.meta.dir, '../../..'),
 		env: process.env,
 		stdout: 'inherit',
 		stderr: 'inherit',

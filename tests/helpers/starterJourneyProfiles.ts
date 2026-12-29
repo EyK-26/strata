@@ -39,4 +39,7 @@ export const starterJourneyProfiles = [
 	},
 ] as const;
 
-export const starterResetRaceProfiles = starterJourneyProfiles.map(({ name }) => name);
+/** The two that run as account journeys against a real mail server. */
+export const journeyProfiles = starterJourneyProfiles.filter(
+	({ name }) => name === 'api-token-none' || name === 'react-cookie-token-rls',
+);

@@ -5,74 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { candidatePackage } from '../../scripts/candidate-packages';
-import {
-	assertE2eFilesExecuted,
-	e2eTestPlan,
-	e2eTestSummary,
-	selectE2ePhase,
-} from '../../scripts/e2e-test-plan';
-import { testWorkerCount } from '../../scripts/run-tests';
+import { parallelTestArguments, testWorkerCount } from '../../scripts/run-tests';
 
 describe('test execution harness contracts', () => {
-	test('runs the files of the parallel directory side by side and every other file serially', () => {
-		const files = [
-			'tests/e2e/parallel/generatedRuntime.test.ts',
-			'tests/e2e/newContract.test.ts',
-			'tests/e2e/otherContract.test.ts',
-		] as const;
-
-		const plan = e2eTestPlan(files);
-
-		expect(plan.parallel).toEqual([files[0]]);
-		expect(plan.serial).toEqual(files.slice(1));
-		expect([...plan.serial, ...plan.parallel].sort()).toEqual([...files].sort());
-	});
-	test('rejects duplicate and missing discovery rather than silently dropping files', () => {
-		expect(() => e2eTestPlan([])).toThrow();
-		expect(() => e2eTestPlan(['tests/e2e/example.test.ts', 'tests/e2e/example.test.ts'])).toThrow();
-	});
-	test('requires native execution reports, rejecting missing and duplicate suites/cases', () => {
-		const file = 'tests/e2e/example.test.ts';
-
-		const suite = `<testsuite file="${file}" tests="1" assertions="1" failures="0" skipped="0"><testcase name="a" /></testsuite>`;
-
-		const report = (body: string, tests = 1) =>
-			`<testsuites tests="${tests}" assertions="${tests}" failures="0" skipped="0">${body}</testsuites>`;
-
-		expect(() => assertE2eFilesExecuted(report(suite), [file])).not.toThrow();
-		expect(() => assertE2eFilesExecuted(report('', 0), [file])).toThrow();
-		expect(() => assertE2eFilesExecuted(report(suite + suite, 2), [file])).toThrow();
-		expect(() =>
-			assertE2eFilesExecuted(report(suite.replace('<testcase name="a" />', '')), [file]),
-		).toThrow();
-		const duplicate = suite
-			.replace('tests="1" assertions="1"', 'tests="2" assertions="2"')
-			.replace('<testcase name="a" />', '<testcase name="a" /><testcase name="a" />');
-
-		expect(() => assertE2eFilesExecuted(report(duplicate, 2), [file])).toThrow();
-		const grouped = suite
-			.replace('tests="1" assertions="1"', 'tests="2" assertions="2"')
-			.replace(
-				'</testsuite>',
-				`<testsuite name="nested group" tests="1" assertions="1" failures="0" skipped="0"><testcase name="a" /></testsuite></testsuite>`,
-			);
-
-		expect(assertE2eFilesExecuted(report(grouped, 2), [file])).toEqual({
-			pass: 2,
-			fail: 0,
-			skip: 0,
-			assertions: 2,
-		});
-	});
-	test('aggregates native assertion summaries without treating missing output as a pass', () => {
-		expect(e2eTestSummary(' 3 pass\n 0 fail\n 4 expect() calls\n')).toEqual({
-			pass: 3,
-			fail: 0,
-			skip: 0,
-			assertions: 4,
-		});
-		expect(() => e2eTestSummary(' 0 fail\n')).toThrow();
-	});
 	test('the worker count defaults to four and refuses what is not a positive number', () => {
 		for (const count of ['1', '2', '4', '16']) {
 			expect(testWorkerCount(count)).toBe(Number(count));
@@ -81,6 +16,14 @@ describe('test execution harness contracts', () => {
 		for (const count of ['0', '2x', '', '-1', '1.5']) {
 			expect(() => testWorkerCount(count)).toThrow('STRATA_TEST_WORKERS');
 		}
+	});
+	test('a sharded run is split without recorded durations', () => {
+		const recorded = (args: string[]) =>
+			parallelTestArguments(args).some((arg) => arg.includes('timings'));
+
+		expect(recorded(['--isolate', 'tests/unit'])).toBe(true);
+		expect(recorded(['--shard=1/2'])).toBe(false);
+		expect(recorded(['--isolate', '--shard', '2/2'])).toBe(false);
 	});
 	test('a signal to the test runner stops its workers', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-run-tests-'));
@@ -201,6 +144,26 @@ async function withArchive(
 	}
 }
 
+describe('the e2e runner', () => {
+	test('a named file that does not exist fails the command, whatever else is named', () => {
+		const root = join(import.meta.dir, '../..');
+
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				'scripts/run-e2e.ts',
+				'tests/e2e/reactPages.test.ts',
+				'tests/e2e/missing.test.ts',
+			],
+			{ cwd: root, stdout: 'pipe', stderr: 'pipe', timeout: 30_000 },
+		);
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr.toString()).toContain('No such test file');
+		expect(result.stderr.toString()).toContain('missing.test.ts');
+	});
+});
+
 describe('run-scoped candidate archives', () => {
 	test('reuses the same verified bytes for independent consumers', async () => {
 		await withArchive(async (directory) => {
@@ -227,75 +190,5 @@ describe('run-scoped candidate archives', () => {
 			await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
 			await expect(candidatePackage(directory)).rejects.toThrow('another checkout');
 		});
-	});
-});
-
-describe('mandatory E2E CI phases', () => {
-	test('the serial and isolated phases execute every real file exactly once', () => {
-		const files = Array.from(
-			new Bun.Glob('tests/e2e/**/*').scanSync(join(import.meta.dir, '../..')),
-		)
-			.filter((file) => /(?:\.|_)(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
-			.sort();
-
-		const plan = e2eTestPlan(files);
-
-		const selected = [
-			selectE2ePhase(plan, ['--phase=serial']),
-			selectE2ePhase(plan, ['--phase=parallel']),
-		];
-
-		const actual = selected.flatMap((phase) => [...phase.serial, ...phase.parallel]);
-
-		expect(actual.sort()).toEqual(files);
-		expect(new Set(actual).size).toBe(files.length);
-		expect(selectE2ePhase(plan, [])).toEqual(plan);
-		expect(selectE2ePhase(plan, ['--phase=all'])).toEqual(plan);
-	});
-
-	test('new serial files stay mandatory and the order does not depend on discovery', () => {
-		const serial = ['tests/e2e/z-new.test.ts', 'tests/e2e/a-new.test.ts'];
-
-		const parallel = ['tests/e2e/parallel/generatedRuntime.test.ts'];
-
-		const expected = {
-			serial: ['tests/e2e/a-new.test.ts', 'tests/e2e/z-new.test.ts'],
-			parallel: [],
-		};
-
-		expect(selectE2ePhase({ serial, parallel }, ['--phase=serial'])).toEqual(expected);
-		expect(selectE2ePhase({ serial: [...serial].reverse(), parallel }, ['--phase=serial'])).toEqual(
-			expected,
-		);
-	});
-
-	test.each([
-		'--phase=missing',
-		'--unknown',
-		'--phase=serial --phase=serial',
-		'--phase=serial --phase=parallel',
-		'--phase=serial --shard=1/2',
-	])('rejects invalid CI phase selection: %s', (flags) => {
-		expect(() =>
-			selectE2ePhase(
-				{
-					serial: ['tests/e2e/new.test.ts'],
-					parallel: ['tests/e2e/parallel/generatedRuntime.test.ts'],
-				},
-				flags.split(' '),
-			),
-		).toThrow();
-	});
-
-	test('an empty selected phase fails rather than reporting a vacuous pass', () => {
-		expect(() =>
-			selectE2ePhase(
-				{
-					serial: ['tests/e2e/new.test.ts'],
-					parallel: [],
-				},
-				['--phase=parallel'],
-			),
-		).toThrow('Selected E2E phase is empty');
 	});
 });

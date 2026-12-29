@@ -9,6 +9,7 @@ import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { awaitReady } from '../tests/helpers/awaitReady';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
+import { createIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 import { csrfCookieValue, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { publicAuthFlags } from '../tests/helpers/starterFixture';
 
@@ -375,22 +376,18 @@ async function runGeneratedTest(
 ) {
 	assert.ok(fixture.operationsUrl);
 
-	// A second test database beside the fixture's, within the length the test tools accept.
-	const database = `${new URL(fixture.migrationUrl).pathname.slice(1)}_2`;
+	// A second test database beside the fixture's.
+	const database = await createIsolatedPostgres('resource');
 
 	const target = (url: string) => {
 		const selected = new URL(url);
 
-		selected.pathname = `/${database}`;
+		selected.pathname = `/${database.name}`;
 
 		return selected.href;
 	};
 
-	const control = new SQL(postgresUrlOptions(fixture.migrationUrl));
-
 	try {
-		await control.unsafe(`CREATE DATABASE ${database}`);
-
 		const testDatabases = {
 			...env,
 			APP_ENV: 'local',
@@ -424,11 +421,7 @@ async function runGeneratedTest(
 			await testDatabase.close();
 		}
 	} finally {
-		try {
-			await control.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-		} finally {
-			await control.close();
-		}
+		await database.drop();
 	}
 }
 

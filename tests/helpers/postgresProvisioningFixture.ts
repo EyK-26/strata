@@ -3,6 +3,8 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlLiteral } from '../../src/core/workspace/postgresAppRole.ts';
 
+import { databaseName, loginName } from './isolatedPostgres';
+
 export async function postgresIdentity(sql: Pick<SQL, 'unsafe'>) {
 	const [identity] = await sql.unsafe(`SELECT current_database() AS database,
     session_user, current_user, current_setting('server_version_num')::int AS version,
@@ -87,15 +89,14 @@ export async function withPostgresProvisioningFixture<T>(
 	base.pathname = '/postgres';
 	const control = new SQL({ ...postgresUrlOptions(base.href), max: 1 });
 
-	const suffix = crypto.randomUUID().replaceAll('-', '');
+	// Names that the sweep of isolatedPostgres recognises, should this process be killed.
+	const databases = [databaseName('perm_a'), databaseName('perm_b')] as const;
 
-	const databases = [`strata_perm_a_${suffix}`, `strata_perm_b_${suffix}`] as const;
+	const ownerRole = loginName('perm_owner');
 
-	const ownerRole = `strata_perm_owner_${suffix}`;
+	const creatorRole = loginName('perm_creator');
 
-	const creatorRole = `strata_perm_creator_${suffix}`;
-
-	const runtimeRole = `strata_perm_app_${suffix}`;
+	const runtimeRole = loginName('perm_app');
 
 	const password = `Owned-${crypto.randomUUID()}`;
 
@@ -106,7 +107,7 @@ export async function withPostgresProvisioningFixture<T>(
 	const clients: SQL[] = [];
 
 	function ownRole(name: string) {
-		if (!/^[a-z_][a-z0-9_]*$/.test(name) || !name.includes(suffix)) {
+		if (!/^[a-z_][a-z0-9_]*$/.test(name) || !name.includes(`_${process.pid}_`)) {
 			throw new Error('Role does not belong to this fixture.');
 		}
 

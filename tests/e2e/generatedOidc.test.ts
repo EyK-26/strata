@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('generated SAML with workspaces: installed ACS persists sessions and SQL replay', async () => {
+test('generated OIDC with workspaces: installed packages complete a real HTTP handshake', async () => {
 	const child = Bun.spawn(
-		[process.execPath, join(import.meta.dir, '../../../scripts/verify-generated-saml.ts')],
+		[process.execPath, join(import.meta.dir, '../../scripts/verify-generated-oidc.ts')],
 		{
-			cwd: join(import.meta.dir, '../../..'),
+			cwd: join(import.meta.dir, '../..'),
 			env: process.env,
 			stdout: 'inherit',
 			stderr: 'inherit',

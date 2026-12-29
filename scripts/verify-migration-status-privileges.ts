@@ -4,6 +4,7 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
+import { loginName } from '../tests/helpers/isolatedPostgres';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 const fixture = await createGeneratedSecurityApp(true, [
@@ -21,7 +22,7 @@ const control = new SQL({
 	max: 1,
 });
 
-const readerName = `status_reader_${crypto.randomUUID().replaceAll('-', '')}`;
+const readerName = loginName('status_reader');
 
 const readerPassword = crypto.randomUUID();
 

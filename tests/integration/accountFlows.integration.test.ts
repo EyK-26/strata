@@ -321,6 +321,11 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 				email_verified_at: verified ? new Date() : null,
 			});
 
+			await admin.unsafe(`UPDATE users SET mfa_recovery_codes = 'kept' WHERE id = $1`, [
+				account.id,
+			]);
+			const before = await userRow(account.id);
+
 			mails.length = 0;
 			await run((ports) =>
 				flows.requestPasswordReset(ports, request(), account.email, { link: '/reset-password' }),
@@ -343,7 +348,8 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			expect(after.email_verified_at).not.toBeNull();
 			// Reading a mailbox does not stand in for the authenticator.
 			expect(after.mfa_enabled).toBe(true);
-			expect(after.mfa_secret).not.toBeNull();
+			expect(after.mfa_secret).toBe(before.mfa_secret);
+			expect(after.mfa_recovery_codes).toBe(before.mfa_recovery_codes);
 		}
 	});
 

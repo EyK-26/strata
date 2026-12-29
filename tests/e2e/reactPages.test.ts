@@ -66,8 +66,13 @@ beforeAll(async () => {
 
 	finish = done.resolve;
 	running = withPostgresProvisioningFixture(async (fixture) => {
-		// Beside the fixture, so that its pages resolve React; the pages themselves are linked.
-		const root = await mkdtemp(resolve(import.meta.dir, '../fixtures/reactPages-'));
+		// Inside the repository, so that its pages resolve React; the pages themselves are linked.
+		// Under `.tmp`, which git and the type check pass over if a killed run leaves it.
+		const temporary = resolve(import.meta.dir, '../.tmp');
+
+		await mkdir(temporary, { recursive: true });
+
+		const root = await mkdtemp(join(temporary, 'reactPages-'));
 
 		const migrations = join(root, 'src/db/migrations');
 

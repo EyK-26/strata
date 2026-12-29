@@ -5,8 +5,11 @@
  * Each database is created from `template0` on the server that `MIGRATION_DATABASE_URL` names,
  * and its name ends in `_test`. Call `drop()`, use
  * `withIsolatedPostgres`, or tie it to an application with `isolatedPostgresProvider`. A test
- * that kills a child calls `dropAbandonedPostgres` once it has exited; what a killed run leaves
- * behind is dropped by the next process that creates a database.
+ * that kills a child calls `dropAbandonedPostgres` once it has exited.
+ *
+ * Every database and login a fixture creates carries the creator's process id in its name, so
+ * what a killed run leaves behind is dropped by the next process that creates a database. A
+ * name without one is never touched.
  */
 import { SQL } from 'bun';
 
@@ -23,8 +26,30 @@ interface IsolatedPostgres {
 
 const LABEL = /^[a-z][a-z0-9_]{0,23}$/;
 
-/** Names this helper creates; the creator's PID lets a later run drop what a killed one left. */
-const ISOLATED_NAME = /^strata_[a-z][a-z0-9_]*_(\d+)_[0-9a-f]{12}_test$/;
+/** A database, or a copy the test harness made of it (`_w<n>`). */
+const FIXTURE_DATABASE = /^strata_[a-z][a-z0-9_]*_(\d+)_[0-9a-f]{12}_test(?:_w\d+)?$/;
+
+const FIXTURE_LOGIN = /^strata_[a-z][a-z0-9_]*_(\d+)_[0-9a-f]{12}_login$/;
+
+function fixtureName(label: string, kind: 'test' | 'login'): string {
+	if (!LABEL.test(label)) {
+		throw new Error(`Isolated database label "${label}" must match ${LABEL}.`);
+	}
+
+	const random = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+
+	return `strata_${label}_${process.pid}_${random}_${kind}`;
+}
+
+/** A name for a database a fixture creates itself: `strata_<label>_<pid>_<random>_test`. */
+function databaseName(label: string): string {
+	return fixtureName(label, 'test');
+}
+
+/** A name for a login a fixture creates, which the sweep drops like its databases. */
+function loginName(label: string): string {
+	return fixtureName(label, 'login');
+}
 
 function alive(pid: number): boolean {
 	try {
@@ -39,19 +64,49 @@ function alive(pid: number): boolean {
 
 let swept: Promise<void> | undefined;
 
-/** Drops databases whose creating process has exited without dropping them (a killed child). */
+/** The names that match, of those whose creating process has exited. */
+function abandoned(names: readonly string[], pattern: RegExp): string[] {
+	return names.filter((name) => {
+		const pid = Number(pattern.exec(name)?.[1]);
+
+		return Number.isSafeInteger(pid) && pid > 0 && !alive(pid);
+	});
+}
+
+/** Drops what a process left that exited without dropping it (a killed run). */
 function sweepAbandoned(sql: SQL): Promise<void> {
 	swept ??= (async () => {
-		const rows: Array<{ datname: string }> = await sql.unsafe(
-			"SELECT datname FROM pg_database WHERE datname LIKE 'strata\\_%\\_test'",
+		// Another process may be dropping the same leftover, and a login may still hold rights
+		// in a database that is in use: what remains is for a later sweep.
+		const drop = async (statement: string) => {
+			try {
+				await sql.unsafe(statement);
+			} catch (error) {
+				console.warn(`Left for a later sweep: ${statement}: ${error}`);
+			}
+		};
+
+		const databases: Array<{ name: string }> = await sql.unsafe(
+			"SELECT datname AS name FROM pg_database WHERE datname LIKE 'strata\\_%'",
 		);
 
-		for (const { datname } of rows) {
-			const pid = Number(ISOLATED_NAME.exec(datname)?.[1]);
+		for (const name of abandoned(
+			databases.map((row) => row.name),
+			FIXTURE_DATABASE,
+		)) {
+			await drop(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+		}
 
-			if (Number.isSafeInteger(pid) && pid > 0 && !alive(pid)) {
-				await sql.unsafe(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`);
-			}
+		// After the databases, in which the logins hold their rights.
+		const logins: Array<{ name: string }> = await sql.unsafe(
+			"SELECT rolname AS name FROM pg_roles WHERE rolname LIKE 'strata\\_%'",
+		);
+
+		for (const name of abandoned(
+			logins.map((row) => row.name),
+			FIXTURE_LOGIN,
+		)) {
+			await drop(`DROP ROLE IF EXISTS ${name}`);
 		}
 	})();
 
@@ -97,13 +152,7 @@ async function dropAbandonedPostgres(): Promise<void> {
 
 /** Creates an empty database for one test. `label` names it in `pg_database` for debugging. */
 async function createIsolatedPostgres(label = 'isolated'): Promise<IsolatedPostgres> {
-	if (!LABEL.test(label)) {
-		throw new Error(`Isolated database label "${label}" must match ${LABEL}.`);
-	}
-
-	const random = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
-
-	const name = `strata_${label}_${process.pid}_${random}_test`;
+	const name = databaseName(label);
 
 	// A previous app boot may have replaced process.env since the control pool opened.
 	const { sql, url: endpoint } = control();
@@ -271,9 +320,11 @@ export {
 	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
 	createIsolatedPostgresDatabases,
+	databaseName,
 	dropAbandonedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	loginName,
 	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 	withIsolatedPostgres,

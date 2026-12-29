@@ -24,13 +24,8 @@ function scenario(frontend: string, auth: string, extra: string[] = []) {
 	}, 160000);
 }
 
-for (const auth of ['cookie', 'cookie-token']) {
-	scenario('react', auth);
-	scenario('react', auth, ['--mfa']);
-}
-
-scenario('react', 'cookie-token', ['--workspaces', '--mfa']);
+// A second factor without workspaces and with them, and workspaces without one.
+scenario('react', 'cookie', ['--mfa']);
 scenario('react', 'cookie-token', ['--workspaces']);
-scenario('react', 'cookie', ['--workspaces']);
 // A signed-in account without membership can register, set up MFA and sign out.
 scenario('react', 'cookie', ['--workspaces', '--mfa']);

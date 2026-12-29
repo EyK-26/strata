@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { withProductionRedis } from '../../helpers/productionRedis';
+import { withProductionRedis } from '../helpers/productionRedis';
 
 // Keep cwd/env/module/SQL registries isolated from the security suite. The child
 // verifier owns the generated install, CLI server, database and their cleanup.
@@ -14,7 +14,7 @@ for (const [name, flags] of [
 	],
 ] as const) {
 	test(`generated-runtime: ${name}`, async () => {
-		const repoRoot = join(import.meta.dir, '../../..');
+		const repoRoot = join(import.meta.dir, '../..');
 
 		const verify = async (env: NodeJS.ProcessEnv) => {
 			const child = Bun.spawn(

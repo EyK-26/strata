@@ -55,9 +55,9 @@ beforeAll(async () => {
 		none: [],
 		redis: ['redis'],
 		migration: [migration],
-		booted: [operations, runtime, 'redis'],
-		migrate: [operations, runtime, migration],
-		everything: [operations, runtime, migration, 'redis'],
+		booted: [...[operations, runtime].sort(), 'redis'],
+		migrate: [operations, runtime, migration].sort(),
+		everything: [...[operations, runtime, migration].sort(), 'redis'],
 	};
 });
 

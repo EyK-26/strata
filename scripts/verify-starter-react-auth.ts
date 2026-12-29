@@ -37,6 +37,7 @@ const {
 
 assert.ok(auth === 'cookie' || auth === 'cookie-token');
 assert.equal(frontend, 'react');
+assert.ok(mfa || workspaces, 'A scenario without a second factor runs with workspaces.');
 
 const fixture = await createGeneratedSecurityApp(
 	workspaces,
@@ -282,11 +283,11 @@ import type {Database} from '@getstrata/framework/database';
 import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${workspaces ? ',workspace:{id:1}' : ''}};
+const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'},workspace:{id:1}};
 let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
- await app.invoke(envelope,async({database${workspaces ? ',policy' : ''}})=>{
+ await app.invoke(envelope,async({database,policy})=>{
   const mutate=async(selected:Database)=>{
    const user=await selected.model(User).where({email:'demo@example.com'}).first();assert.ok(user,'Missing fixture user');
    const active=process.argv.includes('--active');
@@ -294,7 +295,7 @@ try{
    const saved=await selected.model(User).where({id:user.get('id')}).first();
    assert.equal(saved?.get('is_active'),active);
   };
-  await ${workspaces ? "policy.run(database,{kind:'identifier',identifier:'demo@example.com'},mutate)" : 'mutate(database)'};
+  await policy.run(database,{kind:'identifier',identifier:'demo@example.com'},mutate);
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'React account state probe complete'});if(!stopped.successful)throw new Error('React account owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}

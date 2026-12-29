@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
-import { bootOnFreePort } from '../helpers/freePort';
+import { unusedPort } from '../helpers/freePort';
 import { createIsolatedPostgresDatabases } from '../helpers/isolatedPostgres';
 
 const ROOT = resolve(import.meta.dir, '../..');
@@ -137,17 +137,17 @@ test('the getting-started guide works as written', async () => {
 		} else if (words[0] === 'docker') {
 			// The test's PostgreSQL server stands in for the Compose service.
 		} else if (line === 'bun run dev') {
-			const started = await bootOnFreePort(async (port) => {
-				await configure(port);
-				server = Bun.spawn([process.execPath, 'run', 'dev'], {
-					cwd: directory,
-					env,
-					stdout: 'ignore',
-					stderr: 'inherit',
-				});
-			});
+			// Chosen as the server starts, so that nothing else has had time to take it.
+			const port = unusedPort();
 
-			origin = started.origin;
+			await configure(port);
+			server = Bun.spawn([process.execPath, 'run', 'dev'], {
+				cwd: directory,
+				env,
+				stdout: 'ignore',
+				stderr: 'inherit',
+			});
+			origin = `http://127.0.0.1:${port}`;
 			await ready();
 		} else {
 			if (line === 'bun run db:migrate' && !server) {

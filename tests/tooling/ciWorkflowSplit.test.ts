@@ -1,9 +1,8 @@
 /**
- * Invariants of the CI, Security and Release workflows. Job layouts and step lists may change
- * freely; these rules may not.
+ * Invariants of the workflows. Job layouts and step lists may change freely; these rules may not.
  */
 import { describe, expect, test } from 'bun:test';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Step {
@@ -68,22 +67,29 @@ test.each(WORKFLOWS)('%s: every job has a timeout and every need names a job', a
 	}
 });
 
-test('actions are pinned by commit, or are this repository’s own composite action', async () => {
+test('every workflow pins its actions by commit and checks out without keeping credentials', async () => {
+	const names = await readdir(join(root, '.github/workflows'));
+
 	const steps = [
-		...(await Promise.all(WORKFLOWS.map(workflow))).flatMap((config) =>
+		...(await Promise.all(names.map(workflow))).flatMap((config) =>
 			Object.values(config.jobs).flatMap((job) => job.steps),
 		),
 		...(await setupAction()).runs.steps,
 	];
 
-	for (const { uses } of steps) {
+	for (const { uses, with: options } of steps) {
 		if (uses !== undefined) {
+			// Or this repository's own composite action.
 			expect(uses).toMatch(/^(?:[\w-]+\/[\w-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/);
+		}
+
+		if (uses?.startsWith('actions/checkout@')) {
+			expect(options?.['persist-credentials']).toBe(false);
 		}
 	}
 });
 
-test('PR workflows have read-only checkout authority and no optional checks', async () => {
+test('PR workflows have read-only authority and no optional checks', async () => {
 	for (const name of ['ci.yml', 'security.yml']) {
 		const config = await workflow(name);
 
@@ -93,10 +99,6 @@ test('PR workflows have read-only checkout authority and no optional checks', as
 			expect(job['continue-on-error']).not.toBe(true);
 			for (const step of job.steps) {
 				expect(step['continue-on-error']).not.toBe(true);
-
-				if (step.uses?.startsWith('actions/checkout@')) {
-					expect(step.with?.['persist-credentials']).toBe(false);
-				}
 			}
 		}
 	}
@@ -173,7 +175,6 @@ test('each suite runs exactly once per CI run', async () => {
 		'bun run smoke:extras',
 		'bun run test:coverage',
 		'bun run test:e2e',
-		'bun run test:qualification',
 	]) {
 		expect({ suite, runs: commands.split(suite).length - 1 }).toEqual({ suite, runs: 1 });
 	}
@@ -186,14 +187,6 @@ test('the security job scans secrets, dependencies and repository patterns', asy
 	expect(steps.map((step) => step.run)).toEqual(
 		expect.arrayContaining(['bun audit', 'sh scripts/security-scan.sh']),
 	);
-});
-
-test('coverage spans the unit and integration suites and leaves qualification out', async () => {
-	const source = await readFile(join(root, 'scripts/assert-core-coverage.ts'), 'utf8');
-
-	expect(source).toContain("'tests/unit'");
-	expect(source).toContain("'tests/integration'");
-	expect(source).not.toContain('qualification');
 });
 
 test('only pull request runs are replaced by newer pushes', async () => {

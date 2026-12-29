@@ -6,10 +6,10 @@ import { join } from 'node:path';
 
 import type { Browser } from 'playwright';
 
-import { bootGeneratedApp } from '../../../scripts/generated-app';
-import { launchChromium } from '../../../scripts/playwright-chromium';
-import { encryptionKeyring } from '../../helpers/encryptionKeyring';
-import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp';
+import { bootGeneratedApp } from '../../scripts/generated-app';
+import { launchChromium } from '../../scripts/playwright-chromium';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 const MODULE = `import type { AppModule } from '@getstrata/framework/application';
 import { defineRoutes, post } from '@getstrata/framework/routes';

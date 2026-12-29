@@ -20,20 +20,17 @@ import { parseFlags } from '../packages/create-strata/src/flags.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate';
 import { createBunSqlPool } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
+import { createFixtureDatabase } from '../tests/helpers/fixtureDatabase';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
 import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
-import {
-	createStarterPairwiseDatabase,
-	starterLocalFixtureUrl,
-} from '../tests/helpers/starterPairwiseDatabase';
 import {
 	createStarterPairwiseInventory,
 	starterInstallProfiles,
 } from '../tests/helpers/starterPairwiseProfiles';
 
-import { candidatePackage, useStrataPackage } from './candidate-packages';
+import { collectSpawnOutput } from './bun-test-output';
+import { candidatePackage, prepareCandidatePackages, useStrataPackage } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
-import { StarterQualificationRoot } from './starter-qualification-root';
 
 const inventory = createStarterPairwiseInventory();
 
@@ -89,8 +86,6 @@ const SCAFFOLDS: readonly (readonly string[])[] = [
 
 const root = await mkdtemp(join(tmpdir(), 'strata-pairwise-'));
 
-const rootOwner = new StarterQualificationRoot(root);
-
 const compileOnly = process.argv.includes('--compile-only');
 
 const records: Array<{ name: string; stages: Record<string, string>; error?: string }> = [];
@@ -100,8 +95,6 @@ const runtimeEnv = installerEnvironment();
 const children = new Set<ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>>();
 
 let stopping = false;
-
-let unresolvedChild = false;
 
 const terminate = () => {
 	stopping = true;
@@ -141,35 +134,12 @@ async function run(
 	});
 
 	children.add(child);
-	const results = await Promise.allSettled([
-		child.exited,
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-	] as const);
+	const { exitCode, output } = await collectSpawnOutput(child);
 
-	const [terminal, out, err] = results;
+	children.delete(child);
+	assert.equal(exitCode, 0, `${args.slice(0, 3).join(' ')}: ${output}`);
 
-	if (terminal.status === 'fulfilled') {
-		children.delete(child);
-	} else {
-		unresolvedChild = true;
-		child.kill('SIGTERM');
-	}
-
-	const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
-
-	if (errors.length) {
-		throw new AggregateError(errors, 'Profile command observation failed');
-	}
-
-	assert.ok(terminal.status === 'fulfilled');
-	const stdout = out.status === 'fulfilled' ? out.value : '';
-
-	const stderr = err.status === 'fulfilled' ? err.value : '';
-
-	assert.equal(terminal.value, 0, `${args.slice(0, 3).join(' ')}: ${stdout}\n${stderr}`);
-
-	return stdout + stderr;
+	return output;
 }
 
 async function strata(app: string, args: readonly string[]) {
@@ -190,13 +160,13 @@ async function scaffold(app: string, react: boolean): Promise<void> {
 
 try {
 	if (!compileOnly) {
-		starterLocalFixtureUrl(process.env.REDIS_URL, ['redis:', 'rediss:']);
+		assert.ok(process.env.REDIS_URL, 'Booting the profiles needs REDIS_URL.');
 	}
 
 	const archives = join(root, 'archives');
 
 	await mkdir(archives);
-	await rootOwner.prepare(archives);
+	await prepareCandidatePackages(archives);
 	process.env.STRATA_TEST_PACKAGE_DIR = archives;
 	const installs = new Map<string, string>();
 
@@ -328,12 +298,15 @@ try {
 
 					const { app, record } = item;
 
-					const databases: Awaited<ReturnType<typeof createStarterPairwiseDatabase>>[] = [];
+					const databases = new AsyncDisposableStack();
 
 					try {
-						const fixture = await createStarterPairwiseDatabase(item.profile.flags.workspaces);
+						const fixture = await createFixtureDatabase(
+							databases,
+							'pairwise',
+							item.profile.flags.workspaces,
+						);
 
-						databases.push(fixture);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {
@@ -395,9 +368,12 @@ try {
 						record.stages.boot = 'pass';
 
 						// The generated tests migrate their own database and run on a copy of it.
-						const test = await createStarterPairwiseDatabase(item.profile.flags.workspaces);
+						const test = await createFixtureDatabase(
+							databases,
+							'pairwise_tests',
+							item.profile.flags.workspaces,
+						);
 
-						databases.push(test);
 						const testing = {
 							...env,
 							TEST_DATABASE_URL: test.runtimeUrl,
@@ -447,23 +423,14 @@ try {
 
 						(record as (typeof records)[number]).error = String(error);
 					} finally {
-						for (const fixture of databases.reverse()) {
-							try {
-								assert.ok(
-									!unresolvedChild,
-									'Unconfirmed command termination; owned database retained',
-								);
-								await fixture.close();
+						try {
+							await databases.disposeAsync();
+							record.stages.cleanup = 'pass';
+						} catch (error) {
+							record.stages.cleanup = 'fail';
+							const row = record as (typeof records)[number];
 
-								if (record.stages.cleanup !== 'fail') {
-									record.stages.cleanup = 'pass';
-								}
-							} catch (error) {
-								record.stages.cleanup = 'fail';
-								const row = record as (typeof records)[number];
-
-								row.error = [row.error, String(error)].filter(Boolean).join('\n');
-							}
+							row.error = [row.error, String(error)].filter(Boolean).join('\n');
 						}
 					}
 				}
@@ -495,12 +462,7 @@ try {
 		process.exitCode = 1;
 	}
 } finally {
-	const rootDisposition = await rootOwner.cleanup(children.size > 0 || unresolvedChild);
-
-	if (rootDisposition === 'retained') {
-		console.error(`Unconfirmed child remains; retained qualification root: ${root}`);
-	}
-
+	await rm(root, { recursive: true, force: true });
 	process.off('SIGTERM', terminate);
 	process.off('SIGINT', terminate);
 }

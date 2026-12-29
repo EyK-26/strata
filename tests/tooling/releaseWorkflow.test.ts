@@ -53,39 +53,26 @@ function hostScimEnvironment(env: Record<string, string | undefined>) {
 	return result.stdout.toString().split('\n');
 }
 
-test.each(['ci.yml', 'release.yml'])(
-	'%s checks lockfile dedupe and pins actions without persisting credentials',
-	async (name) => {
-		const workflow = Bun.YAML.parse(await workflowSource(name)) as Workflow;
+test.each(['ci.yml', 'release.yml'])('%s checks lockfile dedupe', async (name) => {
+	const workflow = Bun.YAML.parse(await workflowSource(name)) as Workflow;
 
-		let dedupeSteps = 0;
+	let dedupeSteps = 0;
 
-		for (const job of Object.values(workflow.jobs)) {
-			for (const step of job.steps) {
-				const commands = step.run?.split('\n').map((line) => line.trim()) ?? [];
+	for (const job of Object.values(workflow.jobs)) {
+		for (const step of job.steps) {
+			const commands = step.run?.split('\n').map((line) => line.trim()) ?? [];
 
-				const dedupe = commands.indexOf('bun dedupe');
+			const dedupe = commands.indexOf('bun dedupe');
 
-				if (dedupe >= 0) {
-					dedupeSteps++;
-					expect(commands[dedupe + 1]).toBe('git diff --exit-code -- bun.lock');
-				}
-
-				if (step.uses) {
-					expect(step.uses).toMatch(
-						/^(?:[\w-]+\/[\w-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/,
-					);
-				}
-
-				if (step.uses?.startsWith('actions/checkout@')) {
-					expect(step.with?.['persist-credentials']).toBe(false);
-				}
+			if (dedupe >= 0) {
+				dedupeSteps++;
+				expect(commands[dedupe + 1]).toBe('git diff --exit-code -- bun.lock');
 			}
 		}
+	}
 
-		expect(dedupeSteps).toBeGreaterThan(0);
-	},
-);
+	expect(dedupeSteps).toBeGreaterThan(0);
+});
 
 test('commerce summaries propagate validator failures through tee', async () => {
 	const workflow = Bun.YAML.parse(await workflowSource('bench-commerce.yml')) as Workflow;

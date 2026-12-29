@@ -1,22 +1,28 @@
-import { test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { collectSpawnOutput } from '../../scripts/bun-test-output';
 import { writeFactoryModels } from '../helpers/factoryScaffold.ts';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
-import { GeneratedSecurityAppOwner } from '../helpers/generatedSecurityAppOwner.ts';
 import { STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
 test('the installed factory scaffolds compile against the published package and build records', async () => {
 	const fixture = await createGeneratedSecurityApp(false, STARTUP_PROBE_OPTIONS);
 
-	// Reuse the fixture owner's joined child/stream/termination protocol without
-	// giving this child-only owner authority to delete the generated app root.
-	const identity = crypto.randomUUID().replaceAll('-', '');
+	const run = async (...args: string[]) => {
+		const child = Bun.spawn([process.execPath, ...args], {
+			cwd: fixture.app,
+			stdin: 'ignore',
+			stdout: 'pipe',
+			stderr: 'pipe',
+			timeout: 45_000,
+		});
 
-	const children = new GeneratedSecurityAppOwner(`generated_security_test_${identity}`);
+		const { exitCode, output } = await collectSpawnOutput(child);
 
-	const errors: unknown[] = [];
+		expect({ exitCode, output }).toMatchObject({ exitCode: 0 });
+	};
 
 	try {
 		await writeFactoryModels(fixture.app, '@getstrata/framework/model');
@@ -35,7 +41,7 @@ test('the installed factory scaffolds compile against the published package and 
 				'--key-type=string',
 			],
 		]) {
-			await children.runChild([process.execPath, cli, ...args], fixture.app, 45_000);
+			await run(cli, ...args);
 		}
 
 		const target = join(fixture.app, 'src/qualification');
@@ -45,39 +51,9 @@ test('the installed factory scaffolds compile against the published package and 
 			join(import.meta.dir, '../fixtures/generatedFactoryContracts.ts.txt'),
 			join(target, 'consumer.ts'),
 		);
-		await children.runChild([process.execPath, 'run', 'check'], fixture.app, 45_000);
-		await children.runChild([process.execPath, join(target, 'consumer.ts')], fixture.app, 45_000);
-	} catch (error) {
-		errors.push(error);
+		await run('run', 'check');
+		await run(join(target, 'consumer.ts'));
 	} finally {
-		let childrenConfirmed = true;
-
-		try {
-			await children.close();
-		} catch (error) {
-			childrenConfirmed = false;
-			errors.push(error);
-		}
-
-		if (childrenConfirmed) {
-			try {
-				await fixture.close();
-			} catch (error) {
-				errors.push(error);
-			}
-		} else {
-			console.error(
-				'Generated Factory child termination unconfirmed; retained fixture',
-				fixture.app,
-			);
-		}
-	}
-
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length) {
-		throw new AggregateError(errors, 'Generated Factory test and cleanup failed');
+		await fixture.close();
 	}
 });

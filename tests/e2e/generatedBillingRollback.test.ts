@@ -6,10 +6,10 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { collectSpawnOutput } from '../../../scripts/bun-test-output';
-import { bootGeneratedApp } from '../../../scripts/generated-app';
-import { encryptionKeyring } from '../../helpers/encryptionKeyring';
-import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp';
+import { collectSpawnOutput } from '../../scripts/bun-test-output';
+import { bootGeneratedApp } from '../../scripts/generated-app';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 const WEBHOOK_ROUTES = [
 	'DELETE /api/v1/webhooks/:id',

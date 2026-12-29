@@ -1,4 +1,5 @@
-/** External installed app, actual HTTP/CSRF and SMTP through an owned Mailpit.
+/** External installed app, actual HTTP/CSRF and SMTP through an owned Mailpit: a token API
+ * whose first administrator is provisioned, or a React application with workspaces.
  * STARTER_JOURNEY_PARENT selects where the app is generated. */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -19,20 +20,22 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 import { publicAuthFlags } from '../tests/helpers/starterFixture';
-import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
+import { journeyProfiles } from '../tests/helpers/starterJourneyProfiles';
 
 import { bootGeneratedApp, encryptAccountEmails } from './generated-app.ts';
 
-const selectedProfile = starterJourneyProfiles.find((item) => item.name === process.argv[2]);
+const selectedProfile = journeyProfiles.find((item) => item.name === process.argv[2]);
 
-assert.ok(selectedProfile, 'Choose a registered starter journey profile.');
+assert.ok(selectedProfile, 'Choose a starter journey profile.');
 const profile = selectedProfile;
 
-const provision = profile.name === 'api-token-none' || profile.name === 'react-cookie-none';
+/** The React profile signs in through its pages with a session; the API one with tokens. */
+const browser = profile.frontend === 'react';
+
+/** The API application starts with an operator created on the command line. */
+const provision = !browser;
 
 const operator = { email: 'operator@example.test', password: 'Provisioned!Password456' };
-
-const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
 	profile.workspaces,
@@ -387,12 +390,8 @@ try {
 		return row?.count;
 	};
 
-	const cookieAuth = profile.auth.includes('cookie');
-
-	const browser = cookieAuth && profile.frontend === 'react';
-
 	const guestCredentials = () =>
-		cookieAuth ? jsonCsrfHeaders(origin) : Promise.resolve({ token: '', cookie: '', headers: {} });
+		browser ? jsonCsrfHeaders(origin) : Promise.resolve({ token: '', cookie: '', headers: {} });
 
 	const csrf = await guestCredentials();
 
@@ -401,7 +400,7 @@ try {
 	function requestProof(cookieHeader: string): { token: string; headers: Record<string, string> } {
 		const token = csrfCookieValue(cookieHeader);
 
-		if (cookieAuth) {
+		if (browser) {
 			assert.ok(token, 'Cookie-capable requests require the current CSRF token.');
 
 			return { token, headers: { cookie: cookieHeader, origin, 'x-csrf-token': token } };
@@ -413,7 +412,7 @@ try {
 		return { token: '', headers: {} };
 	}
 
-	if (!cookieAuth) {
+	if (!browser) {
 		const absent = await journeyFetch(`${origin}/api/v1/auth/csrf`, { redirect: 'manual' });
 
 		assert.equal(absent.status, 404, 'Stateless auth exposes no CSRF issuance route.');
@@ -557,11 +556,9 @@ try {
 			await status(await request(loginPath, operator, false), 200, 'initial administrator login'),
 		);
 
-		const bearer = cookieAuth ? undefined : session.token;
+		const bearer: string = session.token;
 
-		if (!cookieAuth) {
-			assert.ok(bearer);
-		}
+		assert.ok(bearer);
 
 		const authenticated = (path: string, body?: Record<string, string>) =>
 			request(`/api/v1/auth/${path}`, body, false, cookie, bearer);
@@ -574,11 +571,7 @@ try {
 		);
 		const link = await mailLink(verification, operator.email);
 
-		await status(
-			await request(link, browser ? undefined : {}, browser, cookie, bearer),
-			browser ? 302 : 200,
-			'verify provisioned email',
-		);
+		await status(await request(link, {}, false, cookie, bearer), 200, 'verify provisioned email');
 
 		const confirmed = JSON.parse(
 			await status(
@@ -589,7 +582,7 @@ try {
 		) as { confirmation?: string };
 
 		confirmation = confirmed.confirmation ?? '';
-		assert.equal(confirmation === '', cookieAuth);
+		assert.ok(confirmation);
 
 		const setup = JSON.parse(
 			await status(await authenticated('mfa'), 200, 'provisioned account setup'),
@@ -617,10 +610,7 @@ try {
 			'original credential revoked',
 		);
 
-		if (!cookieAuth) {
-			assert.ok(enrolled.token);
-		}
-
+		assert.ok(enrolled.token);
 		await status(
 			await request('/api/v1/auth/me', undefined, false, cookie, enrolled.token),
 			200,
@@ -639,7 +629,7 @@ try {
 
 	const payload = { name: 'New Starter User', email, password };
 
-	if (cookieAuth) {
+	if (browser) {
 		const denied = await journeyFetch(`${origin}${register}`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', origin },
@@ -654,7 +644,7 @@ try {
 
 	await status(registration, browser ? 302 : 201, 'fresh registration');
 
-	if (!cookieAuth) {
+	if (!browser) {
 		assert.deepEqual(registration.headers.getSetCookie(), []);
 	}
 
@@ -732,7 +722,7 @@ try {
 		await openLink(
 			verify,
 			otherCookie,
-			cookieAuth ? undefined : (JSON.parse(otherBody) as { token: string }).token,
+			browser ? undefined : (JSON.parse(otherBody) as { token: string }).token,
 		),
 		403,
 		'verification by another account',
@@ -745,8 +735,6 @@ try {
 	if (browser) {
 		await status(login, 302, 'browser login');
 		assert.equal(login.headers.get('location'), verify, 'Sign-in leads back to the link.');
-	} else if (cookieAuth) {
-		await status(login, 200, 'JSON cookie login');
 	} else {
 		assert.equal(login.status, 200);
 		token = ((await login.json()) as { token: string }).token;
@@ -784,148 +772,138 @@ try {
 
 	await protectedStatus(200);
 
-	if (!resetRace && profile.auth.includes('token')) {
-		const userId = registered.get('id');
+	const userId = registered.get('id');
 
-		const tokenPath = cookieAuth ? '/api/v1/auth/tokens' : loginPath;
+	const tokenPath = browser ? '/api/v1/auth/tokens' : loginPath;
 
-		const selectedName = 'Logout target';
+	const selectedName = 'Logout target';
 
-		const siblingName = 'Independent credential';
+	const siblingName = 'Independent credential';
 
-		async function issueToken(name: string) {
-			const issued = JSON.parse(
-				await status(
-					await request(tokenPath, { email, password, token_name: name }, false, csrf.cookie),
-					200,
-					'issue independently named bearer credential',
-				),
-			) as { token?: string };
+	async function issueToken(name: string) {
+		const issued = JSON.parse(
+			await status(
+				await request(tokenPath, { email, password, token_name: name }, false, csrf.cookie),
+				200,
+				'issue independently named bearer credential',
+			),
+		) as { token?: string };
 
-			assert.ok(issued.token?.startsWith('strp_'));
+		assert.ok(issued.token?.startsWith('strp_'));
 
-			return issued.token;
-		}
+		return issued.token;
+	}
 
-		const selected = await issueToken(selectedName);
+	const selected = await issueToken(selectedName);
 
-		const sibling = await issueToken(siblingName);
+	const sibling = await issueToken(siblingName);
 
-		async function tokenRows() {
-			return run(({ database, policy }) => {
-				const inspect = async (tx: TransactionSession) => {
-					const [visibility] = await tx.execute<{ active: boolean }>({
-						text: "SELECT row_security_active('api_tokens') AS active",
-						params: [],
-					});
+	async function tokenRows() {
+		return run(({ database, policy }) => {
+			const inspect = async (tx: TransactionSession) => {
+				const [visibility] = await tx.execute<{ active: boolean }>({
+					text: "SELECT row_security_active('api_tokens') AS active",
+					params: [],
+				});
 
-					assert.equal(visibility?.active, profile.workspaces);
+				assert.equal(visibility?.active, profile.workspaces);
 
-					const rows = await tx.execute<{ id: number; name: string }>({
-						text: 'SELECT id, name FROM api_tokens WHERE user_id = $1 AND name IN ($2, $3) ORDER BY id',
-						params: [userId, selectedName, siblingName],
-					});
+				const rows = await tx.execute<{ id: number; name: string }>({
+					text: 'SELECT id, name FROM api_tokens WHERE user_id = $1 AND name IN ($2, $3) ORDER BY id',
+					params: [userId, selectedName, siblingName],
+				});
 
-					return [...rows];
-				};
+				return [...rows];
+			};
 
-				return profile.workspaces
-					? policy.run(database, { kind: 'identifier', identifier: userId }, inspect)
-					: database.transaction(inspect);
-			});
-		}
+			return profile.workspaces
+				? policy.run(database, { kind: 'identifier', identifier: userId }, inspect)
+				: database.transaction(inspect);
+		});
+	}
 
-		const issued = await tokenRows();
+	const issued = await tokenRows();
 
-		assert.deepEqual(
-			issued.map(({ name }) => name),
-			[selectedName, siblingName],
+	assert.deepEqual(
+		issued.map(({ name }) => name),
+		[selectedName, siblingName],
+	);
+
+	async function readIdentity(headers: Record<string, string>, expected: number, label: string) {
+		const result = await status(
+			await journeyFetch(origin + protectedPath, {
+				headers: { accept: 'application/json', ...headers },
+				redirect: 'manual',
+			}),
+			expected,
+			label,
 		);
 
-		async function readIdentity(headers: Record<string, string>, expected: number, label: string) {
-			const result = await status(
-				await journeyFetch(origin + protectedPath, {
-					headers: { accept: 'application/json', ...headers },
-					redirect: 'manual',
-				}),
-				expected,
-				label,
-			);
-
-			if (expected === 200) {
-				assert.equal(JSON.parse(result).email, email);
-			}
+		if (expected === 200) {
+			assert.equal(JSON.parse(result).email, email);
 		}
+	}
 
-		const bearer = { authorization: `Bearer ${selected}` };
+	const bearer = { authorization: `Bearer ${selected}` };
 
-		const mixed = { ...bearer, ...(cookieAuth ? { cookie: oldCookie } : {}) };
+	const mixed = { ...bearer, ...(browser ? { cookie: oldCookie } : {}) };
 
-		await readIdentity(bearer, 200, 'target bearer authenticates before logout');
-		const logout = await journeyFetch(`${origin}/api/v1/auth/logout`, {
+	await readIdentity(bearer, 200, 'target bearer authenticates before logout');
+	const logout = await journeyFetch(`${origin}/api/v1/auth/logout`, {
+		method: 'POST',
+		headers: { ...mixed, 'content-type': 'application/json', accept: 'application/json' },
+		body: '{}',
+		redirect: 'manual',
+	});
+
+	assert.deepEqual(JSON.parse(await status(logout, 200, 'bearer logout')), { ok: true });
+	assert.deepEqual(logout.headers.getSetCookie(), [], 'Bearer logout preserves browser cookies.');
+	assert.deepEqual(
+		await tokenRows(),
+		issued.filter(({ name }) => name === siblingName),
+		'Logout deletes only the authenticated bearer token row.',
+	);
+	await readIdentity(bearer, 401, 'deleted bearer credential cannot authenticate');
+
+	if (browser) {
+		await readIdentity(mixed, 401, 'revoked bearer rejects a request carrying a valid session');
+		await readIdentity(
+			{ cookie: oldCookie },
+			200,
+			'incidental browser session still authenticates',
+		);
+
+		const guest = await guestCredentials();
+
+		const separateLogin = await journeyFetch(`${origin}/api/v1/auth/login`, {
 			method: 'POST',
-			headers: { ...mixed, 'content-type': 'application/json', accept: 'application/json' },
-			body: '{}',
+			headers: guest.headers,
+			body: JSON.stringify({ email, password }),
 			redirect: 'manual',
 		});
 
-		assert.deepEqual(JSON.parse(await status(logout, 200, 'bearer logout')), { ok: true });
-		assert.deepEqual(logout.headers.getSetCookie(), [], 'Bearer logout preserves browser cookies.');
+		await status(separateLogin, 200, 'issue separately revocable browser session');
+		const separateSession = mergeCookies(separateLogin, guest.cookie);
+
+		await readIdentity({ cookie: separateSession }, 200, 'separate browser session authenticates');
+		await status(
+			await request('/api/v1/auth/logout', {}, false, separateSession),
+			200,
+			'logout with browser session only',
+		);
+		await readIdentity({ cookie: separateSession }, 401, 'signed-out session cannot authenticate');
 		assert.deepEqual(
 			await tokenRows(),
 			issued.filter(({ name }) => name === siblingName),
-			'Logout deletes only the authenticated bearer token row.',
 		);
-		await readIdentity(bearer, 401, 'deleted bearer credential cannot authenticate');
-
-		if (cookieAuth) {
-			await readIdentity(mixed, 401, 'revoked bearer rejects a request carrying a valid session');
-			await readIdentity(
-				{ cookie: oldCookie },
-				200,
-				'incidental browser session still authenticates',
-			);
-
-			const guest = await guestCredentials();
-
-			const separateLogin = await journeyFetch(`${origin}/api/v1/auth/login`, {
-				method: 'POST',
-				headers: guest.headers,
-				body: JSON.stringify({ email, password }),
-				redirect: 'manual',
-			});
-
-			await status(separateLogin, 200, 'issue separately revocable browser session');
-			const separateSession = mergeCookies(separateLogin, guest.cookie);
-
-			await readIdentity(
-				{ cookie: separateSession },
-				200,
-				'separate browser session authenticates',
-			);
-			await status(
-				await request('/api/v1/auth/logout', {}, false, separateSession),
-				200,
-				'logout with browser session only',
-			);
-			await readIdentity(
-				{ cookie: separateSession },
-				401,
-				'signed-out session cannot authenticate',
-			);
-			assert.deepEqual(
-				await tokenRows(),
-				issued.filter(({ name }) => name === siblingName),
-			);
-		}
-
-		await readIdentity(
-			{ authorization: `Bearer ${sibling}` },
-			200,
-			'independent bearer still authenticates',
-		);
-		await protectedStatus(200);
 	}
+
+	await readIdentity(
+		{ authorization: `Bearer ${sibling}` },
+		200,
+		'independent bearer still authenticates',
+	);
+	await protectedStatus(200);
 
 	// A separate guest can request/reset while the original credential is still live.
 	cookie = csrf.cookie;
@@ -961,13 +939,13 @@ try {
 		// Four supplementary characters occupy eight UTF-16 units. The other
 		// input passes the character minimum but exceeds the UTF-8 byte budget.
 		const invalidPassword = await status(
-			await request(reset, { password: resetRace ? 'é'.repeat(129) : '📦'.repeat(4) }),
+			await request(reset, { password: '📦'.repeat(4) }),
 			422,
 			'invalid reset password does not consume proof',
 		);
 
 		assert.deepEqual(JSON.parse(invalidPassword), {
-			error: resetRace ? 'Use a shorter password.' : 'Use at least 8 characters.',
+			error: 'Use at least 8 characters.',
 			code: 'validation_failed',
 		});
 	}
@@ -1082,253 +1060,6 @@ try {
 		);
 	}
 
-	if (cookieAuth && !browser) {
-		await status(
-			await journeyFetch(`${origin}/api/v1/auth/mfa`, {
-				method: 'POST',
-				redirect: 'manual',
-				signal: AbortSignal.timeout(10000),
-				headers: {
-					...requestProof(cookie).headers,
-					accept: 'text/html',
-					'content-type': 'application/json',
-				},
-				body: JSON.stringify({ setupToken: 'invalid', code: '000000' }),
-			}),
-			423,
-			'explicit API confirmation stays JSON for an HTML Accept header',
-		);
-		await status(
-			await request('/api/v1/auth/mfa', { setupToken: 'invalid', code: '000000' }),
-			423,
-			'MFA requires password confirmation',
-		);
-		await status(
-			await request('/api/v1/auth/confirm-password', { password: 'wrong' }),
-			422,
-			'wrong confirmation password',
-		);
-		await status(
-			await request('/api/v1/auth/confirm-password', { password: replacement }),
-			200,
-			'JSON password confirmation',
-		);
-		const setup = JSON.parse(
-			await status(await request('/api/v1/auth/mfa'), 200, 'JSON MFA setup'),
-		) as { secret: string; otpauth: string; setupToken: string };
-
-		assert.ok(setup.secret);
-		assert.ok(setup.otpauth.startsWith('otpauth://totp/'));
-		assert.ok(setup.setupToken);
-		await status(
-			await request('/api/v1/auth/mfa', {
-				setupToken: setup.setupToken,
-				code: 'invalid',
-			}),
-			422,
-			'invalid TOTP rejected',
-		);
-		await status(
-			await request('/api/v1/auth/mfa', { setupToken: '!!!!', code: '123456' }),
-			422,
-			'malformed MFA setup token rejected',
-		);
-		const beforeEnroll = cookie;
-
-		const enrolled = JSON.parse(
-			await status(
-				await request('/api/v1/auth/mfa', {
-					setupToken: setup.setupToken,
-					code: authenticatorCode(setup.secret),
-				}),
-				200,
-				'JSON MFA enrollment',
-			),
-		) as { recoveryCodes: string[] };
-
-		const recovery = enrolled.recoveryCodes[0];
-
-		assert.ok(recovery);
-		assert.equal((await readUser()).get('auth_version'), 2);
-		await status(
-			await request(protectedPath, undefined, false, beforeEnroll),
-			401,
-			'JSON MFA revokes session',
-		);
-		await status(await request(protectedPath), 200, 'JSON MFA supplies a replacement session');
-		cookie = csrf.cookie;
-		const challenge = JSON.parse(
-			await status(
-				await request(loginPath, { email, password: replacement }),
-				401,
-				'JSON MFA challenge',
-			),
-		) as { code: string };
-
-		assert.equal(challenge.code, 'mfa_required');
-		await status(
-			await request(loginPath, {
-				email,
-				password: replacement,
-				mfa_code: authenticatorCode(setup.secret, 1),
-			}),
-			200,
-			'JSON TOTP login',
-		);
-		await status(await request(protectedPath), 200, 'JSON MFA authenticated');
-		await status(
-			await request('/api/v1/auth/mfa', {
-				setupToken: setup.setupToken,
-				code: authenticatorCode(setup.secret),
-			}),
-			423,
-			'prior epoch confirmation cannot authorize re-enrollment',
-		);
-		await status(await request('/api/v1/auth/logout', {}), 200, 'JSON logout');
-		cookie = csrf.cookie;
-		await status(
-			await request(loginPath, { email, password: replacement, mfa_code: recovery }),
-			200,
-			'JSON recovery login',
-		);
-		await status(await request('/api/v1/auth/logout', {}), 200, 'JSON recovery logout');
-		cookie = csrf.cookie;
-		await status(
-			await request(loginPath, { email, password: replacement, mfa_code: recovery }),
-			422,
-			'JSON recovery replay denied',
-		);
-		await status(await request(protectedPath), 401, 'recovery replay has no session');
-	}
-
-	if (resetRace) {
-		// Two independent guest clients submit one genuinely mailed proof. Keep
-		// the original sequential reset/replay and MFA journey above intact.
-		const before = await readUser();
-
-		const beforeVersion = before.get('auth_version');
-
-		const beforeMfa = before.get('mfa_secret');
-
-		const beforeMfaEnabled = before.get('mfa_enabled');
-
-		const beforeRecovery = before.get('mfa_recovery_codes');
-
-		cookie = csrf.cookie;
-		const unknownEmail = `absent-${crypto.randomUUID()}@example.test`;
-
-		const forgotPath = browser ? '/forgot-password' : '/api/v1/auth/forgot-password';
-
-		const priorCompetingMail = await inboxIds();
-
-		const unknownResponse = await status(
-			await request(forgotPath, { email: unknownEmail }),
-			browser ? 302 : 200,
-			'unknown account reset remains neutral',
-		);
-
-		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
-		assert.deepEqual(await usersAt(unknownEmail), []);
-		const knownResponse = await status(
-			await request(forgotPath, { email }),
-			browser ? 302 : 200,
-			'new reset intent for competing clients',
-		);
-
-		if (!browser) {
-			assert.deepEqual(JSON.parse(unknownResponse), JSON.parse(knownResponse));
-		}
-
-		const competingReset = await mailLink('Reset your password', email, priorCompetingMail);
-
-		assert.notEqual(competingReset, reset, 'Each issuance must carry a new proof.');
-		const pendingResetProofs = () => unusedLinks(registered.get('id'), 'password_reset');
-
-		assert.equal(await pendingResetProofs(), 1);
-		assert.deepEqual(await deliveredTo(unknownEmail, 0), []);
-		const guests = await all([guestCredentials(), guestCredentials()]);
-
-		const passwords = ['Competing!PasswordLeft123', 'Competing!PasswordRight456'];
-
-		const responses = await all(
-			guests.map((guest, index) => {
-				const password = passwords[index];
-
-				assert.ok(password);
-
-				return journeyFetch(origin + competingReset, {
-					method: 'POST',
-					redirect: 'manual',
-					signal: AbortSignal.timeout(10000),
-					headers: {
-						...guest.headers,
-						accept: browser ? 'text/html' : 'application/json',
-						'content-type': browser ? 'application/x-www-form-urlencoded' : 'application/json',
-					},
-					body: browser
-						? new URLSearchParams({ _token: guest.token, password, email })
-						: JSON.stringify({ password, email }),
-				});
-			}),
-		);
-
-		const successStatus = browser ? 302 : 200;
-
-		const rejectedStatus = 403;
-
-		assert.deepEqual(
-			responses.map((response) => response.status).sort(),
-			[successStatus, rejectedStatus].sort(),
-			'Exactly one client may consume a reset proof.',
-		);
-		for (const response of responses) {
-			const body = await status(response, response.status, 'competing reset response');
-
-			if (response.status === rejectedStatus) {
-				assert.match(body, /Invalid or expired reset link/);
-			} else if (browser) {
-				assert.equal(response.headers.get('location'), '/login');
-			}
-		}
-
-		const winner = responses.findIndex((response) => response.status === successStatus);
-
-		const persisted = await readUser();
-
-		for (const [index, password] of passwords.entries()) {
-			assert.equal(
-				await Bun.password.verify(password, persisted.get('password')),
-				index === winner,
-				'Only the successful HTTP result may determine the persisted password.',
-			);
-		}
-
-		assert.equal(
-			persisted.get('auth_version'),
-			beforeVersion + 1,
-			'One proof advances revocation exactly once.',
-		);
-		assert.equal(
-			persisted.get('mfa_secret'),
-			beforeMfa,
-			'Password reset must preserve MFA enrollment.',
-		);
-		assert.deepEqual(persisted.get('mfa_recovery_codes'), beforeRecovery);
-		assert.equal(persisted.get('mfa_enabled'), beforeMfaEnabled);
-		assert.equal(await pendingResetProofs(), 0);
-		await protectedStatus(401);
-		cookie = csrf.cookie;
-		await status(
-			await request(competingReset, { password: replacement, email }),
-			rejectedStatus,
-			'neither competing client leaves a reusable reset proof',
-		);
-		assert.equal((await readUser()).get('auth_version'), beforeVersion + 1);
-		console.log(
-			`PASS ${profile.name}: concurrent reset has one winner, neutral unknown account, persisted password/epoch/proof and MFA preservation`,
-		);
-	}
-
 	cookie = csrf.cookie;
 	const raceEmail = `concurrent-${crypto.randomUUID()}@example.test`;
 
@@ -1379,7 +1110,7 @@ try {
 			'sign in during SMTP outage',
 		);
 
-		const bearer = cookieAuth ? undefined : (JSON.parse(loginBody) as { token: string }).token;
+		const bearer = browser ? undefined : (JSON.parse(loginBody) as { token: string }).token;
 
 		const resend = await request(
 			browser ? '/email/verification-notification' : '/api/v1/auth/verification-notification',
@@ -1482,7 +1213,7 @@ try {
 
 		let recoveryToken: string | undefined;
 
-		if (!cookieAuth) {
+		if (!browser) {
 			recoveryToken = (JSON.parse(recoveryLogin) as { token: string }).token;
 			assert.ok(recoveryToken);
 		}

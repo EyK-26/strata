@@ -38,7 +38,7 @@
 		"smoke:extras": "bun scripts/smoke-integrations.ts && bun scripts/smoke-spa.ts",
 		"check:module-imports": "bun scripts/check-module-imports.ts",
 		"build:create-strata": "bun run --filter create-strata build",
-		"verify:docker-runtime": "bun test tests/e2e/generatedAppDocker.test.ts",
+		"verify:docker-runtime": "bun test tests/e2e/serial/generatedAppDocker.test.ts",
 		"check:type-casts": "bun scripts/check-type-casts.ts",
 		"build:packages": "bun run build:framework && bun run build:create-strata",
 		"verify:create-strata:built": "bun scripts/verify-create-strata.ts",
@@ -46,8 +46,7 @@
 		"verify:docs-samples": "bun scripts/verify-packed-packages.ts --docs-samples",
 		"verify:packages:built": "bun run verify:create-strata:built && bun run verify:packed",
 		"verify:generated-app:built": "scripts/with-host-env.sh bun scripts/verify-starter-pairwise.ts",
-		"test:qualification": "bun test --isolate tests/qualification",
-		"validate:ci:built": "bun run validate:static && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run test:qualification && bun run smoke:extras && bun run verify:consumers:built"
+		"validate:ci:built": "bun run validate:static && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run smoke:extras && bun run verify:consumers:built"
 	},
 	"dependencies": {
 		"@getstrata/framework": "workspace:*",

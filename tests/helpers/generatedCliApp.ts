@@ -10,7 +10,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { installApplicationPackages } from './applicationPackages';
 import { encryptionKeyring } from './encryptionKeyring';
-import { createIsolatedPostgres } from './isolatedPostgres';
+import { createIsolatedPostgres, loginName } from './isolatedPostgres';
 import { writeSourceTsconfig } from './sourceTsconfig';
 
 const repository = resolve(import.meta.dir, '../..');
@@ -49,7 +49,7 @@ async function createGeneratedCliApp({
 
 	const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 18);
 
-	const roles = { runtime: `cli_runtime_${suffix}`, operations: `cli_operations_${suffix}` };
+	const roles = { runtime: loginName('cli_runtime'), operations: loginName('cli_operations') };
 
 	const passwords = { runtime: crypto.randomUUID(), operations: crypto.randomUUID() };
 

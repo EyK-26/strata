@@ -11,24 +11,18 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp(true, [
-	'--frontend=react',
-	'--workspaces',
-	'--cache=array',
-	'--queue=redis',
-	'--mail=log',
-]);
+const fixture = await createGeneratedSecurityApp(
+	true,
+	['--frontend=react', '--workspaces', '--cache=array', '--queue=redis', '--mail=log'],
+	// A login of its own: the grants under test never touch a login another test uses.
+	{ runtimeRole: 'dedicated' },
+);
 
 let admin: SQL | undefined;
 
 const runtime = new URL(fixture.runtimeUrl);
 
-const originalPassword = decodeURIComponent(runtime.password);
-
-const ownedPassword = crypto.randomUUID().replaceAll('-', '');
-
-runtime.password = ownedPassword;
-let provisioningStarted = false;
+const role = decodeURIComponent(runtime.username);
 
 const env = {
 	...Object.fromEntries(
@@ -111,7 +105,7 @@ try {
   const [identity] = await sql.unsafe<
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]
   >("SELECT current_user,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit FROM pg_roles WHERE rolname=current_user");
-  assert.deepEqual(identity, { current_user: "strata_app", rolsuper: false, rolbypassrls: false, rolcreatedb:false,rolcreaterole:false,rolinherit:false });
+  assert.deepEqual(identity, { current_user: ${JSON.stringify(role)}, rolsuper: false, rolbypassrls: false, rolcreatedb:false,rolcreaterole:false,rolinherit:false });
   for (const workspace of [
     { id: 1, slug: "default" },
     { id: 2, slug: "owned-two" },
@@ -207,13 +201,10 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 try {
 	supervisor.check();
 	admin = new SQL(fixture.migrationUrl, { max: 1 });
-	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
+	assert.notEqual(role, 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 	await installQualificationNotes(fixture.app, true);
-	provisioningStarted = true;
-	// `migrate` keeps the password of an existing login.
-	await admin.unsafe(`ALTER ROLE strata_app PASSWORD '${ownedPassword}'`);
 	await run([cli, 'migrate']);
 	await run([cli, 'make:migration', 'create_acl_future_notes']);
 	const directory = join(fixture.app, 'src/db/migrations');
@@ -249,14 +240,14 @@ export default defineMigration({ name:${JSON.stringify(file.slice(0, -3))}, up(s
 	);
 	await writeFile(join(fixture.app, 'grant-contract.ts'), contract);
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
-	const overBroadGrants =
-		'GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO strata_app; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO strata_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO strata_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO strata_app';
+	const overBroadGrants = `GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${role}; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${role}; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${role}; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${role}`;
 
 	await admin.unsafe(overBroadGrants);
 	assert.equal(
 		(
 			await admin.unsafe<{ allowed: boolean }[]>(
-				"SELECT has_table_privilege('strata_app','notes','TRUNCATE') AS allowed",
+				"SELECT has_table_privilege($1,'notes','TRUNCATE') AS allowed",
+				[role],
 			)
 		)[0]?.allowed,
 		true,
@@ -267,43 +258,6 @@ export default defineMigration({ name:${JSON.stringify(file.slice(0, -3))}, up(s
 } catch (error) {
 	failures.push(error);
 } finally {
-	// Restore the serial fixture role, then independently release every acquired owner.
-	if (provisioningStarted && admin) {
-		try {
-			const [quoted] = await admin.unsafe<{ password: string }[]>(
-				'SELECT quote_literal($1) AS password',
-				[originalPassword],
-			);
-
-			assert.ok(quoted);
-			await admin.unsafe(`ALTER ROLE strata_app PASSWORD ${quoted.password}`);
-		} catch (error) {
-			failures.push(error);
-		}
-		let restored: SQL | undefined;
-
-		try {
-			restored = new SQL(fixture.runtimeUrl, { max: 1 });
-			const [identity] = await restored.unsafe<{ current_user: string }[]>('SELECT current_user');
-
-			assert.equal(
-				identity?.current_user,
-				'strata_app',
-				'Original configured credential must work again.',
-			);
-		} catch (error) {
-			failures.push(error);
-		}
-
-		if (restored) {
-			try {
-				await restored.close();
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}
-
 	if (admin) {
 		try {
 			await admin.close();

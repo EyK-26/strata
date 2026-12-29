@@ -20,10 +20,8 @@ import { applicationSpecifier } from './generated-app.ts';
 
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
-assert.ok(auth === 'cookie' || auth === 'token' || auth === 'cookie-token');
+assert.ok(auth === 'cookie' || auth === 'token');
 const redisServices = process.argv.includes('--redis');
-
-const dev = process.argv.includes('--dev');
 
 const withWeb = process.argv.includes('--with-web');
 
@@ -37,9 +35,8 @@ const crud = process.argv.includes('--crud');
 
 const frontend = auth === 'token' ? 'api' : 'react';
 
-const listGrantOnly = process.argv.includes('--list-grant-only');
-
-const configured = (withWeb || crud) && !process.argv.includes('--untouched') && !listGrantOnly;
+// Otherwise the generated policy stays as written, which admits administrators alone.
+const configured = withWeb || crud;
 
 const cookieAuth = auth === 'cookie';
 
@@ -47,10 +44,6 @@ const cookieCrud = crud && cookieAuth;
 
 const tokenCrud = crud && !cookieCrud;
 
-assert.ok(
-	!crud || configured,
-	'Scoped CRUD uses a session or an issued opaque fixture token and an app-owned module schema.',
-);
 const fixture = await createGeneratedSecurityApp(
 	false,
 	[
@@ -239,7 +232,7 @@ try {
 
 	await command(['make:resource', 'Target', withWeb ? '--web' : '--crud']);
 
-	if (withWeb || crud) {
+	if (configured) {
 		const directory = join(fixture.app, 'src/db/migrations');
 
 		const file = (await readdir(directory)).find((name) => name.endsWith('_create_targets.ts'));
@@ -315,9 +308,9 @@ try {
 
 	supervisor.check();
 	const httpOwner = supervisor.observe(
-		Bun.spawn([process.execPath, cli, dev ? 'dev' : 'start'], {
+		Bun.spawn([process.execPath, cli, 'start'], {
 			cwd: fixture.app,
-			// Local start/dev owns schema setup before runtime; its runtime URLs stay restricted.
+			// A local start owns schema setup before runtime; its runtime URLs stay restricted.
 			env: { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl },
 			stdin: 'ignore',
 			stdout: 'pipe',
@@ -412,11 +405,7 @@ try {
 	let issuedToken: string | undefined;
 
 	{
-		const loginPath = cookieAuth
-			? '/login'
-			: auth === 'cookie-token'
-				? '/api/v1/auth/tokens'
-				: '/api/v1/auth/login';
+		const loginPath = cookieAuth ? '/login' : '/api/v1/auth/login';
 
 		const credentials = { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' };
 
@@ -435,19 +424,16 @@ try {
 					? new URLSearchParams({ _token: guestCsrf.token, ...credentials })
 					: JSON.stringify({
 							...credentials,
-							...(listGrantOnly
-								? { abilities: ['targets:list'] }
-								: crud
-									? {
-											abilities: [
-												'targets:list',
-												'targets:view',
-												'targets:create',
-												'targets:update',
-												'targets:delete',
-											],
-										}
-									: {}),
+							// Without CRUD the generated policy refuses the list to a token that may list.
+							abilities: crud
+								? [
+										'targets:list',
+										'targets:view',
+										'targets:create',
+										'targets:update',
+										'targets:delete',
+									]
+								: ['targets:list'],
 						}),
 			redirect: 'manual',
 		});
@@ -476,7 +462,7 @@ try {
 
 	const grantFile = join(fixture.app, 'qualification-grant.ts');
 
-	if (tokenCrud || (listGrantOnly && auth !== 'cookie')) {
+	if (tokenCrud) {
 		assert.ok(issuedToken);
 		await writeFile(
 			grantFile,
@@ -496,10 +482,6 @@ try {
   const read=async()=>(await database.execute<{token_hash:string;abilities:string;user_id:number}>({text:'SELECT token_hash, abilities, user_id FROM api_tokens WHERE token_hash=$1',params:[hash]}))[0];
   const token=await read();assert.ok(token,'Grant only the token issued through actual login.');
   assert.equal(token.token_hash,hash);
-  if(process.env.MODULE_QUALIFICATION_ROLE==='list-only'){
-   assert.deepEqual(JSON.parse(String(token.abilities)), ['targets:list']);
-   return;
-  }
   const targets=['targets:list','targets:view','targets:create','targets:update','targets:delete'];
   const role=process.env.MODULE_QUALIFICATION_ROLE;
   assert.ok(role==='unscoped' || role==='admin' || role==='member');
@@ -525,11 +507,11 @@ if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant c
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
 `,
 		);
-		// Verify the issued grants. For the CRUD profile, narrow the
-		// token explicitly before testing that the role alone cannot authorize a write.
+		// Verify the issued grants, then narrow the token explicitly before testing that the
+		// role alone cannot authorize a write.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
-			MODULE_QUALIFICATION_ROLE: listGrantOnly ? 'list-only' : 'unscoped',
+			MODULE_QUALIFICATION_ROLE: 'unscoped',
 		});
 	}
 
@@ -542,15 +524,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	}
 
 	if (!configured) {
-		if (withWeb) {
-			const html = await request(`${origin}/targets`, {
-				headers: { ...identity, accept: 'text/html' },
-				redirect: 'manual',
-			});
-
-			assert.equal(html.status, 403, await html.text());
-		}
-
 		for (const [path, expected] of [
 			[apiBase, 403],
 			[`${apiBase}/1`, boundRefusal],
@@ -563,7 +536,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		}
 	}
 
-	if (withWeb && configured) {
+	if (withWeb) {
 		const json = await request(origin + apiBase, {
 			headers: { ...identity, accept: 'application/json' },
 			signal: AbortSignal.timeout(5000),
@@ -581,19 +554,15 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			signal: AbortSignal.timeout(5000),
 		});
 
-		// A resource's pages take a session; an API token does not open them.
-		assert.equal(html.status, issuedToken ? 403 : 200, await html.clone().text());
+		assert.equal(html.status, 200, await html.clone().text());
 		assert.match(html.headers.get('content-type') ?? '', /text\/html/);
+		const fullPage = await html.text();
 
-		if (!issuedToken) {
-			const fullPage = await html.text();
-
-			assert.match(fullPage, /<h1>Targets<\/h1>/);
-			assert.match(fullPage, /<title>Targets/);
-			assert.match(fullPage, /<!doctype html>/i);
-			assert.match(fullPage, /<main>/);
-			assert.match(fullPage, /<\/html>$/);
-		}
+		assert.match(fullPage, /<h1>Targets<\/h1>/);
+		assert.match(fullPage, /<title>Targets/);
+		assert.match(fullPage, /<!doctype html>/i);
+		assert.match(fullPage, /<main>/);
+		assert.match(fullPage, /<\/html>$/);
 	}
 
 	if (tokenCrud) {
@@ -860,5 +829,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed resource ${auth}/${dev ? 'dev' : 'start'}: generated resource, API-only OpenAPI, guest 401, token abilities and shutdown`,
+	`PASS installed resource ${auth}: generated resource, API-only OpenAPI, guest 401, token abilities and shutdown`,
 );

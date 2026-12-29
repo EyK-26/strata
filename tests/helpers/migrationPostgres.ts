@@ -1,6 +1,6 @@
 import { createBunSqlPool } from '#core/database/postgresNative';
 
-import { type IsolatedPostgres, withIsolatedPostgres } from './isolatedPostgres';
+import { type IsolatedPostgres, loginName, withIsolatedPostgres } from './isolatedPostgres';
 
 /** Give migration callbacks a real restricted login distinct from the database owner. */
 export function withMigrationPostgres(
@@ -12,7 +12,7 @@ export function withMigrationPostgres(
 
 		const runtime = new URL(database.url);
 
-		const role = `migration_runtime_${crypto.randomUUID().replaceAll('-', '')}`;
+		const role = loginName('migration');
 
 		runtime.username = role;
 		runtime.password = crypto.randomUUID();
