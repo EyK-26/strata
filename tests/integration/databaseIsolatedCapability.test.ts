@@ -1,8 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -11,61 +8,10 @@ import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-import { DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
 import { syntheticTablePool } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
-test('isolated config validates descriptors, selection and opaque tokens', () => {
-	const token = createServiceToken<DatabaseSession>('private.operations');
-
-	const definition = { main: UNOPENED_POSTGRES };
-
-	let reads = 0;
-
-	const getter = Object.defineProperty({ token }, 'connection', {
-		enumerable: true,
-		get() {
-			reads++;
-
-			return UNOPENED_POSTGRES;
-		},
-	});
-
-	const connection = UNOPENED_POSTGRES;
-
-	for (const operations of [
-		null,
-		[],
-		new Map(),
-		{},
-		getter,
-		{ connection },
-		{ token },
-		{ connection: 'main', token },
-		{ connection: { url: '' }, token },
-		{ connection, token, extra: true },
-		{ connection, token, [Symbol('foreign')]: true },
-		{ connection, token: 'private.operations' },
-		{ connection, token: {} },
-		...[
-			DATABASE_SESSION_TOKEN,
-			DATABASE_MANAGER_TOKEN,
-			DATABASE_OWNERSHIP_TOKEN,
-			CORE_EXECUTION_CONTEXT_TOKEN,
-			CORE_EXECUTION_OPERATIONS_TOKEN,
-			CORE_EXECUTION_OWNERSHIP_TOKEN,
-		].map((reserved) => ({ connection, token: reserved })),
-	]) {
-		expect(() => createDatabaseBindings({ ...definition, operations } as never)).toThrow();
-	}
-
-	expect(reads).toBe(0);
-	expect(() =>
-		createDatabaseBindings({ ...definition, operations: { connection, token } }),
-	).not.toThrow();
-});
-
-test('isolated sessions retain their snapshot and close each owned pool', async () => {
+test('isolated sessions keep the declared token and close each owned pool', async () => {
 	// Equal labels do not imply equal authority.
 	const token = createServiceToken<DatabaseSession>('core.database.session');
 

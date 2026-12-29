@@ -21,6 +21,7 @@ import type { AccountCommandApp } from '../../src/bootstrap/accountCommands';
 import { assertStoredEmailForm } from '../../src/bootstrap/application/storedEmailForm';
 import { rotateEncryption } from '../../src/bootstrap/encryptionRotation';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createPostgresWireCounter } from '../helpers/postgresWireCounter';
 
 const keys = { old: '11'.repeat(32), new: '22'.repeat(32) };
 
@@ -275,6 +276,32 @@ test('a row a writer holds is waited for, and the written value is what gets rot
 		expect(
 			rows.map((row: { passport: string }) => current.decrypt(row.passport, 'customers.passport')),
 		).toEqual(['P-9', 'P-2']);
+	});
+});
+
+test('only a row that is rewritten costs statements of its own', async () => {
+	await withDatabase(async (sql, rotate, url) => {
+		for (let index = 0; index < 3; index++) {
+			await sql`INSERT INTO notes (body) VALUES (${current.encrypt('kept', 'notes.body')})`;
+		}
+
+		await sql`INSERT INTO notes (body) VALUES (${old.encrypt('moved', 'notes.body')})`;
+		const wire = createPostgresWireCounter(url, 0);
+
+		const savepoints = async () => {
+			const { result, statements } = await wire.record(() =>
+				rotate({ models: [Note], url: wire.url }),
+			);
+
+			return [result, statements.filter((text) => text.startsWith('SAVEPOINT')).length];
+		};
+
+		try {
+			expect(await savepoints()).toEqual([1, 1]);
+			expect(await savepoints()).toEqual([0, 0]);
+		} finally {
+			wire.stop();
+		}
 	});
 });
 

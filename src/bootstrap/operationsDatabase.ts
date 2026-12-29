@@ -3,6 +3,8 @@ import { createBunSqlPool } from '#core/database/postgresNative';
 import type { DatabaseConnectionOptions } from '#core/database/session';
 import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/workspace/enableWorkspaceRls';
 
+import { bootRefusal } from './bootRefusal';
+
 type Environment = Readonly<Record<string, string | undefined>>;
 
 type ConnectionIdentity = Readonly<{
@@ -253,11 +255,6 @@ export async function assertOperationsDatabase(
 	if (failure) {
 		throw failure;
 	}
-}
-
-/** A boot refusal words what to fix itself; the code marks it for the CLI. */
-function bootRefusal(message: string, options?: ErrorOptions): Error {
-	return Object.assign(new Error(message, options), { code: 'STRATA_BOOT_REFUSAL' });
 }
 
 /** A driver failure's code and SQLSTATE: identifiers of the failure class, never its text. */

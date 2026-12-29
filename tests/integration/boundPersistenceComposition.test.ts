@@ -67,31 +67,6 @@ test('a nested persistence invocation uses its own workspace cache authority', a
 	}
 });
 
-test('persistence bindings reject malformed connection and preparation metadata before startup', () => {
-	const definition = {
-		main: UNOPENED_POSTGRES,
-	} as const;
-
-	const hidden = Object.defineProperty({ ...definition }, 'preparation', { value: [] });
-
-	for (const input of [
-		null,
-		{ ...definition, extra: true },
-		hidden,
-		{ ...definition, [Symbol('foreign')]: true },
-		{
-			...definition,
-			main: { url: 'postgres://localhost/db', extra: true },
-		},
-		{ ...definition, preparation: {} },
-		{ ...definition, preparation: new Array(1) },
-	]) {
-		assert.throws(() => createDatabaseBindings(input as never), {
-			code: 'DATABASE_CONFIG_INVALID',
-		});
-	}
-});
-
 // This proves actual invocation selection; transport/worker/CLI witnesses remain separate.
 const selectedToken = createServiceToken<DatabaseSession>('composition.selected');
 

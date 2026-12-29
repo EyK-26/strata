@@ -1,7 +1,7 @@
 /** Runs only after copying into a fresh generated application. */
 import assert from "node:assert/strict";
 import { createDatabaseBindings } from "#core/database/bindings";
-import { createFactory, defineFactory, Factory } from "#core/database/factory";
+import { createFactory } from "#core/database/factory";
 import { DB } from "#core/database/model";
 import type { ModelAttributes } from "#core/database/modelQuery";
 import type { DatabaseSession, TransactionSession } from "#core/database/session";
@@ -17,8 +17,6 @@ import { Widget } from "../models/Widget.ts";
 type WidgetRecord = ModelAttributes<Widget>;
 
 const complete = (): Omit<WidgetRecord, "id"> => ({ name: "complete", parent_id: null, factory_row_id: null });
-const rootDefinition = defineFactory({ construct: () => ({ definition: complete }) });
-assert.deepEqual(Factory.from(rootDefinition).make(), complete());
 const pure = createWidgetFactory(complete);
 assert.deepEqual(pure.make(), complete());
 await assert.rejects(

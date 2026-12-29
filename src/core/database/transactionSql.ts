@@ -161,7 +161,17 @@ function scanStatements(sql: string, stringEscapes: boolean): void {
 	assertStatement(words);
 }
 
+/**
+ * A query without a semicolon is one statement, and no statement that starts like this controls a
+ * transaction, so it needs no scan.
+ */
+const SINGLE_QUERY = /^[\t\n\r ]*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b[^;]*$/i;
+
 function assertBusinessTransactionSql(sql: string): void {
+	if (SINGLE_QUERY.test(sql)) {
+		return;
+	}
+
 	// Either PostgreSQL standard_conforming_strings setting must remain safe. Explicit
 	// E-strings retain their backslash semantics in both scans.
 	scanStatements(sql, false);

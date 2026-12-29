@@ -170,3 +170,35 @@ test('CREATE retains column-level UUID uniqueness', () =>
 			await db.close();
 		}
 	}, 'b2_unique_alter'));
+
+test('id() added to a table gives it a primary key, and PostgreSQL refuses a second one', () =>
+	withIsolatedPostgres(async (database) => {
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+		const primaryKeys = async (table: string) =>
+			Array.from(
+				await db.unsafe<{ definition: string }[]>(
+					"SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = to_regclass($1) AND contype = 'p'",
+					[table],
+				),
+			).map((row) => row.definition);
+
+		try {
+			await db.unsafe('CREATE TABLE keyless (label TEXT)');
+			await db.unsafe("INSERT INTO keyless (label) VALUES ('a'), ('b')");
+			await Schema.run(db, (schema) => {
+				schema.table('keyless', (table) => table.id());
+			});
+			expect(await primaryKeys('keyless')).toEqual(['PRIMARY KEY (id)']);
+
+			await db.unsafe('CREATE TABLE keyed (code TEXT PRIMARY KEY)');
+			await expect(
+				Schema.run(db, (schema) => {
+					schema.table('keyed', (table) => table.id());
+				}),
+			).rejects.toThrow('multiple primary keys');
+			expect(await primaryKeys('keyed')).toEqual(['PRIMARY KEY (code)']);
+		} finally {
+			await db.close();
+		}
+	}, 'b2_unique_alter'));

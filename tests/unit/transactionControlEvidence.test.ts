@@ -57,3 +57,52 @@ test('SQL control recognition handles statement boundaries and both string escap
 		expect(() => assertBusinessTransactionSql(sql)).not.toThrow();
 	}
 });
+
+test('control is found after a query, whatever stands before the semicolon', () => {
+	for (const sql of [
+		'SELECT 1; COMMIT',
+		'SELECT 1\n; COMMIT',
+		'select 1;rollback',
+		'Insert INTO t VALUES (1); commit',
+		'UPDATE t SET a = 1; END',
+		'delete from t; Abort',
+		'WITH x AS (SELECT 1) SELECT * FROM x; SAVEPOINT s',
+		"SELECT ';'; COMMIT",
+		'SELECT 1 -- ;\n; COMMIT',
+		'SELECT 1 /* ; */; COMMIT',
+		"SELECT '\\'; COMMIT; --'",
+		' \t\r\nSELECT 1; COMMIT',
+		'\uFEFFSELECT 1; COMMIT',
+	]) {
+		expect(() => assertBusinessTransactionSql(sql)).toThrow('Raw transaction control');
+	}
+});
+
+test('control is found behind a comment, white space, a byte order mark or in any case', () => {
+	for (const sql of [
+		'-- SELECT\nCOMMIT',
+		'COMMIT\nSELECT 1',
+		'/* SELECT 1 */ rollback',
+		' \t\r\n commit',
+		'\uFEFFCOMMIT',
+		'\uFEFF begin',
+		'Start Transaction',
+		'release savepoint s',
+		'set transaction read only',
+	]) {
+		expect(() => assertBusinessTransactionSql(sql)).toThrow('Raw transaction control');
+	}
+});
+
+test('one query without a semicolon is accepted, whatever words it holds', () => {
+	for (const sql of [
+		'SELECT commit, rollback FROM savepoint',
+		"insert into t values ('COMMIT')",
+		'UPDATE t SET end = 1',
+		'  DELETE FROM t WHERE state = $1',
+		'\n\tWITH x AS (SELECT 1) SELECT * FROM x',
+		'SELECT 1;',
+	]) {
+		expect(() => assertBusinessTransactionSql(sql)).not.toThrow();
+	}
+});

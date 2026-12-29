@@ -95,7 +95,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 function compileCreateTable(blueprint: Blueprint): string[] {
 	const table = quoteIdentifier(blueprint.table);
 
-	const parts = blueprint.columns.map((column) => compileColumn(column, 'create'));
+	const parts = blueprint.columns.map((column) => compileColumn(column));
 
 	for (const index of blueprint.indexes) {
 		if (index.kind === 'unique') {
@@ -137,7 +137,7 @@ function compileAlterTable(blueprint: Blueprint): string[] {
 	const table = quoteIdentifier(blueprint.table);
 
 	for (const column of blueprint.columns) {
-		statements.push(`ALTER TABLE ${table}\nADD COLUMN ${compileColumn(column, 'alter')}`);
+		statements.push(`ALTER TABLE ${table}\nADD COLUMN ${compileColumn(column)}`);
 	}
 
 	for (const constraint of compileTableConstraints(blueprint)) {
@@ -174,10 +174,10 @@ function postgresStringLiteral(value: string): string {
 	return quoted.includes('\\') ? `E'${quoted.replaceAll('\\', '\\\\')}'` : `'${quoted}'`;
 }
 
-function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): string {
+function compileColumn(column: ColumnDefinition): string {
 	const parts = [quoteIdentifier(column.name), compileColumnType(column)];
 
-	if (column.isPrimary && mode === 'create') {
+	if (column.isPrimary) {
 		parts.push('PRIMARY KEY');
 	} else if (!column.isNullable) {
 		parts.push('NOT NULL');
@@ -310,10 +310,6 @@ function clipIdentifier(bytes: Uint8Array, limit: number): string {
 	return new TextDecoder().decode(bytes.subarray(0, limit), { stream: true });
 }
 
-function defaultIndexName(tableName: string, columns: string[], kind: string): string {
-	return indexIdentifier(defaultIndexBaseName(tableName, columns, kind));
-}
-
 /** Drops the index created under `name`; a name over 63 bytes resolves to its hashed identifier. */
 function compileDropIndex(tableName: string, name: string): string {
 	// Validates both identifiers, so a name the create path would refuse is refused here too.
@@ -336,4 +332,4 @@ function compileBlueprint(blueprint: Blueprint): string[] {
 	}
 }
 
-export { compileBlueprint, defaultIndexBaseName, defaultIndexName, indexIdentifier };
+export { compileBlueprint, defaultIndexBaseName, indexIdentifier };

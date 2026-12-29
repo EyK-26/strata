@@ -1,9 +1,6 @@
 import { foreignKeyFromTable } from './inflection.ts';
 import { getModelBinding, isModel } from './modelAccess.ts';
 
-const construction: unique symbol = Symbol('factory.construction');
-
-declare const definitionType: unique symbol;
 type FactoryPersist<R extends object, Created extends object = R> = (
 	values: Partial<R>,
 ) => Promise<Created>;
@@ -11,74 +8,6 @@ type FactoryPersist<R extends object, Created extends object = R> = (
 interface FactoryBehavior<R extends object, Created extends object = R> {
 	definition(): R;
 	persist?: FactoryPersist<R, Created>;
-}
-
-interface FactoryConstruction<R extends object, D, S, Created extends object = R> {
-	initialState(): S;
-	forkState(state: Readonly<S>): S;
-	construct(state: S, dependencies: D): FactoryBehavior<R, Created>;
-}
-
-interface StatelessFactoryConstruction<R extends object, D, Created extends object = R> {
-	construct(dependencies: D): FactoryBehavior<R, Created>;
-}
-
-interface ConstructedFactory<R extends object, Created extends object> {
-	readonly behavior: FactoryBehavior<R, Created>;
-	fork(): ConstructedFactory<R, Created>;
-}
-
-interface FactoryDefinition<R extends object, D, Created extends object = R> {
-	/** Type-only brand fixing R and D; never present at runtime. */
-	readonly [definitionType]?: {
-		readonly record: (record: R) => R;
-		readonly dependencies: (deps: D) => D;
-	};
-	readonly [construction]: (dependencies: D) => ConstructedFactory<R, Created>;
-}
-
-function defineFactory<R extends object, D, S, Created extends object = R>(
-	spec: FactoryConstruction<R, D, S, Created>,
-): FactoryDefinition<R, D, Created>;
-function defineFactory<R extends object, D = undefined, Created extends object = R>(
-	spec: StatelessFactoryConstruction<R, D, Created>,
-): FactoryDefinition<R, D, Created>;
-function defineFactory<R extends object, D, S, Created extends object>(
-	spec: FactoryConstruction<R, D, S, Created> | StatelessFactoryConstruction<R, D, Created>,
-): FactoryDefinition<R, D, Created> {
-	let create: (dependencies: D) => ConstructedFactory<R, Created>;
-
-	if ('initialState' in spec) {
-		const initialState = spec.initialState.bind(spec);
-
-		const forkState = spec.forkState.bind(spec);
-
-		const construct = spec.construct.bind(spec);
-
-		create = (dependencies) => {
-			const build = (state: S): ConstructedFactory<R, Created> => ({
-				behavior: construct(state, dependencies),
-				fork: () => build(forkState(state)),
-			});
-
-			return build(initialState());
-		};
-	} else {
-		const construct = spec.construct.bind(spec);
-
-		create = (dependencies) => {
-			const build = (): ConstructedFactory<R, Created> => ({
-				behavior: construct(dependencies),
-				fork: build,
-			});
-
-			return build();
-		};
-	}
-
-	const definition: FactoryDefinition<R, D, Created> = Object.freeze({ [construction]: create });
-
-	return definition;
 }
 
 type FactoryParent = { id?: unknown };
@@ -127,26 +56,11 @@ class Factory<
 	private children: RelatedFactory[] = [];
 	private afterMakingCallbacks: Array<(record: TRecord) => undefined> = [];
 	private afterCreatingCallbacks: Array<(result: Created) => void | Promise<void>> = [];
-	private constructor(private readonly instance: ConstructedFactory<TRecord, Created>) {}
-
-	static from<R extends object, Output extends object = R>(
-		definition: FactoryDefinition<R, undefined, Output>,
-	): Factory<R, false, Output>;
-	static from<R extends object, D, Output extends object = R>(
-		definition: FactoryDefinition<R, D, Output>,
-		dependencies: D,
-	): Factory<R, false, Output>;
-	// The one-argument overload only admits definitions whose dependencies are `undefined`.
-	static from<R extends object, D, Output extends object>(
-		definition: FactoryDefinition<R, D | undefined, Output>,
-		dependencies?: D,
-	): Factory<R, false, Output> {
-		return new Factory(definition[construction](dependencies));
-	}
+	constructor(private readonly behavior: FactoryBehavior<TRecord, Created>) {}
 
 	/** `Counted` is type-only; callers changing it also set the runtime `counted` flag. */
 	private fork<NextCounted extends boolean = Counted>(): Factory<TRecord, NextCounted, Created> {
-		const next = new Factory<TRecord, NextCounted, Created>(this.instance.fork());
+		const next = new Factory<TRecord, NextCounted, Created>(this.behavior);
 
 		next.quantity = this.quantity;
 		next.counted = this.counted;
@@ -233,13 +147,6 @@ class Factory<
 		return next;
 	}
 
-	recycle(
-		parent: FactoryParent,
-		foreignKey?: keyof TRecord & string,
-	): Factory<TRecord, Counted, Created> {
-		return this.for(parent, foreignKey);
-	}
-
 	afterMaking(callback: (record: TRecord) => undefined): Factory<TRecord, Counted, Created> {
 		const next = this.fork();
 
@@ -313,7 +220,7 @@ class Factory<
 	}
 
 	private makeOne(overrides: Partial<TRecord> = {}): TRecord {
-		let record = { ...this.instance.behavior.definition() };
+		let record = { ...this.behavior.definition() };
 
 		for (const state of this.stateTransforms) {
 			const patch = typeof state === 'function' ? state(record) : state;
@@ -395,22 +302,20 @@ class Factory<
 	}
 
 	private async persist(values: Partial<TRecord>): Promise<Created> {
-		if (!this.instance.behavior.persist) {
+		if (!this.behavior.persist) {
 			throw new Error('Factory.persist() must be supplied to use create().');
 		}
 
-		return this.instance.behavior.persist(values);
+		return this.behavior.persist(values);
 	}
 }
-
-export type { FactoryPersist };
-export { defineFactory, Factory };
 
 /** Create a factory with explicit persistence supplied by the active invocation. */
 function createFactory<R extends object, Created extends object = R>(
 	behavior: FactoryBehavior<R, Created>,
 ): Factory<R, false, Created> {
-	return Factory.from(defineFactory({ construct: () => behavior }));
+	return new Factory(behavior);
 }
 
+export type { Factory, FactoryBehavior, FactoryPersist };
 export { createFactory };

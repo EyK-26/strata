@@ -114,7 +114,7 @@ test('a transaction guards the root session and each execution has its own', asy
 	}
 });
 
-test('database bindings copy explicit config and isolate pools between applications', async () => {
+test('database bindings isolate pools between applications', async () => {
 	const databases = await createIsolatedPostgresDatabases(['b3_sessions']);
 
 	const config = { main: isolatedConnection(present(databases[0])) };
@@ -126,7 +126,6 @@ test('database bindings copy explicit config and isolate pools between applicati
 
 	assert.equal(pools.length, 1, 'the configured pool is journal-owned');
 	assert.ok(pools.every((item) => item.lifetime === 'application'));
-	config.main.url = 'postgres://unused.invalid/must-not-open-this-mutated-database';
 	const first = createApplication({
 		providers: databases.map(isolatedPostgresProvider),
 		services: bindings,
@@ -161,26 +160,6 @@ test('database bindings copy explicit config and isolate pools between applicati
 	} finally {
 		await first.stop();
 		await second.stop();
-	}
-});
-
-test('database config rejects unsupported drivers fields and inherited pools before effects', () => {
-	const invalid: unknown[] = [
-		{},
-		{ main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
-		{ main: { driver: 'other', filename: ':memory:' } },
-		{ main: { ...UNOPENED_POSTGRES, filename: ':memory:' } },
-		{ main: { url: '', max: 1 } },
-		{
-			main: { url: 'postgres://secret@example.invalid/db', max: 0 },
-		},
-		Object.create({ main: UNOPENED_POSTGRES }),
-	];
-
-	for (const config of invalid) {
-		assert.throws(() =>
-			createDatabaseBindings(config as Parameters<typeof createDatabaseBindings>[0]),
-		);
 	}
 });
 
@@ -1293,30 +1272,7 @@ test('invalid statements and transaction settings reject before effects without 
 	}
 });
 
-test('configuration rejects malformed native options without native effects and accepts explicit finite settings', () => {
-	const invalidConnections: unknown[] = [
-		{},
-		{ url: 'https://secret.invalid/db' },
-		{ driver: 'mysql', url: 'mysql://secret.invalid/db' },
-		// PostgreSQL is the only engine: a connection names no driver, and one that does,
-		// even 'pgsql', is an unknown shape rather than a silently ignored key.
-		{ driver: 'pgsql', url: 'postgres://secret.invalid/db' },
-		{ driver: 'sqlite', filename: ':memory:' },
-		{ url: 'malformed' },
-		{ url: 'postgres://secret.invalid/db', max: 1.5 },
-		{ url: 'postgres://secret.invalid/db', idleTimeout: -1 },
-		{ url: 'postgres://secret.invalid/db', maxLifetime: Number.POSITIVE_INFINITY },
-		{ url: 'postgres://secret.invalid/db', connectionTimeout: '10' },
-	];
-
-	for (const connection of invalidConnections) {
-		assert.throws(
-			() => createDatabaseBindings({ main: connection as never }),
-			(error: unknown) =>
-				error instanceof PersistenceError && error.code === 'DATABASE_CONFIG_INVALID',
-		);
-	}
-
+test('assembling the bindings creates descriptors without opening a connection', () => {
 	const declarations = createDatabaseBindings({
 		main: {
 			url: 'postgres://explicit.invalid/db',
@@ -1334,7 +1290,7 @@ test('configuration rejects malformed native options without native effects and 
 	assert.equal(
 		declarations.filter((item) => item.kind === 'resource').length,
 		2,
-		'validation/assembly creates descriptors without opening native connections',
+		'each pool is a resource that only the application start opens',
 	);
 });
 

@@ -1,17 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineFactory, Factory } from '#core/database/factory';
+import { createFactory } from '#core/database/factory';
 
 const WidgetFactory = () =>
-	Factory.from(
-		defineFactory<{ id: number; name: string }>({
-			construct: () => ({
-				definition() {
-					return { id: 1, name: 'Widget' };
-				},
-			}),
-		}),
-	);
+	createFactory<{ id: number; name: string }>({
+		definition() {
+			return { id: 1, name: 'Widget' };
+		},
+	});
 
 describe('Factory', () => {
 	test('merges defaults with overrides in make()', () => {
@@ -21,56 +17,21 @@ describe('Factory', () => {
 		expect(factory.make({ name: 'Custom' })).toEqual({ id: 1, name: 'Custom' });
 	});
 
-	test('constructs behavior with the exact explicit dependencies', () => {
-		const dependencies = { name: 'injected' };
-
-		const definition = defineFactory({
-			construct: (selected: typeof dependencies) => ({
-				definition: () => ({ name: selected.name }),
-			}),
-		});
-
-		expect(Factory.from(definition, dependencies).make()).toEqual({ name: 'injected' });
-	});
-
-	test('preserves construction failures without manufacturing an instance', () => {
-		const original = new Error('construction failed');
-
-		const definition = defineFactory<{ name: string }>({
-			construct: () => {
-				throw original;
-			},
-		});
-
-		let observed: unknown;
-
-		try {
-			Factory.from(definition);
-		} catch (error) {
-			observed = error;
-		}
-		expect(observed).toBe(original);
-	});
-
 	test('create() keeps explicitly assigned ids and omits null ids', async () => {
 		const inserted: Array<Partial<{ id?: number | null; name: string }>> = [];
 
 		const PersistFactory = () =>
-			Factory.from(
-				defineFactory<{ id?: number | null; name: string }>({
-					construct: () => ({
-						definition() {
-							return { id: 0, name: 'Widget' };
-						},
+			createFactory<{ id?: number | null; name: string }>({
+				definition() {
+					return { id: 0, name: 'Widget' };
+				},
 
-						async persist(values: Partial<{ id?: number | null; name: string }>) {
-							inserted.push(values);
+				async persist(values: Partial<{ id?: number | null; name: string }>) {
+					inserted.push(values);
 
-							return { id: values.id ?? 42, name: values.name ?? 'Widget' };
-						},
-					}),
-				}),
-			);
+					return { id: values.id ?? 42, name: values.name ?? 'Widget' };
+				},
+			});
 
 		const factory = PersistFactory();
 
@@ -88,21 +49,17 @@ describe('Factory', () => {
 		const inserted: Array<Partial<{ id?: number; name: string }>> = [];
 
 		const NoIdFactory = () =>
-			Factory.from(
-				defineFactory<{ id?: number; name: string }>({
-					construct: () => ({
-						definition() {
-							return { name: 'Anon' };
-						},
+			createFactory<{ id?: number; name: string }>({
+				definition() {
+					return { name: 'Anon' };
+				},
 
-						async persist(values: Partial<{ id?: number; name: string }>) {
-							inserted.push(values);
+				async persist(values: Partial<{ id?: number; name: string }>) {
+					inserted.push(values);
 
-							return { id: 1, name: values.name ?? 'Anon' };
-						},
-					}),
-				}),
-			);
+					return { id: 1, name: values.name ?? 'Anon' };
+				},
+			});
 
 		await NoIdFactory().create();
 		expect(inserted).toEqual([{ name: 'Anon' }]);
@@ -112,40 +69,32 @@ describe('Factory', () => {
 		const inserted: Array<Record<string, unknown>> = [];
 
 		const PostFactory = () =>
-			Factory.from(
-				defineFactory<{ id?: number; user_id?: number; title: string }>({
-					construct: () => ({
-						definition() {
-							return { id: 0, title: 'Draft' };
-						},
+			createFactory<{ id?: number; user_id?: number; title: string }>({
+				definition() {
+					return { id: 0, title: 'Draft' };
+				},
 
-						async persist(values: Partial<{ id?: number; user_id?: number; title: string }>) {
-							inserted.push(values);
+				async persist(values: Partial<{ id?: number; user_id?: number; title: string }>) {
+					inserted.push(values);
 
-							return {
-								id: inserted.length,
-								title: values.title ?? 'Draft',
-								user_id: values.user_id,
-							};
-						},
-					}),
-				}),
-			);
+					return {
+						id: inserted.length,
+						title: values.title ?? 'Draft',
+						user_id: values.user_id,
+					};
+				},
+			});
 
 		const AuthorFactory = () =>
-			Factory.from(
-				defineFactory<{ id?: number; name: string; role: string }>({
-					construct: () => ({
-						definition() {
-							return { id: 0, name: 'Author', role: 'member' };
-						},
+			createFactory<{ id?: number; name: string; role: string }>({
+				definition() {
+					return { id: 0, name: 'Author', role: 'member' };
+				},
 
-						async persist(values: Partial<{ id?: number; name: string; role: string }>) {
-							return { id: 99, name: values.name ?? 'Author', role: values.role ?? 'member' };
-						},
-					}),
-				}),
-			);
+				async persist(values: Partial<{ id?: number; name: string; role: string }>) {
+					return { id: 99, name: values.name ?? 'Author', role: values.role ?? 'member' };
+				},
+			});
 
 		expect(AuthorFactory().state({ role: 'admin' }).make()).toEqual({
 			id: 0,
@@ -209,11 +158,6 @@ describe('Factory', () => {
 			})
 			.create();
 		expect(created).toEqual(['Author']);
-		expect(PostFactory().recycle({ id: 3 }, 'user_id').make()).toEqual({
-			id: 0,
-			title: 'Draft',
-			user_id: 3,
-		});
 	});
 
 	test('count() does not mutate the original factory singleton', () => {
@@ -225,15 +169,11 @@ describe('Factory', () => {
 
 	test('create() throws when persist() is not implemented', async () => {
 		const MemoryOnlyFactory = () =>
-			Factory.from(
-				defineFactory<{ id: number; name: string }>({
-					construct: () => ({
-						definition() {
-							return { id: 0, name: 'Widget' };
-						},
-					}),
-				}),
-			);
+			createFactory<{ id: number; name: string }>({
+				definition() {
+					return { id: 0, name: 'Widget' };
+				},
+			});
 
 		await expect(MemoryOnlyFactory().create()).rejects.toThrow(
 			'Factory.persist() must be supplied to use create().',
@@ -251,56 +191,42 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
-test('real private behavior and explicit nonzero state survive every independent builder branch', async () => {
-	type Row = { id?: number; name: string; serial: number; sequence?: number; parent_id?: number };
-
-	type State = { serial: number };
-
-	const writes: Array<Partial<Row>> = [];
-
-	const dependencies = { prefix: 'owned-', writes };
+test('a class instance keeps its private members and each branch keeps its own sequence cursor', async () => {
+	type Row = { id?: number; name: string; sequence?: number; parent_id?: number };
 
 	class Behavior {
-		#state: State;
-		#dependencies: typeof dependencies;
-		constructor(state: State, selected: typeof dependencies) {
-			this.#state = state;
-			this.#dependencies = selected;
-		}
+		#writes: Array<Partial<Row>> = [];
+
 		definition(): Row {
-			const serial = this.#state.serial++;
-
-			return { name: `${this.#dependencies.prefix}${serial}`, serial };
+			return { name: 'owned' };
 		}
-		async persist(values: Partial<Row>): Promise<Row> {
-			this.#dependencies.writes.push(values);
 
-			return { id: 17, name: values.name ?? '', serial: values.serial ?? -1, ...values };
+		async persist(values: Partial<Row>): Promise<Row> {
+			this.#writes.push(values);
+
+			return { id: 17, name: values.name ?? '', ...values };
+		}
+
+		get writes() {
+			return this.#writes;
 		}
 	}
 
-	const definition = defineFactory<Row, typeof dependencies, State>({
-		initialState: () => ({ serial: 0 }),
-		forkState: (state) => ({ serial: state.serial }),
-		construct: (state, selected) => new Behavior(state, selected),
-	});
+	const behavior = new Behavior();
 
-	const base = Factory.from(definition, dependencies).sequence((index) => ({ sequence: index }));
+	const base = createFactory<Row>(behavior).sequence((index) => ({ sequence: index }));
 
-	expect(base.make()).toEqual({ name: 'owned-0', serial: 0, sequence: 0 });
-	const child = WidgetFactory();
-
+	expect(base.make()).toEqual({ name: 'owned', sequence: 0 });
 	const branches = [
 		base.count(1),
 		base.state({ name: 'state' }),
 		base.sequence({ sequence: 99 }),
 		base.for({ id: 3 }, 'parent_id'),
-		base.recycle({ id: 4 }, 'parent_id'),
 		base.afterMaking((record) => {
 			record.name = 'callback';
 		}),
 		base.afterCreating(async () => {}),
-		base.has(child, 'id'),
+		base.has(WidgetFactory(), 'id'),
 	];
 
 	for (const [index, branch] of branches.entries()) {
@@ -308,15 +234,16 @@ test('real private behavior and explicit nonzero state survive every independent
 
 		const row = Array.isArray(made) ? made[0] : made;
 
-		expect(row?.serial).toBe(1);
 		expect(row?.sequence).toBe(index === 2 ? 99 : 1);
 	}
 
-	expect(base.make()).toEqual({ name: 'owned-1', serial: 1, sequence: 1 });
-	const created = await base.state({ name: 'persisted' }).create();
-
-	expect(created).toEqual({ id: 17, name: 'persisted', serial: 2, sequence: 2 });
-	expect(writes).toEqual([{ name: 'persisted', serial: 2, sequence: 2 }]);
+	expect(base.make()).toEqual({ name: 'owned', sequence: 1 });
+	expect(await base.state({ name: 'persisted' }).create()).toEqual({
+		id: 17,
+		name: 'persisted',
+		sequence: 2,
+	});
+	expect(behavior.writes).toEqual([{ name: 'persisted', sequence: 2 }]);
 });
 
 test('literal patches and parent ids are snapshotted and merge precedence is deliberate', () => {
@@ -326,11 +253,7 @@ test('literal patches and parent ids are snapshotted and merge precedence is del
 
 	const parent = { id: 5 };
 
-	const base = Factory.from(
-		defineFactory({
-			construct: () => ({ definition: () => ({ id: 0, name: 'definition', parent_id: 0 }) }),
-		}),
-	);
+	const base = createFactory({ definition: () => ({ id: 0, name: 'definition', parent_id: 0 }) });
 
 	const branch = base
 		.state(state)
@@ -361,13 +284,9 @@ test('literal patches and parent ids are snapshotted and merge precedence is del
 });
 
 test('for() uses the exact declared foreign key, including a key without an _id suffix', () => {
-	const comments = Factory.from(
-		defineFactory<{ id: number; body: string; post_id: number; post_slug: string }>({
-			construct: () => ({
-				definition: () => ({ id: 0, body: 'First', post_id: 0, post_slug: '' }),
-			}),
-		}),
-	);
+	const comments = createFactory<{ id: number; body: string; post_id: number; post_slug: string }>({
+		definition: () => ({ id: 0, body: 'First', post_id: 0, post_slug: '' }),
+	});
 
 	expect(comments.for({ id: 12 }, 'post_id').make()).toEqual({
 		id: 0,
@@ -383,51 +302,34 @@ test('for() uses the exact declared foreign key, including a key without an _id 
 	});
 });
 
-test('has captures child state and cursor at registration and each parent forks that snapshot', async () => {
-	const inserted: Array<{ serial: number; sequence: number; parent_id?: number }> = [];
+test('has captures the child cursor at registration and each parent forks that snapshot', async () => {
+	const inserted: Array<{ sequence?: number; parent_id?: number }> = [];
 
-	const childDefinition = defineFactory({
-		initialState: () => ({ serial: 0 }),
-		forkState: (state: Readonly<{ serial: number }>) => ({ serial: state.serial }),
-		construct: (state: { serial: number }, _: undefined) => ({
-			definition: () => ({ serial: state.serial++, sequence: -1, parent_id: 0 }),
-			persist: async (row: Partial<{ serial: number; sequence: number; parent_id: number }>) => {
-				const created = {
-					serial: row.serial ?? -1,
-					sequence: row.sequence ?? -1,
-					parent_id: row.parent_id,
-				};
+	const child = createFactory({
+		definition: () => ({ sequence: -1, parent_id: 0 }),
+		persist: async (row) => {
+			inserted.push(row);
 
-				inserted.push(created);
-
-				return { ...created, parent_id: created.parent_id ?? 0 };
-			},
-		}),
-	});
-
-	const child = Factory.from(childDefinition).sequence((index) => ({ sequence: index }));
+			return { sequence: -1, parent_id: 0, ...row };
+		},
+	}).sequence((index) => ({ sequence: index }));
 
 	child.make();
-	const parent = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ id: 1 }),
-				persist: async () => ({ id: 7 }),
-			}),
-		}),
-	).has(child.count(2), 'parent_id');
+	const parent = createFactory({
+		definition: () => ({ id: 1 }),
+		persist: async () => ({ id: 7 }),
+	}).has(child.count(2), 'parent_id');
 
 	child.make();
 	child.make();
-	expect(inserted).toEqual([]);
 	parent.make();
 	expect(inserted).toEqual([]);
 	await parent.count(2).create();
 	expect(inserted).toEqual([
-		{ serial: 1, sequence: 1, parent_id: 7 },
-		{ serial: 2, sequence: 2, parent_id: 7 },
-		{ serial: 1, sequence: 1, parent_id: 7 },
-		{ serial: 2, sequence: 2, parent_id: 7 },
+		{ sequence: 1, parent_id: 7 },
+		{ sequence: 2, parent_id: 7 },
+		{ sequence: 1, parent_id: 7 },
+		{ sequence: 2, parent_id: 7 },
 	]);
 });
 
@@ -441,23 +343,15 @@ test('child writes start concurrently and parent rejection joins a delayed sibli
 	const events: string[] = [];
 
 	const child = (persist: () => Promise<{ id: number; parent_id: number }>) =>
-		Factory.from(
-			defineFactory({
-				construct: () => ({
-					definition: () => ({ id: 0, parent_id: 0 }),
-					persist,
-				}),
-			}),
-		);
+		createFactory({
+			definition: () => ({ id: 0, parent_id: 0 }),
+			persist,
+		});
 
-	const parent = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ id: 0 }),
-				persist: async () => ({ id: 7 }),
-			}),
-		}),
-	)
+	const parent = createFactory({
+		definition: () => ({ id: 0 }),
+		persist: async () => ({ id: 7 }),
+	})
 		.has(
 			child(async () => {
 				events.push('early');
@@ -518,25 +412,17 @@ test('child writes start concurrently and parent rejection joins a delayed sibli
 
 for (const reason of [undefined, null, false, 0, '']) {
 	test(`one child failure preserves its exact falsy reason ${String(reason)}`, async () => {
-		const child = Factory.from(
-			defineFactory({
-				construct: () => ({
-					definition: () => ({ parent_id: 0 }),
-					persist: async () => {
-						throw reason;
-					},
-				}),
-			}),
-		);
+		const child = createFactory({
+			definition: () => ({ parent_id: 0 }),
+			persist: async () => {
+				throw reason;
+			},
+		});
 
-		const parent = Factory.from(
-			defineFactory({
-				construct: () => ({
-					definition: () => ({ id: 0 }),
-					persist: async () => ({ id: 1 }),
-				}),
-			}),
-		).has(child, 'parent_id');
+		const parent = createFactory({
+			definition: () => ({ id: 0 }),
+			persist: async () => ({ id: 1 }),
+		}).has(child, 'parent_id');
 
 		const result = await parent.create().then(
 			() => ({ ok: true as const }),
@@ -557,30 +443,22 @@ test('multiple child failures preserve registration order, repeated occurrences 
 	const reasons = [undefined, false, false, 0];
 
 	const children = reasons.map((reason, index) =>
-		Factory.from(
-			defineFactory({
-				construct: () => ({
-					definition: () => ({ parent_id: 0 }),
-					persist: async () => {
-						if (index === 0) {
-							await delayed.promise;
-						}
+		createFactory({
+			definition: () => ({ parent_id: 0 }),
+			persist: async () => {
+				if (index === 0) {
+					await delayed.promise;
+				}
 
-						throw reason;
-					},
-				}),
-			}),
-		),
-	);
-
-	let parent = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ id: 0 }),
-				persist: async () => ({ id: 1 }),
-			}),
+				throw reason;
+			},
 		}),
 	);
+
+	let parent = createFactory({
+		definition: () => ({ id: 0 }),
+		persist: async () => ({ id: 1 }),
+	});
 
 	for (const child of children) {
 		parent = parent.has(child, 'parent_id');
@@ -601,27 +479,19 @@ test('multiple child failures preserve registration order, repeated occurrences 
 test('all child associations are prepared before any write', async () => {
 	const writes: string[] = [];
 
-	const child = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ parent_id: 0 }),
-				persist: async () => {
-					writes.push('child');
+	const child = createFactory({
+		definition: () => ({ parent_id: 0 }),
+		persist: async () => {
+			writes.push('child');
 
-					return { parent_id: 1 };
-				},
-			}),
-		}),
-	);
+			return { parent_id: 1 };
+		},
+	});
 
-	const parent = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ id: 0 }),
-				persist: async () => ({ id: 1 }),
-			}),
-		}),
-	)
+	const parent = createFactory({
+		definition: () => ({ id: 0 }),
+		persist: async () => ({ id: 1 }),
+	})
 		.has(child, 'parent_id')
 		.has(child);
 
@@ -636,14 +506,10 @@ test('afterCreating callbacks are awaited in order and preserve synchronous fail
 
 	const events: string[] = [];
 
-	const base = Factory.from(
-		defineFactory({
-			construct: () => ({
-				definition: () => ({ id: 0 }),
-				persist: async () => ({ id: 1 }),
-			}),
-		}),
-	);
+	const base = createFactory({
+		definition: () => ({ id: 0 }),
+		persist: async () => ({ id: 1 }),
+	});
 
 	const outcome = base
 		.afterCreating(async () => {
@@ -672,43 +538,7 @@ test('afterCreating callbacks are awaited in order and preserve synchronous fail
 	await expect(branch.create()).rejects.toBe(original);
 });
 
-test('a failed user-state fork leaves the source core cursor unchanged', () => {
-	const original = new Error('fork failed');
-
-	let rejectFork = false;
-
-	const definition = defineFactory({
-		initialState: () => ({ serial: 0 }),
-		forkState: (state: Readonly<{ serial: number }>) => {
-			if (rejectFork) {
-				throw original;
-			}
-
-			return { serial: state.serial };
-		},
-		construct: (state: { serial: number }, _: undefined) => ({
-			definition: () => ({ serial: state.serial++, sequence: -1 }),
-		}),
-	});
-
-	const source = Factory.from(definition).sequence((index) => ({ sequence: index }));
-
-	expect(source.make()).toEqual({ serial: 0, sequence: 0 });
-	rejectFork = true;
-	let observed: unknown;
-
-	try {
-		source.count(2);
-	} catch (error) {
-		observed = error;
-	}
-	expect(observed).toBe(original);
-	expect(source.make()).toEqual({ serial: 1, sequence: 1 });
-});
-
 test('createFactory keeps selected persistence explicit and isolated', async () => {
-	const { createFactory } = await import('#core/database/factory');
-
 	const calls: string[] = [];
 
 	const selected = (owner: string) =>
@@ -733,22 +563,18 @@ test('createFactory keeps selected persistence explicit and isolated', async () 
 test('makeMany and createMany apply one override per row and preserve ordered lifecycle hooks', async () => {
 	const events: string[] = [];
 
-	const factory = Factory.from(
-		defineFactory<{ name: string; id: number }>({
-			construct: () => ({
-				definition: () => ({ name: 'item', id: 0 }),
-				async persist(values) {
-					events.push(`persist:${values.id}`);
+	const factory = createFactory<{ name: string; id: number }>({
+		definition: () => ({ name: 'item', id: 0 }),
+		async persist(values) {
+			events.push(`persist:${values.id}`);
 
-					if (values.id === 5) {
-						throw new Error('row rejected');
-					}
+			if (values.id === 5) {
+				throw new Error('row rejected');
+			}
 
-					return { name: values.name ?? 'item', id: values.id ?? 0 };
-				},
-			}),
-		}),
-	)
+			return { name: values.name ?? 'item', id: values.id ?? 0 };
+		},
+	})
 		.count(4)
 		.sequence({ id: 1 }, { id: 2 })
 		.afterMaking((row) => {

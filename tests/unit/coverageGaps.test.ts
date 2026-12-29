@@ -5,7 +5,6 @@ import { Policy, PolicyGate } from '#core/auth/policy';
 import { clearSessionCookie } from '#core/auth/sessionCookie';
 import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
 import { normalizeEmail, resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
-import { defineFactory, Factory } from '#core/database/factory';
 import { op } from '#core/database/queryExpression';
 import { buildWhereClause } from '#core/database/queryWhere';
 import { EventBus } from '#core/events/index';
@@ -16,13 +15,6 @@ import { assertSafeOutboundUrl, isBlockedHostname } from '#core/security/safeUrl
 import { parseScimWorkspaceTokens } from '#core/security/scimWorkspaceTokens';
 import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
 import { rule, validateObject } from '#core/validation/rules';
-
-const WidgetFactory = () =>
-	Factory.from(
-		defineFactory({
-			construct: () => ({ definition: () => ({ name: 'widget' }) }),
-		}),
-	);
 
 class DefaultPolicy extends Policy {}
 
@@ -49,7 +41,7 @@ describe('coverage gap helpers', () => {
 		}
 	});
 
-	test('covers base policy defaults and factory definitions', async () => {
+	test('covers base policy defaults', async () => {
 		const gate = new PolicyGate();
 
 		gate.register('base', new DefaultPolicy());
@@ -62,14 +54,6 @@ describe('coverage gap helpers', () => {
 		expect(await gate.allows('base', 'delete', undefined, {})).toBe(false);
 		expect(basePolicy.create()).toBe(false);
 		expect(basePolicy.delete(null, {})).toBe(false);
-		expect(WidgetFactory().make({ name: 'custom' }).name).toBe('custom');
-		const missingPersistence = Factory.from(
-			defineFactory({
-				construct: () => ({ definition: () => ({ value: 1 }) }),
-			}),
-		);
-
-		expect(missingPersistence.make()).toEqual({ value: 1 });
 	});
 
 	test('clears the session cookie', () => {

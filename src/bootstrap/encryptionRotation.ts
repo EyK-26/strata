@@ -175,31 +175,6 @@ function resealed(
 	return Object.keys(changes).length > 0 ? changes : undefined;
 }
 
-/** Rewrites one locked row. Returns whether it changed. */
-async function rotateRow(
-	session: TransactionSession,
-	table: TableDefinition<Row, string>,
-	store: EncryptedStore,
-	row: Row,
-	keyring: FieldEncryptionKeyring,
-): Promise<boolean> {
-	const changes = resealed(store, row, keyring);
-
-	if (!changes) {
-		return false;
-	}
-
-	const where: QueryWhere<Row> = { [store.primaryKey]: row[store.primaryKey] ?? null };
-
-	const updated = await session.table(table).withOptions({ where }).update(changes);
-
-	if (updated !== 1) {
-		throw new RotationFailure('was not updated');
-	}
-
-	return true;
-}
-
 /**
  * The rotation pages by the key column and updates by it, so one value has to name one row.
  */
@@ -226,7 +201,7 @@ async function assertUniqueKey(invoke: Invoke, store: EncryptedStore): Promise<v
 
 /**
  * One batch in primary key order, holding row locks so that a live writer waits for it. Each
- * row has a savepoint of its own. The result describes this attempt only.
+ * row that is rewritten has a savepoint of its own. The result describes this attempt only.
  */
 async function rotateBatch(
 	transaction: TransactionSession,
@@ -252,11 +227,20 @@ async function rotateBatch(
 
 	for (const row of rows) {
 		try {
-			const rewritten = await transaction.transaction((savepoint) =>
-				rotateRow(savepoint, table, store, row, keyring),
-			);
+			const changes = resealed(store, row, keyring);
 
-			changed += rewritten ? 1 : 0;
+			if (!changes) {
+				continue;
+			}
+
+			const where: QueryWhere<Row> = { [store.primaryKey]: row[store.primaryKey] ?? null };
+
+			await transaction.transaction(async (savepoint) => {
+				if ((await savepoint.table(table).withOptions({ where }).update(changes)) !== 1) {
+					throw new RotationFailure('was not updated');
+				}
+			});
+			changed += 1;
 		} catch (error) {
 			// The whole batch runs again.
 			if (isTransactionConflict(error)) {

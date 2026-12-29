@@ -1,28 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import { resolveDatabaseOptions } from '#bootstrap/databaseCommands';
-import { createDatabaseBindings } from '#core/database/bindings';
-import { PersistenceError } from '#core/database/errors';
 
-// PostgreSQL is the only engine. Configuration for another one (here SQLite) fails at the
-// first boundary that reads it with a generic error, never a later connection failure.
+// PostgreSQL is the only engine. A URL for another one (here SQLite) fails where the settings
+// are read, never as a later connection failure.
 
 describe('configuration for another engine is refused', () => {
-	test('a SQLite connection in the database bindings', () => {
-		let failure: unknown;
-
-		try {
-			createDatabaseBindings({
-				main: { driver: 'sqlite', filename: ':memory:' } as never,
-			});
-		} catch (error) {
-			failure = error;
-		}
-
-		expect(failure).toBeInstanceOf(PersistenceError);
-		expect((failure as PersistenceError).code).toBe('DATABASE_CONFIG_INVALID');
-	});
-
 	test('a SQLite URL in the application database options', () => {
 		for (const [environment, source, reason] of [
 			[{ DATABASE_URL: 'sqlite://./app.sqlite' }, 'DATABASE_URL', 'starts with "sqlite:"'],

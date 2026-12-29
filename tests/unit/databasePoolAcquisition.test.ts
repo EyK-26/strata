@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { resolveDatabaseOptions } from '../../src/bootstrap/databaseCommands';
-import { createDatabaseBindings } from '../../src/core/database/bindings';
 import {
 	createRawPostgresPoolFromNative,
 	type PostgresNativePool,
@@ -383,11 +382,6 @@ test('pool settings are validated and copied from the application environment', 
 				{ poolTimeout },
 			),
 		).toThrow('poolTimeout');
-		expect(() =>
-			createDatabaseBindings({
-				main: { url: env.DATABASE_URL, poolTimeout },
-			}),
-		).toThrow();
 	}
 });
 

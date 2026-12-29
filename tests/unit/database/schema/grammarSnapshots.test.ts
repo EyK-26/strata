@@ -3,24 +3,21 @@ import { describe, expect, test } from 'bun:test';
 import { Blueprint } from '#core/database/schema/blueprint';
 import { compileBlueprint } from '#core/database/schema/grammars/compileStatements';
 
-import {
-	defaultIndexName,
-	indexIdentifier,
-} from '../../../../src/core/database/schema/grammars/compileStatements';
+import { indexIdentifier } from '../../../../src/core/database/schema/grammars/compileStatements';
 
-test('default index names keep identifiers through 63 UTF-8 bytes and hash longer names', () => {
+test('index names keep identifiers through 63 UTF-8 bytes and hash longer names', () => {
 	for (const table of ['a'.repeat(50), 'a'.repeat(51), 'é'.repeat(25), `é${'a'.repeat(49)}`]) {
-		expect(defaultIndexName(table, ['x'], 'index')).toBe(`idx_${table}_x_index`);
+		expect(indexIdentifier(`idx_${table}_x_index`)).toBe(`idx_${table}_x_index`);
 	}
 
 	for (const table of ['a'.repeat(52), `a${'é'.repeat(25)}a`]) {
-		const name = defaultIndexName(table, ['x'], 'index');
+		const name = indexIdentifier(`idx_${table}_x_index`);
 
 		expect(Buffer.byteLength(name)).toBeLessThanOrEqual(63);
 		expect(name).toMatch(/_[a-f0-9]{16}$/);
 		expect(name).not.toContain('�');
-		expect(name).toBe(defaultIndexName(table, ['x'], 'index'));
-		expect(name).not.toBe(defaultIndexName(table, ['y'], 'index'));
+		expect(name).toBe(indexIdentifier(`idx_${table}_x_index`));
+		expect(name).not.toBe(indexIdentifier(`idx_${table}_y_index`));
 	}
 });
 
@@ -45,7 +42,12 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 	const name = `idx_${table}_x_index`;
 
 	expect(Buffer.byteLength(name)).toBe(64);
-	expect(defaultIndexName(table, ['x'], 'index')).toBe(indexIdentifier(name));
+	const created = new Blueprint(table, 'alter');
+
+	created.index('x');
+	expect(compileBlueprint(created)).toEqual([
+		`CREATE INDEX "${indexIdentifier(name)}" ON "${table}"("x")`,
+	]);
 	expect(drop(table, name)).toEqual([`DROP INDEX "${indexIdentifier(name)}"`]);
 
 	// Multibyte identifiers never reach SQL: creation and drop reject them alike.

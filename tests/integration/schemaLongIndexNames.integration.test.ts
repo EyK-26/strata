@@ -5,10 +5,7 @@ import { SQL } from 'bun';
 import { Schema } from '#core/database/schema/schema';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import {
-	defaultIndexName,
-	indexIdentifier,
-} from '../../src/core/database/schema/grammars/compileStatements';
+import { indexIdentifier } from '../../src/core/database/schema/grammars/compileStatements';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 async function indexes(db: SQL, table: string): Promise<string[]> {
@@ -57,7 +54,7 @@ test('PostgreSQL drops default-named indexes by their full name below, at and ab
 							}
 						});
 					});
-					expect(await indexes(db, table)).toEqual([defaultIndexName(table, ['x'], kind)]);
+					expect(await indexes(db, table)).toEqual([indexIdentifier(name)]);
 					await Schema.run(db, (schema) => {
 						schema.table(table, (columns) => columns.dropIndex(name));
 					});

@@ -1,12 +1,5 @@
 /** Public Factory composition and sync callback contracts; no runtime work. */
-import {
-	createFactory,
-	defineFactory,
-	defineFactory as defineRootFactory,
-	Factory,
-	Factory as RootFactory,
-	type FactoryPersist,
-} from '#core/database/factory';
+import { createFactory, type FactoryPersist } from '#core/database/factory';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import type { ModelAttributes } from '#core/database/modelQuery';
 
@@ -16,39 +9,8 @@ interface Row {
 	parent_id?: number;
 }
 
-interface State {
-	serial: number;
-}
-
-interface Dependencies {
-	prefix: string;
-	persist: FactoryPersist<Row>;
-}
-
-export const stateful = defineFactory<Row, Dependencies, State>({
-	initialState: () => ({ serial: 0 }),
-	forkState: (state) => ({ serial: state.serial }),
-	construct: (state, dependencies) => ({
-		definition: () => ({ id: 0, name: `${dependencies.prefix}${state.serial++}` }),
-		persist: (values) => dependencies.persist(values),
-	}),
-});
-
-export const inferred = defineFactory({
-	initialState: (): State => ({ serial: 0 }),
-	forkState: (state: Readonly<State>) => ({ serial: state.serial }),
-	construct: (state: State, dependencies: Dependencies) => ({
-		definition: (): Row => ({ id: 0, name: `${dependencies.prefix}${state.serial++}` }),
-		persist: (values: Partial<Row>) => dependencies.persist(values),
-	}),
-});
-
-export const pure = defineRootFactory<Row>({
-	construct: () => ({ definition: () => ({ id: 0, name: 'pure' }) }),
-});
-
-export function checkFactoryTypes(dependencies: Dependencies) {
-	const factory = RootFactory.from(stateful, dependencies);
+export function checkFactoryTypes(persist: FactoryPersist<Row>) {
+	const factory = createFactory<Row>({ definition: () => ({ id: 0, name: 'row' }), persist });
 
 	const one: Row = factory.make();
 
@@ -58,24 +20,16 @@ export function checkFactoryTypes(dependencies: Dependencies) {
 
 	const createdMany: Promise<Row[]> = factory.count(2).create();
 
-	const crossRoot: Row = Factory.from(pure).make();
-
-	const crossInferred: Row = Factory.from(inferred, dependencies).make();
-
 	factory.afterMaking((row) => {
 		row.name = 'sync';
 	});
 	factory.afterCreating(async (row) => {
-		await dependencies.persist(row);
+		await persist(row);
 	});
 	factory.for({ id: 1 }, 'parent_id');
 	factory.has(factory.count(1), 'parent_id');
-	// @ts-expect-error selected dependencies are required
-	Factory.from(stateful);
-	// @ts-expect-error dependency type must match
-	Factory.from(stateful, { prefix: 3, persist: dependencies.persist });
 	// @ts-expect-error persistence must return a complete Row
-	Factory.from(stateful, { prefix: 'x', persist: async () => ({ id: 1 }) });
+	createFactory<Row>({ definition: factory.make, persist: async () => ({ id: 1 }) });
 	// @ts-expect-error counted result is always an array, including count(1)
 	const wrongCount: Row = factory.count(1).make();
 
@@ -103,9 +57,7 @@ export function checkFactoryTypes(dependencies: Dependencies) {
 	factory.for({ id: 1 }, 'parent');
 	// @ts-expect-error unknown record fields rejected
 	factory.state({ missing: true });
-	// @ts-expect-error Factory must be constructed through an explicit definition
-	new Factory();
-	void [one, many, created, createdMany, crossRoot, crossInferred, wrongCount, wrongSingle];
+	void [one, many, created, createdMany, wrongCount, wrongSingle];
 }
 
 // A generated model factory has different fixture and persistence results.

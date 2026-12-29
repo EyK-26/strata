@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { BoundModel } from '#core/database/definitions';
-import { defineFactory, Factory } from '#core/database/factory';
+import { createFactory, type Factory } from '#core/database/factory';
 import { defineModel, field } from '#core/database/modelAuthoring';
 import { op } from '#core/database/queryExpression';
 
@@ -145,15 +145,12 @@ async function withGraph(
 		async (db) => {
 			const model = db.model(ApplicationEntity);
 
-			const definition = defineFactory<Application>({
-				construct: () => ({
+			const ApplicationFactory = () =>
+				createFactory<Application>({
 					definition: () => ({ id: 0, user_id: 0, position_id: 0 }),
 					persist: async ({ user_id, position_id }) =>
 						(await model.create({ user_id, position_id })).toObject(),
-				}),
-			});
-
-			const ApplicationFactory = () => Factory.from(definition);
+				});
 
 			await work({
 				UserModel: db.model(UserEntity),

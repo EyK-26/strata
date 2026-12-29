@@ -2,6 +2,8 @@ import { RedisClient } from 'bun';
 
 import { transportErrorCodes } from '#core/mail/mailer';
 
+import { bootRefusal } from './bootRefusal';
+
 /**
  * The oldest supported Redis, by policy the latest stable release; every later release is
  * accepted. Every command Strata sends exists in it. Keep docs/deployment.md in step.
@@ -46,15 +48,10 @@ const REDIS_CONFIGURATION_FAILURES = new Set([
 	'ERR_REDIS_TLS_UPGRADE_FAILED',
 ]);
 
-/** A boot refusal words what to fix itself; the code marks it for the CLI. */
-function refusal(message: string): Error {
-	return Object.assign(new Error(message), { code: 'STRATA_BOOT_REFUSAL' });
-}
-
 function unsupported(found: string): Error {
 	const { major, minor } = MINIMUM_REDIS_VERSION;
 
-	return refusal(
+	return bootRefusal(
 		`The Redis server behind REDIS_URL is ${found}; Strata requires Redis ${major}.${minor} or newer.`,
 	);
 }
@@ -104,7 +101,7 @@ async function assertRedisServerVersion(
 		const codes = transportErrorCodes(error);
 
 		if (codes.some((code) => REDIS_CONFIGURATION_FAILURES.has(code))) {
-			throw refusal(
+			throw bootRefusal(
 				`Redis rejected REDIS_URL configuration (${codes.join(', ')}). Review the Redis credentials, database and TLS mode.`,
 			);
 		}
