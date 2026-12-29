@@ -70,7 +70,7 @@ function observers(events: string[], owner: string): ModelObserver<Note> {
 		async forceDeleting(note) {
 			await Promise.resolve();
 			expect(note.id).toBe(1);
-			expect(() => note.forceDelete()).toThrow('Concurrent model mutation.');
+			await expect(note.forceDelete()).rejects.toThrow('Concurrent model mutation.');
 			events.push(`forceDeleting:${owner}`);
 		},
 		async forceDeleted(note) {
@@ -81,7 +81,7 @@ function observers(events: string[], owner: string): ModelObserver<Note> {
 		async restoring(note) {
 			await Promise.resolve();
 			expect(note.get('deleted_at')).not.toBeNull();
-			expect(() => note.restore()).toThrow('Concurrent model mutation.');
+			await expect(note.restore()).rejects.toThrow('Concurrent model mutation.');
 			events.push(`restoring:${owner}`);
 		},
 		async restored(note) {

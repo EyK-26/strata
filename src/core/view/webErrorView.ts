@@ -156,11 +156,14 @@ async function htmlErrorResponse(
 		: response;
 }
 
+/** What the page of a path no route serves says. */
+const MISSING_PAGE = 'The page you requested was not found.';
+
 async function notFoundHtmlResponse(): Promise<Response> {
 	return htmlErrorResponse({
 		status: 404,
 		title: 'Not Found',
-		message: 'The page you requested was not found.',
+		message: MISSING_PAGE,
 	});
 }
 
@@ -169,6 +172,7 @@ export {
 	createWebErrorView,
 	errorTemplateName,
 	htmlErrorResponse,
+	MISSING_PAGE,
 	notFoundHtmlResponse,
 	renderKernelErrorChrome,
 };

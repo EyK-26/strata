@@ -10,6 +10,7 @@ import {
 	type RouteModelAuthorization,
 } from '#core/http/securedRouteModelBinding';
 import type { RouteModelContract, RouteRecord } from '#core/openapi/registeredRoute';
+import { MISSING_PAGE } from '#core/view/webErrorView';
 
 import { APPLICATION_SETTINGS, CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
@@ -292,7 +293,7 @@ class HttpKernel {
 	/** Answer a page no route serves for its visitor, so a signed-in visitor stays signed in. */
 	missingPage(request: Request): Promise<Response> {
 		const missing = () => {
-			throw new NotFoundError();
+			throw new NotFoundError(MISSING_PAGE);
 		};
 
 		return Promise.resolve(this.route(missing, { surface: 'web', identity: true })(request));

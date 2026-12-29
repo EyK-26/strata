@@ -173,7 +173,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 			valueService(Observer, {
 				async saving(entity) {
 					entity.set('title', 'owned observer edit');
-					assert.throws(() => entity.save(), 'Recursive terminal mutation must not enter SQL');
+					await assert.rejects(entity.save(), 'Recursive terminal mutation must not enter SQL');
 					entered.resolve();
 					await release.promise;
 				},
@@ -204,7 +204,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 				await pending(saving);
 				assert.throws(() => entity.set('title', 'outsider edit'));
 				assert.throws(() => entity.fill({ title: 'outsider fill' }));
-				assert.throws(() => entity.save());
+				await assert.rejects(entity.save());
 				assert.throws(
 					() => db.model(note).bind(entity),
 					"Inspect the source binding's active mutation latch",

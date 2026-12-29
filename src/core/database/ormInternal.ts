@@ -116,15 +116,11 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
  * caller, and hands it to `work`. A refusal nobody awaits is observed, as every failed call is.
  */
 export function takeInput<A, V>(take: () => A, work: (input: A) => Promise<V>): Promise<V> {
-	let input: A;
-
 	try {
-		input = take();
+		return work(take());
 	} catch (error) {
 		return observed(Promise.reject(error));
 	}
-
-	return work(input);
 }
 
 /** A record has one mutation at a time, whichever sessions ask for it. */

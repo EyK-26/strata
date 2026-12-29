@@ -7,12 +7,12 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { dropAbandonedPostgres } from '../helpers/isolatedPostgres';
 
 test('databases, copies and logins of an exited process are dropped, and no other', async () => {
-	const exited = Bun.spawn([process.execPath, '--version'], { stdout: 'ignore' });
+	// It runs until its leftovers are complete: a test beside this one sweeps the same server.
+	const creator = Bun.spawn(['sleep', '60']);
 
-	await exited.exited;
 	const random = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 
-	const dead = `strata_sweep_${exited.pid}_${random()}`;
+	const dead = `strata_sweep_${creator.pid}_${random()}`;
 
 	const alive = `strata_sweep_${process.pid}_${random()}`;
 
@@ -56,10 +56,14 @@ test('databases, copies and logins of an exited process are dropped, and no othe
 		// A right in the database that goes with it does not keep its login.
 		await sql.unsafe(`GRANT CONNECT ON DATABASE ${dead}_test TO ${dead}_login`);
 
+		creator.kill();
+		await creator.exited;
 		await dropAbandonedPostgres();
 
 		expect(await present()).toEqual([...databases.kept, ...logins.kept]);
 	} finally {
+		creator.kill();
+
 		for (const database of [...databases.dropped, ...databases.kept]) {
 			await sql.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
 		}
