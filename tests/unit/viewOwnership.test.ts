@@ -119,11 +119,11 @@ test('custom error pages, chrome, and owner data remain isolated across interlea
 test('missing and failed owned templates use escaped safe chrome without borrowing another owner', async () => {
 	const custom = await owner('custom');
 
-	const broken = view.createWebErrorView({
-		render: () => {
-			throw new Error('missing template');
-		},
+	const broken = view.createWebErrorView(() => {
+		throw new Error('broken template');
 	});
+
+	const missing = view.createWebErrorView(() => undefined);
 
 	const input = {
 		status: 422,
@@ -135,14 +135,14 @@ test('missing and failed owned templates use escaped safe chrome without borrowi
 		}),
 	};
 
-	const [customHtml, safeHtml, defaultHtml] = await Promise.all([
-		custom(input),
-		broken(input),
-		view.createWebErrorView()(input),
-	]);
+	const [customHtml, ...safe] = await Promise.all(
+		[custom, broken, missing, undefined].map(async (render) =>
+			(await view.htmlErrorResponse(input, render)).text(),
+		),
+	);
 
 	expect(customHtml).toContain('custom:custom');
-	for (const html of [safeHtml, defaultHtml]) {
+	for (const html of safe) {
 		expect(html).toContain('&lt;script&gt;');
 		expect(html).toContain('href="/">Go back');
 		expect(html).not.toContain('custom:custom');
@@ -195,7 +195,7 @@ test('two transports render their own missing assets and paths with isolated saf
 });
 
 test("an error answered inside a request renders with that request's error page", async () => {
-	const render = view.createWebErrorView({ render: (input) => `application:${input.message}` });
+	const render = view.createWebErrorView((input) => `application:${input.message}`);
 
 	const request = new Request('https://app.test/profile', { headers: { accept: 'text/html' } });
 

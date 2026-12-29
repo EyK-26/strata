@@ -215,5 +215,5 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 	return `${lines.join('\n')}\n`;
 }
 
-export type { QueuePrioritySnapshot, RedisQueueSnapshot, RedisQueueSource };
+export type { RedisQueueSnapshot, RedisQueueSource };
 export { INFLIGHT_SAMPLE_LIMIT, readRedisQueueSnapshot, renderRedisQueueMetrics };

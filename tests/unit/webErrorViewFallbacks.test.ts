@@ -5,6 +5,7 @@ import { Logger, runWithLogger } from '#core/logging/logger';
 import {
 	createWebErrorView,
 	errorTemplateName,
+	htmlErrorResponse,
 	renderKernelErrorChrome,
 } from '#core/view/webErrorView';
 
@@ -42,15 +43,18 @@ describe('web error view fallbacks', () => {
 			},
 		};
 
-		const render = createWebErrorView({
-			async render() {
-				throw renderFailure;
-			},
+		const render = createWebErrorView(async () => {
+			throw renderFailure;
 		});
 
-		const html = await runWithLogger(logger, () =>
-			render({ status: 500, title: 'Unable to continue', message: 'Please try again.' }),
+		const page = await runWithLogger(logger, () =>
+			htmlErrorResponse(
+				{ status: 500, title: 'Unable to continue', message: 'Please try again.' },
+				render,
+			),
 		);
+
+		const html = await page.text();
 
 		expect(html).toContain('<title>Unable to continue</title>');
 		expect(html).toContain('<p>Please try again.</p>');
@@ -71,20 +75,21 @@ describe('web error view fallbacks', () => {
 			},
 		});
 
-		const view = createWebErrorView({
-			render: () => {
-				throw new Error('render failed');
-			},
+		const view = createWebErrorView(() => {
+			throw new Error('render failed');
 		});
 
 		const request = new Request('http://example.test/missing');
 
-		const html = await runWithLogger(logger, () =>
+		const page = await runWithLogger(logger, () =>
 			runWithRequestMeta(
 				{ request, ipAddress: null, userAgent: null, resolveCspNonce: () => 'owned-nonce' },
-				() => view({ status: 404, title: 'Not Found', message: 'Missing', request }),
+				() =>
+					htmlErrorResponse({ status: 404, title: 'Not Found', message: 'Missing', request }, view),
 			),
 		);
+
+		const html = await page.text();
 
 		expect(html).toContain('<style nonce="owned-nonce">');
 		expect(html).not.toContain('render failed');

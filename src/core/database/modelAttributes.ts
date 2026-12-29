@@ -170,9 +170,15 @@ function isMassAssignable({ $fillable, $guarded = true }: AssignmentRules, field
 	return $guarded !== true && !$guarded.includes('*') && !$guarded.includes(field);
 }
 
+/** The log of a production application keeps the code of an error and hides its message. */
+function massAssignmentError(message: string): TypeError {
+	return Object.assign(new TypeError(message), { code: 'MASS_ASSIGNMENT' });
+}
+
 /**
  * The values of `input` that are given, which `undefined` is not. Throws rather than leave one
- * out that the model does not let a call assign.
+ * out that the model does not let a call assign. Every call that takes values asks before its
+ * first `await`, so that the stack of a refusal names the line of the application.
  */
 function assignableValues<T extends object>(
 	model: AssignmentRules,
@@ -182,7 +188,7 @@ function assignableValues(model: AssignmentRules, input: object): LoadedAttribut
 	const given = Object.entries(input).filter(([, value]) => value !== undefined);
 
 	if (given.length > 0 && !declaresAssignment(model)) {
-		throw new TypeError(
+		throw massAssignmentError(
 			`Mass assignment is not configured for ${model.name}. Declare static $fillable = [...] to allow specific columns, or static $guarded = [] to allow all of them.`,
 		);
 	}
@@ -199,7 +205,7 @@ function assignableValues(model: AssignmentRules, input: object): LoadedAttribut
 
 		const them = refused.length > 1 ? 'them' : 'it';
 
-		throw new TypeError(`Cannot assign ${fields} to ${model.name}: static ${list} ${them}.`);
+		throw massAssignmentError(`Cannot assign ${fields} to ${model.name}: static ${list} ${them}.`);
 	}
 
 	return Object.fromEntries(given);
@@ -284,12 +290,10 @@ function applyTimestampsOnCreate(
 
 	const result = { ...values };
 
-	if (columns.includes('created_at')) {
-		result.created_at = now;
-	}
-
-	if (columns.includes('updated_at')) {
-		result.updated_at = now;
+	for (const column of ['created_at', 'updated_at']) {
+		if (columns.includes(column)) {
+			result[column] ??= now;
+		}
 	}
 
 	return result;
@@ -313,7 +317,7 @@ function applyTimestampsOnUpdate(
 	return result;
 }
 
-export type { AssignmentRules, CastType, LoadedAttributes, ModelCasts };
+export type { CastType, LoadedAttributes, ModelCasts };
 export {
 	applyCasts,
 	applyTimestampsOnCreate,

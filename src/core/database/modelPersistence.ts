@@ -366,7 +366,11 @@ async function restoreModel<
 }
 
 /** Facade-level create: mass assignment, casts, timestamps and observers around one insert. */
-function createOwnedModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+async function createOwnedModel<
+	R extends object,
+	K extends keyof R & string,
+	M extends Model<R, K>,
+>(
 	facade: ModelMapper<R, K, M>,
 	values: Partial<R>,
 	forced: Partial<R>,
@@ -378,7 +382,8 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 	ports.assertMutation('created');
 	assertWriteData(values);
 	assertWriteData(forced);
-	const attributes = snapshotAttributes(values);
+
+	const given = assignableValues(facade, snapshotAttributes(values));
 
 	const forcedValues = snapshotAttributes(forced);
 
@@ -388,10 +393,7 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 		const table = facade.binding.table;
 
 		// An undefined forced value wins over the given one, and is then not given at all.
-		const assignable = assignedValues({
-			...assignableValues(facade, attributes),
-			...forcedValues,
-		});
+		const assignable = assignedValues({ ...given, ...forcedValues });
 
 		const payload = await facade.dehydrateAttributes(
 			applyTimestampsOnCreate(table.columns, assignable, facade.$timestamps),
@@ -445,12 +447,13 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 }
 
 /** Set-based inserts retain model casts and timestamps, without constructing observed models. */
-function insertOwnedModels<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-	facade: ModelMapper<R, K, M>,
-	values: readonly Partial<R>[],
-): Promise<number> {
+async function insertOwnedModels<
+	R extends object,
+	K extends keyof R & string,
+	M extends Model<R, K>,
+>(facade: ModelMapper<R, K, M>, values: readonly Partial<R>[]): Promise<number> {
 	getBindingPorts(facade.binding).assertActive();
-	const captured = snapshotQueryPlan(values);
+	const captured = snapshotQueryPlan(values).map((row) => assignableValues(facade, row));
 
 	return facade.binding.run(async () => {
 		if (captured.length) {
@@ -459,9 +462,7 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 
 		const rows: MutationValues<R>[] = [];
 
-		for (const values of captured) {
-			const attributes = assignableValues(facade, values);
-
+		for (const attributes of captured) {
 			const initialized = applyTimestampsOnCreate(
 				facade.binding.table.columns,
 				attributes,
@@ -481,10 +482,9 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 
 async function prepareModelUpdate<R extends object, K extends keyof R & string>(
 	facade: ModelMapper<R, K, Model<R, K>>,
-	values: object,
+	assignable: LoadedAttributes,
 ): Promise<UpdateValues<R, K>> {
 	getBindingPorts(facade.binding).assertMutation('updated', 'bulk');
-	const assignable = assignableValues(facade, values);
 
 	if (Object.keys(assignable).length === 0) {
 		throw new Error('Conditional updates require at least one assignable value.');

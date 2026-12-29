@@ -317,5 +317,5 @@ function createFactory<R extends object, Created extends object = R>(
 	return new Factory(behavior);
 }
 
-export type { Factory, FactoryBehavior, FactoryPersist };
+export type { Factory, FactoryPersist };
 export { createFactory };

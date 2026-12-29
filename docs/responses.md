@@ -68,7 +68,7 @@ Throw an error from `@getstrata/framework/errors`:
 | `PayloadTooLargeError`                        | 413    | `payload_too_large`   |
 | `ValidationError`, `UnprocessableEntityError` | 422    | `validation_failed`   |
 
-A message, a code and details are optional: `new ConflictError('Already archived.', 'already_archived')`. The details of a `ValidationError` are messages by field. `HttpError` takes any status first. A failed statement is a `PersistenceError`: a unique value that exists answers 409, no connection 503. Anything else answers 500 with `internal_error`; only the log has its message.
+Message, code and details are optional: `new ConflictError('Already archived.', 'already_archived')`. A `ValidationError` takes messages by field before the code. `HttpError` takes any status first. A failed statement is a `PersistenceError`: a taken unique value answers [422 or 409](validation.md), no connection 503. Anything else answers 500 with `internal_error`; only the log has its message.
 
 ## Export rows as a file
 

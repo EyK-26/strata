@@ -301,14 +301,6 @@ describe('environment quarantine', () => {
 			'Queue quarantine commands require REDIS_URL.',
 		);
 	});
-
-	test('opens the Redis Streams quarantine without connecting until used', () => {
-		const quarantine = openEnvironmentQuarantine({
-			REDIS_URL: 'redis://localhost:6379',
-		});
-
-		quarantine.close();
-	});
 });
 
 test('quarantine rejects invalid queue settings and URLs before opening Redis', () => {

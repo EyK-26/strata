@@ -14,32 +14,25 @@ interface WebErrorViewInput {
 	errors?: Record<string, string[]>;
 }
 
-interface WebErrorViewOptions {
-	render?: (input: WebErrorViewInput) => Promise<string> | string;
-}
+/** The application's own error page, or nothing when it has none that can be shown. */
+type WebErrorView = (input: WebErrorViewInput) => Promise<string | undefined>;
 
-type WebErrorView = (input: WebErrorViewInput) => Promise<string>;
-
-/** Captures a renderer for one application, including its safe kernel fallback. */
-function createWebErrorView(options: WebErrorViewOptions = {}): WebErrorView {
-	const render = options.render;
-
+/** The error pages of one application. One that throws is logged and counts as missing. */
+function createWebErrorView(
+	render: (input: WebErrorViewInput) => Promise<string | undefined> | string | undefined,
+): WebErrorView {
 	return async (input) => {
-		const resolved = { ...input, request: input.request ?? currentRequestMeta().request };
-
-		if (render) {
+		try {
+			return await render(input);
+		} catch (error) {
 			try {
-				return await render(resolved);
-			} catch (error) {
-				try {
-					appLogger.warn('Error page rendering failed', { status: input.status, error });
-				} catch {
-					// The fallback must also work if the application's logger fails.
-				}
+				appLogger.warn('Error page rendering failed', { status: input.status, error });
+			} catch {
+				// The framework's page must also be shown if the application's logger fails.
 			}
-		}
 
-		return renderKernelErrorChrome(resolved);
+			return undefined;
+		}
 	};
 }
 
@@ -140,24 +133,25 @@ function errorTemplateName(status: number): string {
 
 async function htmlErrorResponse(
 	input: WebErrorViewInput & { status: number },
-	render: WebErrorView = currentRequestMeta().webErrorView ?? createWebErrorView(),
+	render: WebErrorView | undefined = currentRequestMeta().webErrorView,
 ): Promise<Response> {
+	const { forms, request } = currentRequestMeta();
+
 	const shown = {
 		...input,
 		title: visitorText(input.title),
 		message: visitorText(input.message),
+		request: input.request ?? request,
 	};
 
-	const response = htmlResponse(await render(shown), { status: input.status });
+	const page = await render?.(shown);
+
+	const response = htmlResponse(page ?? renderKernelErrorChrome(shown), { status: input.status });
 
 	response.headers.set('Cache-Control', 'no-store');
 
-	const { forms, request: served, webErrorView } = currentRequestMeta();
-
-	const request = input.request ?? served;
-
-	// The application's own error page has a layout, which shows the waiting message too.
-	return render === webErrorView && forms && request && pullFlash(request, forms.flash)
+	// The application's own page has a layout, which shows the waiting message too.
+	return page !== undefined && forms && shown.request && pullFlash(shown.request, forms.flash)
 		? withFlashClear(response, forms.flash)
 		: response;
 }
@@ -170,7 +164,7 @@ async function notFoundHtmlResponse(): Promise<Response> {
 	});
 }
 
-export type { WebErrorView, WebErrorViewInput, WebErrorViewOptions };
+export type { WebErrorView, WebErrorViewInput };
 export {
 	createWebErrorView,
 	errorTemplateName,

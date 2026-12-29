@@ -22,7 +22,14 @@ export function parametersDecode(route: string, request: Request): boolean {
 		return true;
 	}
 
-	const parts = new URL(request.url).pathname.split('/');
+	const url = URL.parse(request.url);
+
+	// A malformed Host leaves no absolute URL. The route refuses such a request itself.
+	if (!url) {
+		return true;
+	}
+
+	const parts = url.pathname.split('/');
 
 	try {
 		return route

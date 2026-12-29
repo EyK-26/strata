@@ -623,15 +623,13 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return saved;
 	}
 
-	update(changes: ModelWriteValues<TEntity>): Promise<this> {
-		return this.#mutateSnapshot(changes, (attributes, id, snapshot) => {
+	async update(changes: ModelWriteValues<TEntity>): Promise<this> {
+		const ModelClass = modelFacade(this);
+
+		return this.#mutateSnapshot(assignableValues(ModelClass, changes), (attributes, id, given) => {
 			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
-			const ModelClass = modelFacade(this);
-
-			const assignable = assignableValues(ModelClass, snapshot);
-
 			this.#attributes = attributes;
-			Object.assign(this.#attributes, assignedValues(assignable, ModelClass.$casts));
+			Object.assign(this.#attributes, assignedValues(given, ModelClass.$casts));
 
 			return this.#save(id);
 		});

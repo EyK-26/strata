@@ -279,11 +279,9 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 // View ownership is explicit on every supported public surface.
 import * as PublicViews from '#core/view/webErrorView';
 
-const ownedErrorView: PublicViews.WebErrorView = PublicViews.createWebErrorView({
-	render(input) {
-		return `<p>${input.message}</p>`;
-	},
-});
+const ownedErrorView: PublicViews.WebErrorView = PublicViews.createWebErrorView(
+	(input) => `<p>${input.message}</p>`,
+);
 
 PublicViews.htmlErrorResponse(
 	{ status: 422, title: 'Invalid', message: 'Invalid' },
@@ -291,4 +289,4 @@ PublicViews.htmlErrorResponse(
 );
 void CORE_WEB_ERROR_VIEW_TOKEN;
 // @ts-expect-error Error renderers must return HTML, not a Response object.
-PublicViews.createWebErrorView({ render: () => new Response('invalid') });
+PublicViews.createWebErrorView(() => new Response('invalid'));

@@ -58,7 +58,10 @@ const api = defineRoutes({
 	say: post('/say', () => redirect('/tasks', { flash: 'Unseen.' })),
 });
 
-function application() {
+/** What the error page of the application shows: the message its layout is given. */
+type ErrorPage = (flash: unknown) => string | undefined;
+
+function application(errorPage: ErrorPage = JSON.stringify) {
 	const container = new ServiceContainer();
 
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
@@ -89,7 +92,7 @@ function application() {
 
 	container.set(
 		CORE_WEB_ERROR_VIEW_TOKEN,
-		createWebErrorView({ render: ({ request }) => JSON.stringify(layout(request).flash) }),
+		createWebErrorView(({ request }) => errorPage(layout(request).flash)),
 	);
 
 	const gate = new PolicyGate();
@@ -169,6 +172,25 @@ test.each([
 	const plain = await send('GET', path);
 
 	expect([await plain.text(), flashCookie(plain)]).toEqual(['null', []]);
+});
+
+test.each<[string, ErrorPage]>([
+	['is missing', () => undefined],
+	[
+		'throws',
+		() => {
+			throw new Error('broken page');
+		},
+	],
+])('an error page that %s leaves the waiting message for the next one', async (_name, page) => {
+	const { send, flashCookie } = application(page);
+
+	const [held] = flashCookie(await send('POST', '/tasks'));
+
+	const refused = await send('GET', '/closed', held?.split(';')[0]);
+
+	expect(await refused.text()).toContain('<title>Forbidden</title>');
+	expect([refused.status, flashCookie(refused)]).toEqual([403, []]);
 });
 
 test('a page that runs out of time leaves the waiting message for the next one', async () => {

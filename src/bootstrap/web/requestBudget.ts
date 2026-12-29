@@ -9,7 +9,6 @@ import { resolveMaxUploadBytes } from '#core/http/uploads';
 import { webErrorResponse } from '#core/http/webErrorResponse';
 import type { FrameworkText } from '#core/language/translate';
 import type { RouteRequestPolicy } from '#core/openapi/registeredRoute';
-import { renderKernelErrorChrome } from '#core/view/webErrorView';
 
 import { bindDeadline } from '../requestCancellation';
 import {
@@ -83,7 +82,7 @@ async function edgeErrorResponse(
 		production: false,
 		logServerError: false,
 		// A failed deadline cannot depend on the application renderer finishing.
-		...(status === 504 ? { render: async (input) => renderKernelErrorChrome(input) } : {}),
+		...(status === 504 ? { render: async () => undefined } : {}),
 	});
 
 	const response = html ?? errorResponse(error, request, false);

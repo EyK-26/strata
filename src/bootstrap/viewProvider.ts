@@ -8,11 +8,7 @@ import { runWithLogger } from '#core/logging/logger';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 import type { PageReference, ViewRenderer, ViewResponseOptions } from '#core/view/viewRenderer';
-import {
-	createWebErrorView,
-	errorTemplateName,
-	renderKernelErrorChrome,
-} from '#core/view/webErrorView';
+import { createWebErrorView, errorTemplateName } from '#core/view/webErrorView';
 
 import { accountFormRoute } from './auth/accountFormRoutes';
 import { createLayoutData } from './layoutData';
@@ -136,22 +132,14 @@ function createViewServices(options: ViewServiceOptions): readonly ServiceDeclar
 			create: (renderer) => {
 				const document = documents(renderer);
 
-				return createWebErrorView({
-					async render({ status, title, message, errors = {}, request }) {
-						const specific = errorTemplateName(status);
+				return createWebErrorView(({ status, title, message, errors = {}, request }) => {
+					const specific = errorTemplateName(status);
 
-						const name = renderer.has(specific) ? specific : 'errors/error';
+					const name = renderer.has(specific) ? specific : 'errors/error';
 
-						if (!renderer.has(name)) {
-							return renderKernelErrorChrome({ status, title, message, errors, request });
-						}
-
-						return document(
-							name,
-							{ status, title, message, errors },
-							{ request, layout: { title } },
-						);
-					},
+					return renderer.has(name)
+						? document(name, { status, title, message, errors }, { request, layout: { title } })
+						: undefined;
 				});
 			},
 		}),

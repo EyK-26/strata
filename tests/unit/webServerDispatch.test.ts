@@ -280,16 +280,14 @@ test('a supplied error view renders HTML for an unmatched path with default sett
 	const rendered: Array<{ status: number; path: string }> = [];
 
 	const server = started({
-		errorView: createWebErrorView({
-			render({ status, request }) {
-				if (!request) {
-					throw new Error('Expected request context for the renderer.');
-				}
+		errorView: createWebErrorView(({ status, request }) => {
+			if (!request) {
+				throw new Error('Expected request context for the renderer.');
+			}
 
-				rendered.push({ status, path: new URL(request.url).pathname });
+			rendered.push({ status, path: new URL(request.url).pathname });
 
-				return '<h1>Custom missing page</h1>';
-			},
+			return '<h1>Custom missing page</h1>';
 		}),
 	});
 

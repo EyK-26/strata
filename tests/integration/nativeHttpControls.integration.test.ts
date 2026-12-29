@@ -67,6 +67,11 @@ describe('native HTTP controls and streaming consumption limits', () => {
 						return new Response('ok');
 					},
 				},
+				'/forms/:id': () => {
+					handlers++;
+
+					return new Response('ok');
+				},
 				'/*': () => {
 					handlers++;
 
@@ -79,6 +84,8 @@ describe('native HTTP controls and streaming consumption limits', () => {
 			for (const [method, path] of [
 				['GET', '/form'],
 				['OPTIONS', '/form'],
+				['GET', '/forms/%25'],
+				['GET', '/forms/%E0'],
 				['GET', '/fallback'],
 				['GET', '/assets/never-read'],
 			] as const) {

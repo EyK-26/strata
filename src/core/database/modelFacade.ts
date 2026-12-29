@@ -4,7 +4,7 @@ import type { BoundModel, ModelBinding } from './definitions';
 import { isUniqueConstraintError, QueryInputError } from './errors';
 import type { Model } from './model.ts';
 import { getModelBinding, isModelSubclass } from './modelAccess.ts';
-import { assignedValues } from './modelAttributes.ts';
+import { assignableValues, assignedValues } from './modelAttributes.ts';
 import type { AuthoredModelClass } from './modelAuthoring';
 import { ModelMapper } from './modelMapper.ts';
 import { createOwnedModel, insertOwnedModels } from './modelPersistence.ts';
@@ -91,11 +91,13 @@ function modelFacade<R extends object, K extends keyof R & string>(
 }
 
 function assertCreationInput(
-	{ match, values }: { match: ModelMatch<Record<string, unknown>>; values: object },
-	columns: readonly string[],
+	facade: ModelMapper<Record<string, unknown>, 'id', AnyModel>,
+	match: ModelMatch<Record<string, unknown>>,
+	values: Record<string, unknown>,
 ): void {
 	assertWhereObject(match);
 	assertWriteData(values);
+	assignableValues(facade, values);
 
 	const keys = Reflect.ownKeys(match);
 
@@ -104,7 +106,7 @@ function assertCreationInput(
 	}
 
 	for (const column of keys) {
-		if (typeof column !== 'string' || !columns.includes(column)) {
+		if (typeof column !== 'string' || !facade.binding.table.columns.includes(column)) {
 			throw new QueryInputError(`Match key must be a model column: ${String(column)}.`);
 		}
 
@@ -407,14 +409,15 @@ class BoundModelFacade<
 		match: NoInfer<ModelMatch<ModelAttributes<TModel>>>,
 		values?: NoInfer<ModelWriteValues<ModelAttributes<TModel>>>,
 	): Promise<TModel>;
-	firstOrNew(
+	async firstOrNew(
 		this: object,
 		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown> = {},
 	): Promise<Model<Record<string, unknown>, 'id'>> {
+		assertCreationInput(modelStatics(this), match, values);
+
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				assertCreationInput(input, facade.binding.table.columns);
 				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
 				if (existing) {
@@ -459,15 +462,16 @@ class BoundModelFacade<
 	 * The record that matches `match`, handed to `found`, else a new one. When another writer
 	 * inserts the same match first, theirs is the record that matches.
 	 */
-	private matchOrCreate(
+	private async matchOrCreate(
 		this: BoundModelFacade<Record<string, unknown>, 'id', AnyModel>,
 		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown>,
 		found: (model: AnyModel, values: Record<string, unknown>) => AnyModel | Promise<AnyModel>,
 	): Promise<AnyModel> {
+		assertCreationInput(this, match, values);
+
 		return this.terminal(
 			async (facade, input, capturedQuery) => {
-				assertCreationInput(input, facade.binding.table.columns);
 				const findExisting = () =>
 					snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 

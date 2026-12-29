@@ -9,7 +9,7 @@ import {
 import { RecordNotFoundError } from './errors';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import type { Model } from './model.ts';
-import { applyCasts, hydrateValue } from './modelAttributes.ts';
+import { applyCasts, assignableValues, hydrateValue } from './modelAttributes.ts';
 import { mapperOf } from './modelMapper.ts';
 import { prepareModelUpdate } from './modelPersistence.ts';
 import { installTablePlan, type RawModelQuery } from './modelQueryPlan.ts';
@@ -642,7 +642,9 @@ class ModelQuery<
 	}
 
 	/** Set-based writes apply assignment and casts without per-model observers or effects. */
-	update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
+	async update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
+		const given = assignableValues(mapperOf(this.modelClass), changes);
+
 		return this.terminal(async (plan, values) => {
 			plan.assertNoWriteEagerLoads();
 
@@ -653,7 +655,7 @@ class ModelQuery<
 			await getBindingPorts(mapperOf(plan.modelClass).binding).publishBulk('updated', affected);
 
 			return affected;
-		}, changes);
+		}, given);
 	}
 
 	/** Set-based delete applies the query's filters and the table's soft-delete policy. */
