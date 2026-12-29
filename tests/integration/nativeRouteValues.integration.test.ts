@@ -65,14 +65,11 @@ describe('native route values at the framework server boundary', () => {
 		}
 	});
 
-	test('inert method-map fields cannot disable middleware around executable callbacks', async () => {
+	test('a method map of kernel routes checks CSRF on its write and not on its read', async () => {
 		const dependencies = createMockDependencies(new ServiceContainer());
 
 		const callbacks = { GET: () => new Response('read'), POST: () => new Response('write') };
 
-		expect(() =>
-			kernelRoutes(dependencies, () => ({ '/partial': { ...callbacks, inert: false } })),
-		).toThrow('Unsupported route method: inert');
 		const routes = kernelRoutes(dependencies, () => ({ '/partial': callbacks }));
 
 		const server = serve({ port: 0, hostname: '127.0.0.1', routes });

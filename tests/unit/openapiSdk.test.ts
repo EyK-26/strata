@@ -125,7 +125,7 @@ const spec = generateOpenApiSpec([
 			requestBody: {
 				content: {
 					'application/x-www-form-urlencoded; charset=UTF-8': {
-						schema: { $ref: '#/components/schemas/FormFields' },
+						schema: { type: 'object', additionalProperties: { type: 'integer' } },
 					},
 				},
 			},
@@ -169,7 +169,12 @@ const spec = generateOpenApiSpec([
 					in: 'query',
 					style: 'deepObject',
 					explode: true,
-					schema: { $ref: '#/components/schemas/Selection~1~0' },
+					schema: {
+						type: 'object',
+						properties: { mode: { enum: ['all', 'any'] }, count: { type: ['integer', 'null'] } },
+						required: ['mode'],
+						additionalProperties: false,
+					},
 				},
 				{
 					name: 'extras',
@@ -199,17 +204,6 @@ const spec = generateOpenApiSpec([
 		},
 	},
 ]);
-
-spec.components.schemas = {
-	...spec.components.schemas,
-	FormFields: { type: 'object', additionalProperties: { type: 'integer' } },
-	'Selection/~': {
-		type: 'object',
-		properties: { mode: { enum: ['all', 'any'] }, count: { type: ['integer', 'null'] } },
-		required: ['mode'],
-		additionalProperties: false,
-	},
-};
 
 const consumer = `import { createClient } from './client.ts';
 const api = createClient();
@@ -413,7 +407,7 @@ test('JSON body types retain composed fields and resolve local schema references
 						'application/json': {
 							schema: {
 								allOf: [
-									{ $ref: '#/components/schemas/Node~1~0' },
+									{ $ref: '#/components/schemas/ErrorResponse' },
 									{
 										properties: {
 											amount: { type: ['number', 'null'] },
@@ -433,18 +427,10 @@ test('JSON body types retain composed fields and resolve local schema references
 		},
 	]);
 
-	schema.components.schemas = {
-		'Node/~': {
-			type: 'object',
-			properties: { name: { type: 'string' }, parent: { $ref: '#/components/schemas/Node~1~0' } },
-			required: ['name'],
-		},
-	};
-
 	const sdk = renderTypeScriptSdk(schema);
 
-	expect(sdk).toContain('export type Node = { "name": string; "parent"?: Node };');
-	expect(sdk).toContain('(Node) & (');
+	expect(sdk).toContain('export type ErrorResponse = { "error": string; "code": string;');
+	expect(sdk).toContain('(ErrorResponse) & (');
 	expect(sdk).toContain('"amount"?: number | null');
 	expect(sdk).toContain('"labels"?: { [key: string]: boolean }');
 	expect(sdk).toContain('"mode"?: "create" | "edit"');
@@ -464,7 +450,6 @@ test.each<OpenApiParameter['schema']>([
 	{ type: ['object', 'string'], properties: { color: { type: 'string' } } },
 	{ anyOf: [{ type: 'object', properties: { color: { type: 'string' } } }] },
 	{ $ref: '#/components/schemas/missing' },
-	{ $ref: '#/components/schemas/recursive' },
 	{ $ref: 'external.json#/schema' },
 ])('rejects unsupported query schema %j during SDK generation', (schema) => {
 	const document = generateOpenApiSpec([
@@ -474,10 +459,6 @@ test.each<OpenApiParameter['schema']>([
 			openApi: { parameters: [{ name: 'filter', in: 'query', schema }] },
 		},
 	]);
-
-	document.components.schemas = {
-		recursive: { $ref: '#/components/schemas/recursive' },
-	};
 
 	expect(() => renderTypeScriptSdk(document)).toThrow(
 		'GET /search query parameter "filter": expected a scalar schema, an array of scalars, or a flat object with scalar properties.',
@@ -558,4 +539,27 @@ test.each<[OpenApiMediaType, string]>([
 	]);
 
 	expect(() => renderTypeScriptSdk(document)).toThrow(`POST /submit ${mediaType} body: ${reason}`);
+});
+
+test('a success that refers to the error body reads as that type', () => {
+	const sdk = renderTypeScriptSdk(
+		generateOpenApiSpec([
+			{
+				path: '/api/v1/problems',
+				method: 'GET',
+				openApi: {
+					responses: {
+						'200': {
+							description: 'ok',
+							content: {
+								'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+							},
+						},
+					},
+				},
+			},
+		]),
+	);
+
+	expect(sdk).toContain('Success<200, ErrorResponse>');
 });

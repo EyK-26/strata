@@ -52,19 +52,8 @@ function operation(
 }
 
 describe('generateOpenApiSpec', () => {
-	test('expands native methods', () => {
-		const spec = generateOpenApiSpec([{ method: '*', path: '/status' }]);
-
-		expect(Object.keys(spec.paths['/status'] ?? {})).toEqual([
-			'get',
-			'head',
-			'post',
-			'put',
-			'delete',
-			'patch',
-			'options',
-			'trace',
-		]);
+	test('a route that answers every method is no operation', () => {
+		expect(generateOpenApiSpec([{ method: '*', path: '/status' }]).paths).toEqual({});
 	});
 
 	test('documents CSRF session alternatives with their environment-specific cookies', () => {

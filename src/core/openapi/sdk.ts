@@ -2,12 +2,7 @@ import { API_PREFIX } from '../http/apiPrefix';
 import { CSRF_HEADER, CSRF_MISMATCH_CODE } from '../http/csrfToken';
 
 import type { OpenApiSpec } from './generator';
-import type {
-	OpenApiMediaType,
-	OpenApiOperation,
-	OpenApiParameter,
-	OpenApiResponse,
-} from './registeredRoute';
+import type { OpenApiMediaType, OpenApiOperation, OpenApiResponse } from './registeredRoute';
 import { camelCase, pascalCase, type SdkName, sdkNames } from './sdkNames';
 import { sdkQuerySerialization } from './sdkQuery';
 import { sdkClientOptions, sdkResultTypes, sdkRuntime } from './sdkRuntime';
@@ -32,134 +27,43 @@ function operationMetadata(operation: unknown): OpenApiOperation {
 	return operation as OpenApiOperation;
 }
 
-/** Follow `$ref`s of parameters, request bodies and responses into the document's components. */
-function dereference<Target>(
-	value: unknown,
-	spec: OpenApiSpec,
-	kind: string,
+/** `default` and ranges describe no status the client can type, so they may not carry a body. */
+function assertTypedResponses(
+	responses: Readonly<Record<string, OpenApiResponse>>,
 	label: string,
-	guard: (target: unknown) => target is Target,
-): Target {
-	const components: Readonly<Record<string, unknown>> = spec.components;
-
-	const section = components[kind];
-
-	const prefix = `#/components/${kind}/`;
-
-	const seen = new Set<unknown>();
-
-	let current = value;
-
-	while (isRecord(current) && current.$ref !== undefined) {
-		const reference = String(current.$ref);
-
-		const key = reference.slice(prefix.length).replace(/~1/g, '/').replace(/~0/g, '~');
-
-		if (
-			seen.has(current) ||
-			!reference.startsWith(prefix) ||
-			!isRecord(section) ||
-			!Object.hasOwn(section, key)
-		) {
+): void {
+	for (const [status, { content = {} }] of Object.entries(responses)) {
+		if (/^(default|[1-5]XX)$/i.test(status) && Object.keys(content).length) {
 			throw new Error(
-				`Cannot generate TypeScript SDK for ${label}: cannot resolve $ref ${JSON.stringify(reference)} in components.${kind}.`,
+				`Cannot generate TypeScript SDK for ${label}: a ${JSON.stringify(status)} response with a body is not supported. Document each status code.`,
 			);
 		}
-
-		seen.add(current);
-		current = section[key];
 	}
-
-	if (!guard(current)) {
-		throw new Error(
-			`Cannot generate TypeScript SDK for ${label}: ${JSON.stringify(current)} is not one of the ${kind}.`,
-		);
-	}
-
-	return current;
-}
-
-function isParameter(value: unknown): value is OpenApiParameter {
-	return isRecord(value) && typeof value.name === 'string' && typeof value.in === 'string';
-}
-
-function isResponse(value: unknown): value is OpenApiResponse {
-	return isRecord(value);
-}
-
-function isRequestBody(value: unknown): value is OpenApiOperation['requestBody'] {
-	return value === undefined || (isRecord(value) && isRecord(value.content));
-}
-
-/** `default` and ranges describe no status the client can type, so they may not carry a body. */
-function resolveResponses(
-	responses: Readonly<Record<string, OpenApiResponse>>,
-	spec: OpenApiSpec,
-	label: string,
-): Record<string, OpenApiResponse> {
-	return Object.fromEntries(
-		Object.entries(responses).map(([status, value]) => {
-			const response = dereference(value, spec, 'responses', label, isResponse);
-
-			if (/^(default|[1-5]XX)$/i.test(status) && Object.keys(response.content ?? {}).length) {
-				throw new Error(
-					`Cannot generate TypeScript SDK for ${label}: a ${JSON.stringify(status)} response with a body is not supported. Document each status code.`,
-				);
-			}
-
-			return [status, response];
-		}),
-	);
-}
-
-function resolveParameters(values: unknown, spec: OpenApiSpec, label: string) {
-	return (Array.isArray(values) ? values : []).map((value) =>
-		dereference(value, spec, 'parameters', label, isParameter),
-	);
 }
 
 function sdkOperations(spec: OpenApiSpec) {
-	return Object.entries(spec.paths).flatMap(([path, item]) => {
-		if ('$ref' in item) {
-			throw new Error(
-				`Cannot generate TypeScript SDK for ${path}: path item $ref is not supported.`,
-			);
-		}
-
-		return Object.entries(item)
+	return Object.entries(spec.paths).flatMap(([path, item]) =>
+		Object.entries(item)
 			.filter(([method]) => methods.has(method))
 			.map(([method, value]) => {
 				const operation = operationMetadata(value);
 
 				const label = `${method.toUpperCase()} ${path}`;
 
-				const own = resolveParameters(operation.parameters, spec, label);
+				const responses = operation.responses ?? {};
 
-				const shared = resolveParameters(
-					'parameters' in item ? item.parameters : undefined,
-					spec,
-					label,
-				).filter((parameter) =>
-					own.every((other) => other.name !== parameter.name || other.in !== parameter.in),
-				);
+				assertTypedResponses(responses, label);
 
 				return {
 					...operation,
-					parameters: [...shared, ...own],
-					requestBody: dereference(
-						operation.requestBody,
-						spec,
-						'requestBodies',
-						label,
-						isRequestBody,
-					),
-					responses: resolveResponses(operation.responses ?? {}, spec, label),
+					parameters: operation.parameters ?? [],
+					responses,
 					path,
 					method,
 					label,
 				};
-			});
-	});
+			}),
+	);
 }
 
 type SdkOperation = ReturnType<typeof sdkOperations>[number];
@@ -211,33 +115,6 @@ function inContext<Result>(context: string, render: () => Result): Result {
 	}
 }
 
-/** An alias that reaches itself without an object or array in between does not compile. */
-function assertFinite(key: string, components: Readonly<Record<string, unknown>>): void {
-	const visit = (schema: unknown, seen: ReadonlySet<unknown>): void => {
-		if (!isRecord(schema)) {
-			return;
-		}
-
-		if (seen.has(schema)) {
-			throw new Error(
-				`Cannot generate TypeScript SDK: components.schemas.${key} refers to itself without an object or array in between.`,
-			);
-		}
-
-		const next = new Set(seen).add(schema);
-
-		if (isLocalSchemaReference(schema.$ref)) {
-			visit(resolveLocalSchemaReference(schema.$ref, components), next);
-		}
-
-		for (const branch of [schema.allOf, schema.anyOf, schema.oneOf].filter(Array.isArray).flat()) {
-			visit(branch, next);
-		}
-	};
-
-	visit(components[key], new Set());
-}
-
 /**
  * Exported aliases for component schemas, resources and request bodies. A schema identical to a
  * declared one is written as its alias wherever it appears.
@@ -259,17 +136,9 @@ function createTypeRegistry(components: Readonly<Record<string, unknown>>) {
 	const render = (schema: unknown) => sdkSchemaType(schema, components, names);
 
 	for (const [key, schema] of Object.entries(components)) {
-		const base = pascalCase(key).replace(/^(?=\d|$)/, 'Schema');
-
-		let name = base;
-
-		for (let suffix = 2; reservedTypes.has(name) || taken.has(name); suffix++) {
-			name = `${base}${suffix}`;
-		}
-
-		taken.set(name, JSON.stringify(schema));
-		references.set(`#/components/schemas/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, name);
-		declarations.push({ name, schema });
+		taken.set(key, JSON.stringify(schema));
+		references.set(`#/components/schemas/${key}`, key);
+		declarations.push({ name: key, schema });
 	}
 
 	return {
@@ -312,12 +181,8 @@ function createTypeRegistry(components: Readonly<Record<string, unknown>>) {
 			return name;
 		},
 		/** Rendered last, so each alias can refer to the others. */
-		aliases: () => {
-			for (const key of Object.keys(components)) {
-				assertFinite(key, components);
-			}
-
-			return declarations.map(({ name, schema, type }) => {
+		aliases: () =>
+			declarations.map(({ name, schema, type }) => {
 				const own = JSON.stringify(schema);
 
 				const others: SdkTypeNames = {
@@ -331,8 +196,7 @@ function createTypeRegistry(components: Readonly<Record<string, unknown>>) {
 				);
 
 				return `export type ${name} = ${text};\n`;
-			});
-		},
+			}),
 	};
 }
 

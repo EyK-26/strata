@@ -1,6 +1,5 @@
 import type { AppRouteMap, AppRouteMethod } from '#core/contracts/di';
 
-import { isFallbackPath } from '../../src/bootstrap/routeCompiler';
 import { isRouteMethodMap } from '../../src/bootstrap/routeValues';
 
 /** A route handler read back out of a route map. */
@@ -8,8 +7,7 @@ type RouteRequestHandler = (request: Request) => Promise<Response>;
 
 /**
  * Route callbacks accept a request: a map's types cannot show a function's parameters, and the
- * route compiler checks only that each handler is a function, so the request contract is taken
- * on trust here as it is when the route is served.
+ * request contract is taken on trust here as it is when the route is served.
  */
 function isRequestCallback(
 	value: unknown,
@@ -29,13 +27,13 @@ function declaredHandler(routes: AppRouteMap, path: string, method: AppRouteMeth
 	}
 
 	// A bare handler serves GET and HEAD; on a wildcard (`/*`) path it serves every method.
-	return method === 'GET' || method === 'HEAD' || isFallbackPath(path) ? value : undefined;
+	return method === 'GET' || method === 'HEAD' || path.endsWith('/*') ? value : undefined;
 }
 
 /**
  * The handler a route map serves for `method` at `path`, exactly as declared (no prefix is
  * added). Throws when the map has no handler for the method, or the path holds a native value
- * (an HTML bundle, a file or a directory) or `false`.
+ * (an HTML bundle, a file or a directory).
  */
 function routeHandler(
 	routes: AppRouteMap,

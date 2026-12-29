@@ -167,21 +167,14 @@ export function resolveLocalSchemaReference(
 	return Object.hasOwn(components, key) ? components[key] : undefined;
 }
 
-/** Follow `$ref`s into components.schemas to the schema they name. */
+/** The schema of components.schemas that a `$ref` names, or the schema itself. */
 export function dereferenceSchema(
 	schema: unknown,
 	components: Readonly<Record<string, unknown>>,
 ): unknown {
-	const seen = new Set<unknown>();
-
-	let current = schema;
-
-	while (isRecord(current) && isLocalSchemaReference(current.$ref) && !seen.has(current)) {
-		seen.add(current);
-		current = resolveLocalSchemaReference(current.$ref, components);
-	}
-
-	return current;
+	return isRecord(schema) && isLocalSchemaReference(schema.$ref)
+		? resolveLocalSchemaReference(schema.$ref, components)
+		: schema;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

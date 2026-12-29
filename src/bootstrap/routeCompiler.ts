@@ -1,9 +1,4 @@
-import type {
-	AppRouteCallback,
-	AppRouteMap,
-	AppRouteMethod,
-	AppRouteValue,
-} from '#core/contracts/di';
+import type { AppRouteCallback, AppRouteMap, AppRouteValue } from '#core/contracts/di';
 import type {
 	OpenApiOperation,
 	OpenApiRouteMap,
@@ -13,311 +8,141 @@ import type {
 import { bootRefusal } from './bootRefusal';
 import { immutableCopy } from './routeContract';
 import { routeRecord } from './routeRecord';
-import {
-	isBunFile,
-	isDirectoryRoute,
-	isHtmlBundle,
-	isRouteCallback,
-	isRouteMethod,
-	isRouteMethodMap,
-	ROUTE_METHODS,
-} from './routeValues';
-
-const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
-
-/** Ownership marker for a path claimed by a callable, file or directory route; never a method. */
-const EXCLUSIVE_OWNER = '#exclusive';
+import { isBunFile, isDirectoryRoute, isHtmlBundle, isRouteMethodMap } from './routeValues';
 
 /** What each compiled map serves. Only the compiler writes it. */
 const inventories = new WeakMap<object, readonly RegisteredRoute[]>();
 
 /** The routes of one declarer, whose name a refused declaration reports. */
 interface RouteSource {
-	name: string;
-	/** Checked value by value: module route hooks are user code, typed or not. */
-	routes: Readonly<Record<string, unknown>>;
-	metadata?: OpenApiRouteMap;
+	readonly name: string;
+	readonly routes: AppRouteMap;
+	/** The operations of handlers that serve several paths, such as those of SCIM. */
+	readonly metadata?: OpenApiRouteMap;
 }
 
-interface ClassifiedRoute {
-	methods: readonly string[];
-	handler: AppRouteValue;
-}
-
-function normalizeRoutePath(path: string, source: string): string {
-	const result = path.startsWith('/') ? path : `/${path}`;
-
-	if (
-		!path ||
-		/[?#\s]/.test(result) ||
-		result.includes('//') ||
-		result.split('/').some((part) => part === '.' || part === '..')
-	) {
-		throw bootRefusal(`Invalid route path: ${path} (${source})`);
+/** The handler of each method the value serves; `*` is every method. */
+function servedMethods(
+	value: AppRouteValue,
+	path: string,
+): [method: string, handler: AppRouteCallback | undefined][] {
+	// A wildcard path (`/prefix/*`) is a fallback: a bare handler there answers every method.
+	if (typeof value === 'function') {
+		return [[path.endsWith('/*') ? '*' : 'GET', value]];
 	}
 
-	return result;
-}
-
-/** A wildcard path (`/prefix/*`) is a fallback: a bare handler there answers every method. */
-function isFallbackPath(path: string): boolean {
-	return path.endsWith('/*');
-}
-
-/**
- * Validate one declared route value and return the methods it serves with its compiled entry. A
- * method map's keys become uppercase executable methods.
- */
-function routeMethods(handler: unknown, declaration: string, path: string): ClassifiedRoute {
-	if (handler === false) {
-		return { methods: [], handler };
+	if (isHtmlBundle(value)) {
+		return [
+			['GET', undefined],
+			['HEAD', undefined],
+		];
 	}
 
-	// A bare handler serves GET (and its implicit HEAD). Every other method, TRACE and
-	// extension methods included, gets 405; declare a method map to accept writes. Only a
-	// wildcard fallback, such as a catch-all 404, answers every method.
-	if (isRouteCallback(handler)) {
-		return { methods: isFallbackPath(path) ? ['*'] : ['GET'], handler };
-	}
-
-	if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
-		const entries = Object.entries(handler);
-
-		// Method maps normalize to executable uppercase keys; native values keep their transport semantics.
-		if (
-			entries.some(
-				([method, value]) => OPENAPI_METHODS.has(method.toUpperCase()) || isRouteCallback(value),
-			)
-		) {
-			const methods: { [Method in AppRouteMethod]?: AppRouteCallback } = {};
-
-			for (const [rawMethod, value] of entries) {
-				const method = rawMethod.toUpperCase();
-
-				if (!isRouteMethod(method)) {
-					throw bootRefusal(`Unsupported route method: ${rawMethod} ${declaration}`);
-				}
-
-				if (Object.hasOwn(methods, method)) {
-					throw bootRefusal(`Duplicate route method: ${method} ${declaration}`);
-				}
-
-				if (!isRouteCallback(value)) {
-					throw bootRefusal(`Invalid route handler: ${method} ${declaration}`);
-				}
-
-				methods[method] = value;
-			}
-
-			return { methods: Object.keys(methods), handler: Object.freeze(methods) };
-		}
-
-		if (isHtmlBundle(handler)) {
-			return { methods: ['GET', 'HEAD'], handler };
-		}
-
-		if (isBunFile(handler)) {
-			return { methods: ['*'], handler };
-		}
-
-		if (isDirectoryRoute(handler)) {
-			return { methods: ['*'], handler: Object.freeze({ ...handler }) };
-		}
-
-		throw bootRefusal(`Invalid route method map or native route declaration: ${declaration}`);
-	}
-
-	throw bootRefusal(`Invalid route handler: ${declaration}`);
+	return isBunFile(value) || isDirectoryRoute(value) ? [['*', undefined]] : Object.entries(value);
 }
 
-function operationHandler(handler: unknown, method: string): unknown {
-	return handler && typeof handler === 'object'
-		? Object.getOwnPropertyDescriptor(handler, method)?.value
-		: handler;
-}
-
-function operationPolicy(handler: unknown) {
-	const record = routeRecord(handler);
-
-	return {
-		...(record ? { record } : {}),
-		...(record?.openApi ? { openApi: record.openApi } : {}),
-	};
-}
-
-function implicitHeadContract(
-	get: Readonly<OpenApiOperation> | undefined,
-): OpenApiOperation | undefined {
+/** A HEAD answers as its GET, without a body and without a name of its own. */
+function headOperation(get: OpenApiOperation | undefined): OpenApiOperation | undefined {
 	if (!get) {
 		return undefined;
 	}
 
-	const { operationId: _operationId, requestBody: _requestBody, ...head } = get;
+	const { operationId: _operationId, requestBody: _requestBody, responses, ...head } = get;
 
-	if (head.responses) {
-		head.responses = Object.fromEntries(
-			Object.entries(head.responses).map(([status, { content: _content, ...response }]) => [
-				status,
-				response,
-			]),
-		);
-	}
-
-	return immutableCopy(head);
+	return {
+		...head,
+		...(responses && {
+			responses: Object.fromEntries(
+				Object.entries(responses).map(([status, { content: _content, ...response }]) => [
+					status,
+					response,
+				]),
+			),
+		}),
+	};
 }
 
-/** Check every declared route of every source and build the one map the server serves. */
+/** The HEAD the server answers for every GET that declares none of its own. */
+function implicitHeads(inventory: readonly RegisteredRoute[]): RegisteredRoute[] {
+	const declared = new Set(
+		inventory.filter(({ method }) => method === 'HEAD').map(({ path }) => path),
+	);
+
+	return inventory
+		.filter(({ method, path }) => method === 'GET' && !declared.has(path))
+		.map(({ path, record, openApi }) => {
+			const head = headOperation(openApi);
+
+			return {
+				method: 'HEAD',
+				path,
+				implicitHead: true,
+				...(record && { record }),
+				...(head && { openApi: immutableCopy(head) }),
+			};
+		});
+}
+
+/** Build the one map the server serves; two routes for one method of a path refuse the boot. */
 function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
 	const routes: Record<string, AppRouteValue> = Object.create(null);
 
-	const owners = new Map<string, Map<string, string>>();
+	/** By the shape of the path: two paths may not differ in the names of parameters alone. */
+	const claims = new Map<string, { path: string; owners: Map<string, string> }>();
 
 	const inventory: RegisteredRoute[] = [];
 
-	const canonicalPaths = new Map<string, { path: string; source: string }>();
-
-	const implicitHeads = new Map<string, RegisteredRoute>();
-
-	const explicitHeads = new Set<string>();
-
-	for (const source of sources) {
-		for (const path of Object.keys(source.metadata ?? {})) {
-			if (!Object.hasOwn(source.routes, path)) {
-				throw bootRefusal(`OpenAPI metadata has no API route: ${source.name} ${path}`);
-			}
-		}
-
-		for (const [rawPath, rawHandler] of Object.entries(source.routes)) {
-			const path = normalizeRoutePath(rawPath, source.name);
-
-			const declaration = `${path} (${source.name})`;
-
-			const { methods, handler } = routeMethods(rawHandler, declaration, path);
-
-			if (isDirectoryRoute(handler) && !isFallbackPath(path)) {
-				throw bootRefusal(`Directory route must end in /*: ${path} (${source.name})`);
-			}
-
-			if (methods.includes('HEAD')) {
-				explicitHeads.add(path);
-			}
-
+	for (const { name, routes: declared, metadata } of sources) {
+		for (const [path, value] of Object.entries(declared)) {
 			// Only a `:` that starts a segment is a parameter; Bun reads `/files:batchGet` literally.
-			const collisionPath = path.replace(/(?<=\/):[^/]+/g, ':parameter');
+			const shape = path.replace(/(?<=\/):[^/]+/g, ':');
 
-			const canonical = canonicalPaths.get(collisionPath);
+			const claim = claims.get(shape) ?? { path, owners: new Map<string, string>() };
 
-			if (canonical && canonical.path !== path) {
+			const [first] = claim.owners.values();
+
+			if (claim.path !== path) {
 				throw bootRefusal(
-					`Ambiguous route parameter names: ${canonical.path} (${canonical.source}) and ${declaration}`,
+					`Ambiguous route parameter names: ${claim.path} (${first}) and ${path} (${name})`,
 				);
 			}
 
-			canonicalPaths.set(collisionPath, { path, source: source.name });
-			const previous = owners.get(path) ?? new Map<string, string>();
+			const existing = routes[path];
 
-			// Callable, file and directory routes own their path outright: they cannot be merged
-			// with a method map, so they conflict with any other declaration for the path.
-			const exclusive = methods.includes('*') || isRouteCallback(handler);
+			// Only method maps share a path: any other value owns it.
+			const owned = existing && !(isRouteMethodMap(existing) && isRouteMethodMap(value));
 
-			for (const method of methods) {
-				if (
-					previous.has(method) ||
-					previous.has('*') ||
-					previous.has(EXCLUSIVE_OWNER) ||
-					(exclusive && previous.size)
-				) {
+			for (const [method, handler] of servedMethods(value, path)) {
+				if (owned || claim.owners.has(method)) {
 					throw bootRefusal(
-						`Duplicate route: ${method} ${path} (${previous.get(method) ?? [...previous.values()][0]} and ${source.name})`,
+						`Duplicate route: ${method} ${path} (${claim.owners.get(method) ?? first} and ${name})`,
 					);
 				}
-			}
 
-			const metadata = immutableCopy(source.metadata?.[rawPath]);
+				claim.owners.set(method, name);
 
-			const operations = new Map(Object.entries(metadata ?? {}));
+				const record = routeRecord(handler);
 
-			for (const method of Object.keys(metadata ?? {})) {
-				if (
-					!OPENAPI_METHODS.has(method) ||
-					(!methods.includes('*') &&
-						!methods.includes(method) &&
-						!(method === 'HEAD' && methods.includes('GET')))
-				) {
-					throw bootRefusal(
-						`OpenAPI metadata has no API handler: ${method} ${path} (${source.name})`,
-					);
-				}
-			}
+				const own = Object.entries(metadata?.[path] ?? {}).find(([key]) => key === method)?.[1];
 
-			for (const method of methods) {
-				const openApi = operations.get(method);
-
-				const policy = operationPolicy(operationHandler(handler, method));
+				const openApi = own ? { ...record?.openApi, ...own } : record?.openApi;
 
 				inventory.push({
 					method,
 					path,
-					...policy,
-					...(openApi ? { openApi: immutableCopy({ ...policy.openApi, ...openApi }) } : {}),
+					...(record && { record }),
+					...(openApi && { openApi: immutableCopy(openApi) }),
 				});
 			}
 
-			if (methods.includes('*')) {
-				for (const [method, openApi] of Object.entries(metadata ?? {})) {
-					inventory.push({
-						method,
-						path,
-						...operationPolicy(handler),
-						...(openApi ? { openApi } : {}),
-					});
-				}
-			}
+			claims.set(shape, claim);
 
-			if (methods.includes('GET') && !methods.includes('HEAD')) {
-				const get = operationPolicy(operationHandler(handler, 'GET'));
-
-				const openApi =
-					metadata?.HEAD ?? implicitHeadContract(operations.get('GET') ?? get.openApi);
-
-				implicitHeads.set(path, {
-					method: 'HEAD',
-					path,
-					implicitHead: !metadata?.HEAD,
-					...(get.record ? { record: get.record } : {}),
-					...(openApi ? { openApi } : {}),
-				});
-			}
-
-			for (const method of methods) {
-				previous.set(method, source.name);
-			}
-
-			if (exclusive) {
-				previous.set(EXCLUSIVE_OWNER, source.name);
-			}
-
-			owners.set(path, previous);
-
-			if (Object.hasOwn(routes, path)) {
-				const existing = routes[path];
-
-				// Only method maps merge: callable, file and directory routes own their path, so the
-				// duplicate check above has already rejected them; HTML bundles and `false` cannot.
-				if (!isRouteMethodMap(existing) || !isRouteMethodMap(handler)) {
-					throw bootRefusal(`Cannot merge native bundle route: ${path}`);
-				}
-
-				routes[path] = Object.freeze({ ...existing, ...handler });
-			} else {
-				routes[path] = handler;
-			}
-		}
-	}
-
-	for (const [path, head] of implicitHeads) {
-		if (!explicitHeads.has(path)) {
-			inventory.push(head);
+			// What the compiler merged or copied is frozen; a file or a bundle stays the caller's.
+			routes[path] = isRouteMethodMap(value)
+				? Object.freeze(isRouteMethodMap(existing) ? { ...existing, ...value } : { ...value })
+				: isDirectoryRoute(value)
+					? Object.freeze({ ...value })
+					: value;
 		}
 	}
 
@@ -326,7 +151,7 @@ function compileRoutes(sources: readonly RouteSource[]): AppRouteMap {
 	inventories.set(
 		compiled,
 		Object.freeze(
-			inventory
+			[...inventory, ...implicitHeads(inventory)]
 				.map((entry) => Object.freeze(entry))
 				.sort((left, right) => left.path.localeCompare(right.path)),
 		),
@@ -346,4 +171,4 @@ function getRouteInventory(routes: object): readonly RegisteredRoute[] {
 }
 
 export type { RouteSource };
-export { compileRoutes, getRouteInventory, immutableCopy, isFallbackPath };
+export { compileRoutes, getRouteInventory };

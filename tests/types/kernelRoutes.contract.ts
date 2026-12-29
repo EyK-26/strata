@@ -99,7 +99,6 @@ export function routeDeclarationContracts(
 		'/page': page,
 		'/file': file,
 		'/assets/*': { dir: './public', statCache: true },
-		'/disabled': false,
 	};
 
 	void declared;

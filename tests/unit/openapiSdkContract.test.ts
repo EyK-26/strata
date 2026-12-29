@@ -64,13 +64,11 @@ async function compile(files: Record<string, string>): Promise<string> {
 // biome-ignore lint/suspicious/noExplicitAny: hand-written documents include shapes the types omit.
 type Loose = any;
 
-function document(paths: Loose, components: Loose = {}): Loose {
-	const { schemas = {}, ...other } = components;
-
+function document(paths: Loose): Loose {
 	return {
 		openapi: '3.1.0',
 		info: { title: 't', version: '1' },
-		components: { schemas, securitySchemes: {}, ...other },
+		components: { schemas: {}, securitySchemes: {} },
 		paths,
 	};
 }
@@ -92,8 +90,7 @@ const get = (responses: Loose = { '200': json(record) }, extra: Loose = {}) => (
 	get: { responses, ...extra },
 });
 
-const render = (paths: Loose, components?: Loose) =>
-	renderTypeScriptSdk(document(paths, components));
+const render = (paths: Loose) => renderTypeScriptSdk(document(paths));
 
 /** A stub server recording what the client sent. */
 function server(respond: (url: string, init: RequestInit, count: number) => Response) {
@@ -183,12 +180,8 @@ describe('generated names', () => {
 		}),
 	);
 
-	const components = Object.fromEntries(
-		['Success', 'Call', '$Call', '2fa', 'Record', 'createClient'].map((name) => [name, record]),
-	);
-
-	test('compile under tsc --strict whatever the resources and components are called', async () => {
-		const sdk = render(paths, { schemas: components });
+	test('compile under tsc --strict whatever the resources are called', async () => {
+		const sdk = render(paths);
 
 		expect(await compile({ 'client.ts': sdk })).toBe('');
 		expect(sdk).toContain('export type Call = ');
@@ -233,103 +226,35 @@ describe('unsupported and referenced OpenAPI', () => {
 		);
 	});
 
-	test('resolves referenced parameters, responses, bodies and path-item parameters', async () => {
-		const sdk = render(
-			{
-				'/api/v1/tags': {
-					parameters: [{ $ref: '#/components/parameters/Page' }],
-					get: {
-						parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
-						responses: { '200': { $ref: '#/components/responses/Tags' } },
-					},
-					post: {
-						requestBody: { $ref: '#/components/requestBodies/Tag' },
-						responses: { '201': json({ $ref: '#/components/schemas/Alias' }) },
-					},
-				},
-			},
-			{
-				schemas: {
-					Tag: record,
-					Alias: { $ref: '#/components/schemas/Tag' },
-					Page: object({
-						data: { $ref: '#/components/schemas/List' },
-						meta: object({ total: { type: 'integer' } }),
-					}),
-					List: { type: 'array', items: { $ref: '#/components/schemas/Tag' } },
-				},
-				parameters: { Page: { name: 'page', in: 'query', schema: { type: 'integer' } } },
-				responses: { Tags: json({ $ref: '#/components/schemas/Page' }) },
-				requestBodies: { Tag: json(record) },
-			},
-		);
-
-		expect(sdk).toContain('"page"?: number; "q"?: string');
-		expect(sdk).toContain('async list(');
-		expect(sdk).toContain('async create(body?: ');
-		expect(sdk).toContain('expect: { 200: "page" }');
-		expect(sdk).toContain('Success<200, List> & { meta: ');
-		expect(await compile({ 'client.ts': sdk })).toBe('');
-	});
-
-	test.each<[string, Loose, Loose, string]>([
-		[
-			'an unknown parameter reference',
-			{ '/api/v1/a': get(undefined, { parameters: [{ $ref: '#/components/parameters/No' }] }) },
-			{},
-			'GET /api/v1/a: cannot resolve $ref "#/components/parameters/No"',
-		],
-		[
-			'an external schema reference',
-			{ '/api/v1/a': get({ '200': json({ $ref: 'other.json#/X' }) }) },
-			{},
+	test('refuses a reference out of the document', () => {
+		expect(() => render({ '/api/v1/a': get({ '200': json({ $ref: 'other.json#/X' }) }) })).toThrow(
 			'GET /api/v1/a: $ref "other.json#/X" is not a schema',
-		],
-		[
-			'a missing schema reference in a component',
-			{},
-			{ schemas: { A: object({ b: { $ref: '#/components/schemas/No' } }) } },
-			'components.schemas (type A): $ref "#/components/schemas/No" is not a schema',
-		],
-		[
-			'a component that is only itself',
-			{},
-			{ schemas: { Loop: { allOf: [{ $ref: '#/components/schemas/Loop' }] } } },
-			'components.schemas.Loop refers to itself',
-		],
-		['a referenced path item', { '/api/v1/a': { $ref: '#/x' } }, {}, 'path item $ref'],
-		[
-			'a parameter that is not one',
-			{ '/api/v1/a': get(undefined, { parameters: [{ $ref: '#/components/parameters/Bad' }] }) },
-			{ parameters: { Bad: {} } },
-			'{} is not one of the parameters',
-		],
-	])('refuses %s', (_, paths, components, message) => {
-		expect(() => render(paths, components)).toThrow(message);
+		);
 	});
 
 	test('types declared properties together with additional ones', async () => {
-		const sdk = render(
-			{ '/api/v1/a': get() },
-			{
-				schemas: {
-					Anything: { allOf: [true] },
-					Mixed: {
-						type: 'object',
-						properties: { a: { type: 'string' }, b: { type: 'boolean' } },
-						required: ['a'],
-						additionalProperties: { type: 'integer' },
-					},
-					Open: {
-						type: 'object',
-						properties: { a: { type: 'string' } },
-						additionalProperties: true,
-					},
-				},
+		const body = (schema: unknown) => ({
+			post: {
+				requestBody: { content: { 'application/json': { schema } } },
+				responses: { '204': { description: 'ok' } },
 			},
-		);
+		});
 
-		const consumer = `import type { Mixed, Open } from './client';
+		const sdk = render({
+			'/api/v1/mixed': body({
+				type: 'object',
+				properties: { a: { type: 'string' }, b: { type: 'boolean' } },
+				required: ['a'],
+				additionalProperties: { type: 'integer' },
+			}),
+			'/api/v1/open': body({
+				type: 'object',
+				properties: { a: { type: 'string' }, b: { allOf: [true] } },
+				additionalProperties: true,
+			}),
+		});
+
+		const consumer = `import type { MixedInput as Mixed, OpenInput as Open } from './client';
 const mixed: Mixed = { a: 'x', b: true, extra: 1 };
 const open: Open = { a: 'x', extra: {} };
 // @ts-expect-error an extra value has the documented type

@@ -10,17 +10,50 @@ interface Branch<H> {
 	fallback?: Entry<H>;
 }
 
-/** What the index answers for a path it routes whose parameters do not decode. */
-export const UNDECODABLE: unique symbol = Symbol('undecodable route parameters');
+/**
+ * Whether the parameters the pattern `route` names decode in the request. For a malformed escape,
+ * Bun hands over the text itself or a replacement character: a value with either must be what
+ * the URL has in its place. The URL has dropped the dot segments of the path Bun matched.
+ */
+export function parametersDecode(route: string, request: Request): boolean {
+	const params: object = Reflect.get(request, 'params') ?? {};
+
+	if (!Object.values(params).some((value) => /[%\uFFFD]/.test(String(value)))) {
+		return true;
+	}
+
+	const parts = new URL(request.url).pathname.split('/');
+
+	try {
+		return route
+			.split('/')
+			.every(
+				(part, position) =>
+					!part.startsWith(':') ||
+					decodeURIComponent(parts[position] ?? '') === Reflect.get(params, part.slice(1)),
+			);
+	} catch {
+		return false;
+	}
+}
+
+/** A parameter as the handler gets it. One that does not decode is refused after the match. */
+function decoded(part: string): string {
+	try {
+		return decodeURIComponent(part);
+	} catch {
+		return part;
+	}
+}
 
 function branch<H>(): Branch<H> {
 	return { literals: new Map() };
 }
 
 /**
- * Compile callable routes once. Parameter names belong to the selected endpoint,
- * since /:team/posts and /:user/settings can share a parameter edge.
- * An unsupported native pattern leaves the entire map to Bun.
+ * Compile callable routes once, for dispatch without a server. Parameter names belong to the
+ * selected endpoint, since /:team/posts and /:user/settings can share a parameter edge.
+ * A pattern the index cannot match is returned instead.
  */
 export function indexRoutes<H>(handlers: Record<string, H>) {
 	const root = branch<H>();
@@ -82,7 +115,7 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 		);
 	}
 
-	return (request: Request, pathname: string): H | typeof UNDECODABLE | undefined => {
+	return (request: Request, pathname: string): H | undefined => {
 		const parts = pathname.split('/').slice(1);
 
 		const entry = match(root, parts, 0);
@@ -94,13 +127,10 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 		// As in Bun, the params are not a plain object.
 		const params: Record<string, string> = Object.create(Object.create(null));
 
-		try {
-			for (const [name, position] of entry.params) {
-				params[name] = decodeURIComponent(parts[position] ?? '');
-			}
-		} catch {
-			return UNDECODABLE;
+		for (const [name, position] of entry.params) {
+			params[name] = decoded(parts[position] ?? '');
 		}
+
 		Object.defineProperty(request, 'params', { value: params, configurable: true });
 
 		return entry.handler;

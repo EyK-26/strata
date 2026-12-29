@@ -88,9 +88,6 @@ export {
 	isDirectoryRoute,
 	isHtmlBundle,
 	isNativeRouteValue,
-	isRouteCallback,
-	isRouteMethod,
 	isRouteMethodMap,
 	isSignedOption,
-	ROUTE_METHODS,
 };

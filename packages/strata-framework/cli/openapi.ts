@@ -32,10 +32,9 @@ async function registerAppOpenApiRoutes(
 	const registered = 'inventory' in app ? app.inventory : getRouteInventory(app.routes);
 
 	return Object.freeze(
-		// `/_strata/` is the framework's own scripts, never part of an application's API.
-		registered.filter(
-			({ path, record }) =>
-				!path.includes('*') && !path.startsWith('/_strata/') && record?.surface !== 'web',
+		// A file, a bundle and the framework's own scripts describe no operation.
+		registered.filter(({ record, openApi }) =>
+			record ? record.surface === 'api' : openApi !== undefined,
 		),
 	);
 }

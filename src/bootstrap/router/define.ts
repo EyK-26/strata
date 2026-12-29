@@ -5,10 +5,11 @@
  */
 
 import { COLLECTION_POLICY_ACTIONS, RECORD_POLICY_ACTIONS } from '#core/auth/policy';
+import type { AppNativeRouteValue } from '#core/contracts/di';
 import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/modelAuthoring';
 
 import { bootRefusal } from '../bootRefusal';
-import { isNativeRouteValue, isSignedOption } from '../routeValues';
+import { isDirectoryRoute, isNativeRouteValue, isSignedOption } from '../routeValues';
 
 import { isPlain } from './snapshot';
 import type {
@@ -143,7 +144,7 @@ interface AssetPlanEntry {
 	readonly kind: 'asset';
 	readonly name: string;
 	readonly path: string;
-	readonly value: unknown;
+	readonly value: AppNativeRouteValue;
 	readonly source?: string;
 }
 
@@ -806,11 +807,17 @@ function flatten(tree: RouteTree): readonly PlanEntry[] {
 						refuse(name, 'an asset is a file, a directory or a bundle; answer with get() instead.');
 					}
 
+					const path = joinRoutePath(prefix, declaration.path);
+
+					if (isDirectoryRoute(declaration.value) && !path.endsWith('/*')) {
+						refuse(name, `Directory route must end in /*: ${path}`);
+					}
+
 					entries.push(
 						Object.freeze({
 							kind: 'asset',
 							name,
-							path: joinRoutePath(prefix, declaration.path),
+							path,
 							value: declaration.value,
 							source: declaration.source,
 						}),

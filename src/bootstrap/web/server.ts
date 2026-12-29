@@ -35,7 +35,7 @@ import {
 	type RequestBudget,
 	runWithRequestBudget,
 } from './requestBudget';
-import { indexRoutes, UNDECODABLE } from './routeIndex';
+import { indexRoutes, parametersDecode } from './routeIndex';
 import { findPublicAsset, isPublicAsset, staticFileResponse } from './staticFileResponse';
 
 /** What the server takes from a resolved HTTP response policy. */
@@ -360,12 +360,37 @@ function convertRoutes(
 			),
 		);
 
-		const methodNotAllowed = (allow: string, refusals?: ReturnType<typeof refusalsOf>) =>
+		/** A refusal of the transport, written the way the route writes its own. */
+		const refusal = (
+			status: number,
+			message: Parameters<typeof edgeErrorResponse>[2],
+			refusals: ReturnType<typeof refusalsOf>,
+			headers?: Record<string, string>,
+		) =>
 			serve({ ...plain, ...refusals }, (request) =>
-				budgets.present(request, () =>
-					edgeErrorResponse(request, 405, 'Method Not Allowed', { Allow: allow }),
-				),
+				budgets.present(request, () => edgeErrorResponse(request, status, message, headers)),
 			);
+
+		const methodNotAllowed = (allow: string, refusals?: ReturnType<typeof refusalsOf>) =>
+			refusal(405, 'Method Not Allowed', refusals, { Allow: allow });
+
+		/**
+		 * Refuse a parameter that does not decode, whether Bun or the index matched the path. The
+		 * SCIM handler refuses its own path, after it has authenticated the client.
+		 */
+		const decoding = (
+			route: BunRouteHandler,
+			refusals: ReturnType<typeof refusalsOf>,
+		): BunRouteHandler => {
+			if (!path.includes('/:') || refusals?.scim) {
+				return route;
+			}
+
+			const undecodable = refusal(400, 'Bad Request', refusals);
+
+			return (request, server) =>
+				(parametersDecode(path, request) ? route : undecodable)(request, server);
+		};
 
 		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
 		// development. A method map serves it as the route inventory lists it, in both modes.
@@ -397,12 +422,15 @@ function convertRoutes(
 		if (typeof handler === 'function' && path.endsWith('/*')) {
 			const dispatch = enterRoute(path, handler);
 
-			handlers[path] = (request, server) =>
-				request.method === 'OPTIONS' &&
-				request.headers.has('origin') &&
-				request.headers.has('access-control-request-method')
-					? preflight(request, server)
-					: dispatch(request, server);
+			handlers[path] = decoding(
+				(request, server) =>
+					request.method === 'OPTIONS' &&
+					request.headers.has('origin') &&
+					request.headers.has('access-control-request-method')
+						? preflight(request, server)
+						: dispatch(request, server),
+				refusalsOf(handler),
+			);
 
 			continue;
 		}
@@ -455,18 +483,19 @@ function convertRoutes(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const routed = (
-			handler && typeof handler === 'object' ? Object.values(handler).map(refusalsOf) : []
-		).filter((refusals) => refusals !== undefined);
+		const declared = typeof handler === 'function' || !handler ? [handler] : Object.values(handler);
 
-		const rejected = methodNotAllowed(
-			[...methods.keys()].join(', '),
-			routed.find((refusals) => refusals.scim) ?? routed[0],
-		);
+		const routed = declared.map(refusalsOf).filter((refusals) => refusals !== undefined);
+
+		const refusals = routed.find(({ scim }) => scim) ?? routed[0];
+
+		const rejected = methodNotAllowed([...methods.keys()].join(', '), refusals);
 
 		// Let Bun select the path and populate params before checking its allowed methods.
-		handlers[path] = (request, server) =>
-			(methods.get(request.method) ?? rejected)(request, server);
+		handlers[path] = decoding(
+			(request, server) => (methods.get(request.method) ?? rejected)(request, server),
+			refusals,
+		);
 	}
 
 	return { handlers, native };
@@ -540,14 +569,9 @@ export function createTransport(
 	const unrouted = (
 		request: Request,
 		server: Server<unknown> | undefined,
-		undecodable: boolean,
 		parsed?: URL | null,
 	): Promise<Response> =>
 		enterTransportRequest(entry, unmatched, request, server, async () => {
-			if (undecodable) {
-				return present(request, () => edgeErrorResponse(request, 400, 'Bad Request'));
-			}
-
 			const url = parsed ?? new URL(request.url);
 
 			if (isPublicAsset(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
@@ -580,22 +604,6 @@ export function createTransport(
 	};
 }
 
-/** Bun's `fetch` over the routes it was not given, found in one lookup. */
-function indexedFetch(
-	select: Exclude<ReturnType<typeof indexRoutes<BunRouteHandler>>, string>,
-	unrouted: ReturnType<typeof createTransport>['unrouted'],
-) {
-	return (request: Request, server?: Server<unknown>): Promise<Response> => {
-		const url = URL.parse(request.url);
-
-		const matched = url ? select(request, url.pathname) : undefined;
-
-		return typeof matched === 'function'
-			? matched(request, server)
-			: unrouted(request, server, matched === UNDECODABLE, url);
-	};
-}
-
 /** The listening server, with what a shutdown asks of it. */
 export function openWebServer(options: WebServerOptions) {
 	const { idleGraceMs, policy, port } = options;
@@ -618,16 +626,6 @@ export function openWebServer(options: WebServerOptions) {
 
 	const { handlers, native } = transport;
 
-	// Bun 1.5 spends seconds registering thousands of independent callbacks.
-	// Keep native asset precedence and Bun-specific patterns intact. Large
-	// callable maps can select the same wrapped handlers in one indexed lookup.
-	const index =
-		!Object.keys(native).length && Object.keys(handlers).length >= 256
-			? indexRoutes(handlers)
-			: undefined;
-
-	const select = typeof index === 'function' ? index : undefined;
-
 	// A development server describes its failures, so only this machine may reach it.
 	// 127.0.0.1 also answers `localhost`: clients that try ::1 first fall back to it.
 	const hostname = options.hostname ?? (policy.development ? '127.0.0.1' : undefined);
@@ -643,10 +641,8 @@ export function openWebServer(options: WebServerOptions) {
 			error: (error: Error) => unhandledErrorResponse(error, options.logger),
 			maxRequestBodySize: transport.maxRequestBodySize,
 			port,
-			...(select ? {} : { routes: { ...native, ...handlers } }),
-			fetch: select
-				? indexedFetch(select, transport.unrouted)
-				: (request: Request, server: Server<unknown>) => transport.unrouted(request, server, false),
+			routes: { ...native, ...handlers },
+			fetch: (request: Request, server: Server<unknown>) => transport.unrouted(request, server),
 		});
 	} catch (error) {
 		if (isNativeListenConflict(error)) {
@@ -796,9 +792,7 @@ function nativeDispatch(options: HttpTransport, transport: ReturnType<typeof cre
 				unix: opened.unix,
 			});
 
-			return response.headers.has(UNSERVED)
-				? transport.unrouted(request, undefined, false)
-				: response;
+			return response.headers.has(UNSERVED) ? transport.unrouted(request, undefined) : response;
 		},
 		async close() {
 			const server = opened?.server;
@@ -839,10 +833,7 @@ export function createInProcessHandler(
 	const bundled = Object.values(transport.native).some((route) => 'GET' in route);
 
 	const unmatched: typeof transport.unrouted = bundled
-		? (request, server, undecodable, url) =>
-				undecodable
-					? transport.unrouted(request, server, undecodable, url)
-					: native.forward(request)
+		? (request) => native.forward(request)
 		: transport.unrouted;
 
 	const select = indexRoutes<BunRouteHandler>({
@@ -854,7 +845,16 @@ export function createInProcessHandler(
 		throw new TypeError('Unsupported in-process route pattern: ' + select);
 	}
 
-	const dispatch = indexedFetch(select, unmatched);
+	// A `Request` has normalised its URL, so that path is the only one to match here.
+	const dispatch = (request: Request): Promise<Response> => {
+		const url = URL.parse(request.url);
+
+		const matched = url ? select(request, url.pathname) : undefined;
+
+		return typeof matched === 'function'
+			? matched(request, undefined)
+			: unmatched(request, undefined, url);
+	};
 
 	const handle = async (request: Request): Promise<Response> => {
 		const response = await dispatch(request);

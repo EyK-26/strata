@@ -1,15 +1,12 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BunRequest, Server } from 'bun';
 
-import { Logger } from '#core/logging/logger';
-
-import { indexRoutes, UNDECODABLE } from '../../src/bootstrap/web/routeIndex';
 import { compileMap } from '../helpers/compileRoutes';
-import { bunRoutes, serve } from '../helpers/openServer';
+import { bunRoutes, inProcess } from '../helpers/openServer';
 
 const hostname = '127.0.0.1';
 
@@ -44,40 +41,15 @@ function declarations(size: number) {
 	return compileMap({ ...fixtures, ...fillers });
 }
 
-function frameworkServer(
-	routes: NonNullable<Parameters<typeof serve>[0]>['routes'],
-	usesBunRoutes: boolean,
-) {
-	const listen = spyOn(Bun, 'serve');
+type Send = (request: Request) => Promise<Response>;
 
-	let server: Server<unknown> | undefined;
-
-	try {
-		server = serve({
-			port: 0,
-			hostname,
-			logger: new Logger('route-index-test', { level: 'error' }),
-			routes,
-		});
-
-		expect(listen).toHaveBeenCalledTimes(1);
-		expect(listen.mock.calls[0]?.[0].routes !== undefined).toBe(usesBunRoutes);
-
-		return server;
-	} catch (error) {
-		void server?.stop(true);
-
-		throw error;
-	} finally {
-		listen.mockRestore();
-	}
-}
-
-async function observe(server: Server<unknown>, path: string, method: string) {
-	const response = await fetch(new URL(path, server.url), {
-		method,
-		headers: { accept: 'application/json' },
-	});
+async function observe(send: Send, server: Server<unknown>, path: string, method: string) {
+	const response = await send(
+		new Request(new URL(path, server.url).href, {
+			method,
+			headers: { accept: 'application/json' },
+		}),
+	);
 
 	const body = await response.text();
 
@@ -91,64 +63,61 @@ async function observe(server: Server<unknown>, path: string, method: string) {
 	};
 }
 
-test.each([255, 256, 1_000, 4_000])(
-	'%i callable paths preserve Bun HTTP route selection',
-	async (size) => {
-		const routes = declarations(size);
+test.each([10, 1_000])('in-process dispatch of %i paths selects as Bun does', async (size) => {
+	const routes = declarations(size);
 
-		expect(Object.keys(routes)).toHaveLength(size);
+	expect(Object.keys(routes)).toHaveLength(size);
 
-		const framework = frameworkServer(routes, size < 256);
+	const direct = inProcess({ env: {}, routes });
+
+	try {
+		// Only the handler adapters are shared. Bun registers and selects these paths itself.
+		const native = Bun.serve({
+			hostname,
+			port: 0,
+			routes: bunRoutes(routes),
+			fetch: () => new Response(null, { status: 404 }),
+		});
 
 		try {
-			// Only the handler adapters are shared. Bun registers and selects these paths itself.
-			const native = Bun.serve({
-				hostname,
-				port: 0,
-				routes: bunRoutes(routes),
-				fetch: () => new Response(null, { status: 404 }),
-			});
+			for (const [path, method, status, route, params] of [
+				['/items/featured', 'GET', 200, 'featured', {}],
+				['/items/featured', 'HEAD', 200, 'featured', {}],
+				['/items/a%2Fb%20c?debug=1', 'GET', 200, 'item', { id: 'a/b c' }],
+				['/items/%252F', 'GET', 200, 'item', { id: '%2F' }],
+				['/items/two', 'HEAD', 200, 'item head', { id: 'two' }],
+				['/items/two', 'POST', 405, null, null],
+				['/items/featured', 'PATCH', 405, null, null],
+				['/items/deep/path', 'POST', 200, 'item fallback', {}],
+				['/items/', 'GET', 200, 'item fallback', {}],
+				['/items', 'GET', 404, null, null],
+				['/Items/featured', 'GET', 404, null, null],
+				['/unlisted', 'HEAD', 404, null, null],
+				['/branch/static/end', 'GET', 200, 'literal branch', {}],
+				['/branch/static/last', 'GET', 200, 'team branch', { team: 'static' }],
+				['/branch/ada/settings', 'GET', 200, 'user branch', { user: 'ada' }],
+				['/branch/ada/files/a/b', 'GET', 200, 'file fallback', { thing: 'ada' }],
+				['/fill/r0/real', 'GET', 200, 'filler 0', { id: 'real' }],
+			] as const) {
+				const expected = await observe(fetch, native, path, method);
 
-			try {
-				for (const [path, method, status, route, params] of [
-					['/items/featured', 'GET', 200, 'featured', {}],
-					['/items/featured', 'HEAD', 200, 'featured', {}],
-					['/items/a%2Fb%20c?debug=1', 'GET', 200, 'item', { id: 'a/b c' }],
-					['/items/%252F', 'GET', 200, 'item', { id: '%2F' }],
-					['/items/two', 'HEAD', 200, 'item head', { id: 'two' }],
-					['/items/two', 'POST', 405, null, null],
-					['/items/featured', 'PATCH', 405, null, null],
-					['/items/deep/path', 'POST', 200, 'item fallback', {}],
-					['/items/', 'GET', 200, 'item fallback', {}],
-					['/items', 'GET', 404, null, null],
-					['/Items/featured', 'GET', 404, null, null],
-					['/unlisted', 'HEAD', 404, null, null],
-					['/branch/static/end', 'GET', 200, 'literal branch', {}],
-					['/branch/static/last', 'GET', 200, 'team branch', { team: 'static' }],
-					['/branch/ada/settings', 'GET', 200, 'user branch', { user: 'ada' }],
-					['/branch/ada/files/a/b', 'GET', 200, 'file fallback', { thing: 'ada' }],
-					[`/fill/r${size - 8}/real`, 'GET', 200, `filler ${size - 8}`, { id: 'real' }],
-				] as const) {
-					const expected = await observe(native, path, method);
+				expect(expected.status).toBe(status);
+				expect(expected.selection).toEqual(route ? { route, params } : null);
+				expect(await observe(direct, native, path, method)).toEqual(expected);
 
-					expect(expected.status).toBe(status);
-					expect(expected.selection).toEqual(route ? { route, params } : null);
-					expect(await observe(framework, path, method)).toEqual(expected);
-
-					if (method === 'HEAD') {
-						expect(expected.body).toBe('');
-					}
+				if (method === 'HEAD') {
+					expect(expected.body).toBe('');
 				}
-			} finally {
-				await native.stop(true);
 			}
 		} finally {
-			await framework.stop(true);
+			await native.stop(true);
 		}
-	},
-);
+	} finally {
+		await direct.drain();
+	}
+});
 
-test('a native file keeps a large callable map on Bun and wins over overlapping handlers', async () => {
+test('a native file wins over overlapping handlers in process as on Bun', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-route-index-'));
 
 	try {
@@ -156,11 +125,11 @@ test('a native file keeps a large callable map on Bun and wins over overlapping 
 
 		await writeFile(file, 'fixture asset');
 
-		const callable = declarations(256);
+		const callable = declarations(10);
 
 		const asset = { '/items/asset.txt': Bun.file(file) };
 
-		const framework = frameworkServer({ ...callable, ...asset }, true);
+		const direct = inProcess({ env: {}, routes: { ...callable, ...asset } });
 
 		try {
 			const native = Bun.serve({
@@ -176,47 +145,43 @@ test('a native file keeps a large callable map on Bun and wins over overlapping 
 					['HEAD', ''],
 					['POST', 'fixture asset'],
 				] as const) {
-					const expected = await observe(native, '/items/asset.txt', method);
+					const expected = await observe(fetch, native, '/items/asset.txt', method);
 
 					expect(expected).toEqual({ status: 200, allow: null, selection: null, body });
-					expect(await observe(framework, '/items/asset.txt', method)).toEqual(expected);
+					expect(await observe(direct, native, '/items/asset.txt', method)).toEqual(expected);
 				}
 
-				expect(await observe(framework, '/items/other', 'GET')).toEqual(
-					await observe(native, '/items/other', 'GET'),
+				expect(await observe(direct, native, '/items/other', 'GET')).toEqual(
+					await observe(fetch, native, '/items/other', 'GET'),
 				);
 			} finally {
 				await native.stop(true);
 			}
 		} finally {
-			await framework.stop(true);
+			await direct.drain();
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test('a parameter that does not decode is told apart from a missing route', async () => {
-	const dispatch = indexRoutes({ '/items/:id': 'item' });
-
-	if (typeof dispatch !== 'function') {
-		throw new Error('Expected an index.');
-	}
-
-	expect(dispatch(new Request('http://app.test/items/%E0'), '/items/%E0')).toBe(UNDECODABLE);
-
-	const framework = frameworkServer(declarations(256), false);
+test('in process a parameter that does not decode is a bad request and a file is served', async () => {
+	const direct = inProcess({
+		env: {},
+		routes: { ...declarations(10), '/files/:name': Bun.file(import.meta.path) },
+	});
 
 	try {
-		const response = await fetch(new URL('/items/%E0', framework.url), {
-			headers: { accept: 'application/json' },
-		});
+		const response = await direct(
+			new Request('http://app.test/items/%E0', { headers: { accept: 'application/json' } }),
+		);
 
 		expect([response.status, await response.json()]).toEqual([
 			400,
 			{ code: 'bad_request', error: 'Bad Request' },
 		]);
+		expect((await direct(new Request('http://app.test/files/%E0'))).status).toBe(200);
 	} finally {
-		await framework.stop(true);
+		await direct.drain();
 	}
 });

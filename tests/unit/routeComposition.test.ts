@@ -511,8 +511,8 @@ describe('the compiled map', () => {
 	test('a HEAD declared apart from its GET is listed once, as declared', () => {
 		const inventory = getRouteInventory(
 			compileRoutes([
-				{ name: 'alpha', routes: { '/one': { GET: reply } } },
-				{ name: 'beta', routes: { '/one': { HEAD: reply } } },
+				{ name: 'alpha', routes: { '/one': { GET: () => new Response() } } },
+				{ name: 'beta', routes: { '/one': { HEAD: () => new Response() } } },
 			]),
 		);
 

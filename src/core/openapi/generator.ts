@@ -406,19 +406,7 @@ function generateOpenApiSpec(
 
 	const securitySchemes: Record<string, unknown> = {};
 
-	// Bun direct/native handlers accept every method. OpenAPI describes only its standard
-	// operations; explicit per-method contracts override the wildcard defaults below.
-	const expanded = routes.flatMap((route) =>
-		route.method === '*'
-			? OPENAPI_METHODS.map((method) => ({
-					...route,
-					method,
-					openApi: undefined,
-				}))
-			: [],
-	);
-
-	for (const route of [...expanded, ...routes.filter((route) => route.method !== '*')]) {
+	for (const route of routes) {
 		const method = route.method.toUpperCase();
 
 		if (route.implicitHead || !OPENAPI_METHODS.includes(method)) {

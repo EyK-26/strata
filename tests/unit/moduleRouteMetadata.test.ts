@@ -18,11 +18,11 @@ test('route inventory requires compiled input and omits unsupported OpenAPI meth
 	expect(paths).toHaveProperty('/application');
 });
 
-test('route plans preserve plain handlers and normalize executable method maps', () => {
+test('route plans preserve plain handlers and copy method maps', () => {
 	const plain = () => Response.json({ plain: true });
 
 	const methods = {
-		get: () => new Response('read'),
+		GET: () => new Response('read'),
 		POST: () => new Response('write', { status: 201 }),
 	};
 
@@ -37,8 +37,9 @@ test('route plans preserve plain handlers and normalize executable method maps',
 	);
 
 	expect(result['/plain']).toBe(plain);
-	expect(result['/methods']).toEqual({ GET: methods.get, POST: methods.POST });
-	expect(Object.keys(methods)).toEqual(['get', 'POST']);
+	expect(result['/methods']).toEqual(methods);
+	expect(result['/methods']).not.toBe(methods);
+	expect(Object.isFrozen(methods)).toBe(false);
 	expect(getRouteInventory(result)).toEqual([
 		{ method: 'GET', path: '/methods', openApi: { summary: 'Read contract' } },
 		{ method: 'POST', path: '/methods', openApi: { summary: 'Write contract' } },

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { SQL } from 'bun';
+import { type Server, SQL } from 'bun';
 
 import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
 import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
@@ -17,10 +17,12 @@ import { createScimHandler } from '../../src/bootstrap/auth/scim';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import type { BusinessRouteHandler } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { writeRouteRecord } from '../../src/bootstrap/routeRecord';
 import { User } from '../helpers/definedUser';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { serve } from '../helpers/openServer';
 import { openingRoute } from '../helpers/openingRoute';
 import { record } from '../helpers/routeRules';
 
@@ -62,6 +64,8 @@ interface RequestOptions {
 	handler?: BusinessRouteHandler;
 }
 
+const route = record({ audience: 'scim', tokens: 'admit' });
+
 function scimRequest(run: ReturnType<typeof createHttpPersistence>, handler: BusinessRouteHandler) {
 	return (method: string, url: string, options: RequestOptions = {}) =>
 		run(
@@ -75,13 +79,15 @@ function scimRequest(run: ReturnType<typeof createHttpPersistence>, handler: Bus
 				body: options.body === undefined ? undefined : JSON.stringify(options.body),
 			}),
 			openingRoute(options.handler ?? handler),
-			record({ audience: 'scim', tokens: 'admit' }),
+			route,
 		);
 }
 
 type Fixture = {
 	admin: SQL;
 	request: ReturnType<typeof scimRequest>;
+	/** A server with the handler on the path of one user, as an application mounts it. */
+	serveUser: () => Server<unknown>;
 	events: LogContext[];
 	/** The stored lookup of an address, and the address of a stored value. */
 	lookupOf: (email: string) => string;
@@ -153,6 +159,13 @@ function withScim(rls: boolean, encryptEmail: boolean, work: (fixture: Fixture) 
 				await work({
 					admin,
 					request: scimRequest(run, handler),
+					serveUser() {
+						const mounted = (request: Request) => run(request, openingRoute(handler), route);
+
+						writeRouteRecord(mounted, route);
+
+						return serve({ routes: { '/scim/v2/Users/:id': mounted } });
+					},
 					events,
 					lookupOf: (email) => emails.storedEmailColumns(email).email_lookup ?? email,
 					reveal: (stored) => emails.revealEmail(String(stored)),
@@ -244,7 +257,7 @@ const unknownId = '11111111-1111-4111-8111-111111111111';
 
 describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 	test('SCIM discovery returns canonical capability locations and method contracts', () =>
-		withScim(false, encryptEmail, async ({ request, events }) => {
+		withScim(false, encryptEmail, async ({ request, events, serveUser }) => {
 			const service = await scimJson(await request('GET', '/SERVICEPROVIDERCONFIG/'), 200);
 
 			expect(service).toMatchObject({
@@ -313,6 +326,23 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				'Invalid resource path.',
 				'invalidPath',
 			);
+
+			// Through a server, Bun matches the path to the route of one user.
+			const server = serveUser();
+
+			try {
+				await scimError(
+					await fetch(new URL('/scim/v2/Users/%', server.url), {
+						headers: { authorization: 'Bearer north-fixture' },
+					}),
+					400,
+					'Invalid resource path.',
+					'invalidPath',
+				);
+			} finally {
+				await server.stop(true);
+			}
+
 			expect(events).toEqual([]);
 		}));
 

@@ -48,7 +48,6 @@ export function routeMapContracts(
 	const declared: import('#core/contracts/di').AppRouteMap = {
 		'/health': () => new Response('ok'),
 		'/assets/*': { dir: './public', statCache: true },
-		'/disabled': false,
 	};
 
 	// @ts-expect-error an entry may be absent, a method map or a native value: read it with routeHandler.

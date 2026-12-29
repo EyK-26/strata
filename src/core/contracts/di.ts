@@ -18,14 +18,10 @@ type AppRouteMethodMap = { readonly [Method in AppRouteMethod]?: AppRouteCallbac
 type AppNativeRouteValue =
 	HTMLBundle | BunFile | { readonly dir: string; readonly statCache?: boolean };
 
-/** One route value the route compiler accepts; `false` leaves the path to the fallback. */
-type AppRouteValue = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
+/** One route value the route compiler accepts. */
+type AppRouteValue = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue;
 
-/**
- * A route map: what the framework declares and composes. A value the compiler would reject at
- * boot (an unknown method, a non-function handler) fails to compile; the compiler still checks
- * every value at runtime.
- */
+/** A route map: what the framework declares and composes. */
 type AppRouteMap = { readonly [path: string]: AppRouteValue };
 
 interface AppDependencies {

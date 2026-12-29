@@ -8,7 +8,7 @@ import { createOpenApiGenerateCommand, registerAppOpenApiRoutes } from '#cli/ope
 import { generateOpenApiSpec, resolveOpenApiConfig } from '#core/openapi/generator';
 
 import { ServiceContainer } from '../../../src/core/contracts/container';
-import { compileMap, compileMaps } from '../../helpers/compileRoutes';
+import { compileMaps } from '../../helpers/compileRoutes';
 import { kernelRoutes } from '../../helpers/kernelRoutes';
 import { createMockDependencies } from '../testHelpers';
 
@@ -16,6 +16,11 @@ import { captureConsole, repoRoot } from './helpers';
 
 /** What the kernel reads to compose the handlers of these maps. */
 const dependencies = () => createMockDependencies(new ServiceContainer());
+
+/** An application of one JSON route on the API surface. */
+const itemsApp = async (path = '/items') => ({
+	routes: kernelRoutes(dependencies(), () => ({ [path]: () => Response.json([]) })),
+});
 
 const tempDirectories: string[] = [];
 
@@ -46,10 +51,7 @@ describe('createOpenApiGenerateCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			expect(existsSync(join(workspace, 'docs'))).toBe(false);
 
-			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				resolveOpenApiConfig({}),
-			);
+			const command = createOpenApiGenerateCommand(itemsApp, resolveOpenApiConfig({}));
 
 			const output = captureConsole();
 
@@ -75,10 +77,7 @@ describe('createOpenApiGenerateCommand', () => {
 			await mkdir('docs');
 			await writeFile('docs/openapi.json', '{"openapi":"fixture"}');
 
-			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				resolveOpenApiConfig({}),
-			);
+			const command = createOpenApiGenerateCommand(itemsApp, resolveOpenApiConfig({}));
 
 			const spawn = Bun.spawn;
 
@@ -110,10 +109,7 @@ describe('createOpenApiGenerateCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			await mkdir(join(workspace, 'docs'), { recursive: true });
 
-			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				resolveOpenApiConfig({}),
-			);
+			const command = createOpenApiGenerateCommand(itemsApp, resolveOpenApiConfig({}));
 
 			const output = captureConsole();
 
@@ -129,9 +125,7 @@ describe('createOpenApiGenerateCommand', () => {
 
 	test('writes the SDK only when requested', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const bootstrap = async () => ({
-				routes: compileMap({ '/api/v1/items': { GET: () => Response.json([]) } }),
-			});
+			const bootstrap = () => itemsApp('/api/v1/items');
 
 			const sdkPath = join(workspace, 'sdk/typescript/client.ts');
 
@@ -160,28 +154,32 @@ describe('createOpenApiGenerateCommand', () => {
 });
 
 describe('registerAppOpenApiRoutes', () => {
-	test('excludes only HTML, catch-all and framework routes from immutable metadata', async () => {
+	test('lists API routes and contracts of the framework, never a file, a bundle or a catch-all', async () => {
+		const { default: bundle } = await import('../../fixtures/native/index.html');
+
 		const inventory = await registerAppOpenApiRoutes(async () => ({
 			routes: compileMaps(
 				kernelRoutes(
 					dependencies(),
-					() => ({ '/api/v1/products': () => new Response('ok') }),
+					() => ({ '/api/v1/products': () => new Response('ok'), '/api/*': () => new Response() }),
 					'api',
 				),
 				kernelRoutes(dependencies(), () => ({ '/admin/notes': () => new Response('html') }), 'web'),
 				{
-					'/app': () => new Response(),
+					'/terms': Bun.file(new URL('../../fixtures/native/index.html', import.meta.url)),
+					'/bundle': bundle,
 					'/_strata/pages/:file': () => new Response(),
-					'/*': () => new Response(),
-					'/api/*': () => new Response(),
-					'/health': () => new Response(),
+				},
+				{
+					name: 'health',
+					routes: { '/health': () => new Response() },
+					metadata: { '/health': { GET: { summary: 'Health' } } },
 				},
 			),
 		}));
 
 		expect(Object.keys(generateOpenApiSpec(inventory).paths).sort()).toEqual([
 			'/api/v1/products',
-			'/app',
 			'/health',
 		]);
 		expect(Object.isFrozen(inventory)).toBe(true);
@@ -212,32 +210,13 @@ describe('registerAppOpenApiRoutes', () => {
 
 	test('keeps application paths isolated across concurrent CLI bootstraps', async () => {
 		const [first, second] = await Promise.all([
-			registerAppOpenApiRoutes(async () => ({
-				routes: compileMap({
-					'/api/v1/products': () => new Response(),
-					'/portal': () => new Response(),
-					'/portal/dashboard': () => new Response(),
-					'/app/legacy': () => new Response(),
-				}),
-			})),
-			registerAppOpenApiRoutes(async () => ({
-				routes: compileMap({ '/other': { POST: () => new Response() } }),
-			})),
+			registerAppOpenApiRoutes(() => itemsApp('/api/v1/products')),
+			registerAppOpenApiRoutes(() => itemsApp('/other')),
 		]);
 
-		expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
-			'/api/v1/products',
-			'/app/legacy',
-			'/portal',
-			'/portal/dashboard',
-		]);
+		expect(Object.keys(generateOpenApiSpec(first).paths)).toEqual(['/api/v1/products']);
 		expect(Object.keys(generateOpenApiSpec(second).paths)).toEqual(['/other']);
-		expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
-			'/api/v1/products',
-			'/app/legacy',
-			'/portal',
-			'/portal/dashboard',
-		]);
+		expect(Object.keys(generateOpenApiSpec(first).paths)).toEqual(['/api/v1/products']);
 	});
 });
 
@@ -252,10 +231,7 @@ test('OpenAPI generation propagates a boot failure and a failed write', async ()
 	await withTempWorkspace(async (workspace) => {
 		await Bun.write(join(workspace, 'docs'), 'not a directory');
 		await expect(
-			createOpenApiGenerateCommand(
-				async () => ({ routes: compileMap({ '/items': () => Response.json([]) }) }),
-				resolveOpenApiConfig({}),
-			)(),
+			createOpenApiGenerateCommand(itemsApp, resolveOpenApiConfig({}))(),
 		).rejects.toThrow();
 	});
 });

@@ -210,12 +210,6 @@ test('a route pattern an in-process request cannot match is refused', async () =
 	expect(() =>
 		inProcess({
 			env: environment,
-			routes: { '/optional/:id?': () => new Response('invalid') },
-		}),
-	).toThrow('Invalid route path: /optional/:id? (routes)');
-	expect(() =>
-		inProcess({
-			env: environment,
 			routes: { '/optional/(id)': () => new Response('invalid') },
 		}),
 	).toThrow('Unsupported in-process route pattern');

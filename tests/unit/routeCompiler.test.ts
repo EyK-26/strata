@@ -24,14 +24,14 @@ function compile(sources: readonly RouteSource[]) {
 	return { routes, inventory: getRouteInventory(routes) };
 }
 
-test('normalizes path and methods and merges disjoint operations in declaration order', () => {
+test('merges disjoint methods of a path in declaration order', () => {
 	const plan = compile([
 		{
 			name: 'read',
-			routes: { items: { get: handler } },
-			metadata: { items: { GET: { summary: 'Read' } } },
+			routes: { '/items': { GET: handler } },
+			metadata: { '/items': { GET: { summary: 'Read' } } },
 		},
-		{ name: 'write', routes: { '/items': { post: handler } } },
+		{ name: 'write', routes: { '/items': { POST: handler } } },
 	]);
 
 	expect(Object.keys(plan.routes)).toEqual(['/items']);
@@ -92,67 +92,6 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 	expect(paths['/session']?.get).toHaveProperty('x-strata-token-access', 'denied');
 });
 
-test('a compile classifies each route value once', () => {
-	let classifications = 0;
-
-	const bundle = {
-		get [Symbol.toStringTag]() {
-			classifications++;
-
-			return 'HTMLBundle';
-		},
-	};
-
-	const plan = compile([
-		{ name: 'bundle', routes: { '/bundle': bundle } },
-		{ name: 'read', routes: { '/read': { GET: handler } } },
-	]);
-
-	expect(classifications).toBe(1);
-	expect<unknown>(plan.routes['/bundle']).toBe(bundle);
-});
-
-test('reports the declared route and module when rejecting a method handler', () => {
-	expect(() => compile([{ name: 'orders', routes: { '/items/:id': { PATCH: 7 } } }])).toThrow(
-		'Invalid route handler: PATCH /items/:id (orders)',
-	);
-});
-
-test('rejects duplicate aliases, method aliases, parameter shapes, invalid handlers and orphan metadata before publication', () => {
-	const published = compile([{ name: 'existing', routes: { '/kept': handler } }]).routes;
-
-	const before = getRouteInventory(published);
-
-	for (const sources of [
-		[{ name: 'duplicate', routes: { items: handler, '/items': handler } }],
-		[{ name: 'duplicate method', routes: { '/items': { get: handler, GET: handler } } }],
-		[
-			{
-				name: 'aliases',
-				routes: { '/items/:id': { GET: handler }, '/items/:name': { POST: handler } },
-			},
-		],
-		[{ name: 'bad method', routes: { '/items': { BANANA: handler } } }],
-		[{ name: 'bad handler', routes: { '/items': { POST: 'invalid' } } }],
-		[{ name: 'empty', routes: { '/items': {} } }],
-		[{ name: 'date', routes: { '/items': new Date() } }],
-		[{ name: 'map', routes: { '/items': new Map() } }],
-		[{ name: 'directory path', routes: { '/items': { dir: '.' } } }],
-		[{ name: 'directory options', routes: { '/items/*': { dir: '.', invalid: true } } }],
-		[{ name: 'orphan path', routes: {}, metadata: { '/missing': { GET: {} } } }],
-		[
-			{
-				name: 'orphan method',
-				routes: { '/items': { POST: handler } },
-				metadata: { '/items': { GET: {} } },
-			},
-		],
-	]) {
-		expect(() => compile(sources)).toThrow();
-		expect(getRouteInventory(published)).toEqual(before);
-	}
-});
-
 test('copies and deeply freezes inventory without freezing caller-owned metadata', () => {
 	const schema = { type: 'object', properties: { id: { type: 'integer' } } };
 
@@ -209,7 +148,7 @@ test('rejects executable and cyclic metadata', () => {
 	}
 });
 
-test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAPI operations', () => {
+test('bare handlers publish GET and HEAD only; a native file is listed for every method and is no operation', () => {
 	const plan = compile([
 		{
 			name: 'bare',
@@ -219,14 +158,12 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 			},
 			metadata: {
 				'/items': { GET: { operationId: 'readItems', summary: 'Read items' } },
-				'/download': { GET: { operationId: 'download' } },
 			},
 		},
 	]);
 
 	expect(plan.inventory.map(({ method, path }) => `${method} ${path}`)).toEqual([
 		'* /download',
-		'GET /download',
 		'GET /items',
 		'HEAD /items',
 	]);
@@ -237,27 +174,8 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 		operationId: 'readItems',
 		summary: 'Read items',
 	});
-	expect(Object.keys(spec.paths['/download'] ?? {})).toEqual([
-		'get',
-		'head',
-		'post',
-		'put',
-		'delete',
-		'patch',
-		'options',
-		'trace',
-	]);
+	expect(spec.paths['/download']).toBeUndefined();
 	expect(validateOpenApiSpec(spec)).toEqual([]);
-	// A contract for a method the bare handler does not serve has no handler.
-	expect(() =>
-		compile([
-			{
-				name: 'bare',
-				routes: { '/items': handler },
-				metadata: { '/items': { POST: { operationId: 'createItem' } } },
-			},
-		]),
-	).toThrow('OpenAPI metadata has no API handler: POST /items');
 });
 
 test('compiled inventory matches the served method dispatch of bare, fallback and GET routes', async () => {
@@ -328,57 +246,19 @@ test('a bare handler owns its path and cannot be merged with a method map', () =
 	}
 });
 
-test('native directory options are copied and frozen, disabled routes have no inventory', () => {
+test('directory options are copied and frozen; a file stays the object it was', () => {
 	const directory = { dir: '.', statCache: false };
 
-	const plan = compile([
-		{ name: 'native', routes: { '/public/*': directory, '/disabled': false } },
-	]);
+	const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
+
+	const plan = compile([{ name: 'native', routes: { '/public/*': directory, '/file': file } }]);
 
 	directory.dir = '/changed';
 	directory.statCache = true;
 	expect(plan.routes['/public/*']).toEqual({ dir: '.', statCache: false });
 	expect(Object.isFrozen(plan.routes['/public/*'])).toBe(true);
-	expect(plan.inventory).toEqual([{ method: '*', path: '/public/*' }]);
-	expect(() =>
-		compile([
-			{ name: 'one', routes: { '/disabled': false } },
-			{ name: 'two', routes: { '/disabled': handler } },
-		]),
-	).toThrow('Cannot merge');
-});
-
-test('rejects malformed paths, primitive handlers and non-JSON metadata objects', () => {
-	for (const path of ['', '/bad?query', '/bad//path', '/bad/../path']) {
-		expect(() => compile([{ name: 'bad', routes: { [path]: handler } }])).toThrow(
-			'Invalid route path',
-		);
-	}
-
-	expect(() => compile([{ name: 'bad', routes: { '/bad': 'bad' } }])).toThrow(
-		'Invalid route handler',
-	);
-	expect(() =>
-		compile([
-			{
-				name: 'bad',
-				routes: { '/bad': handler },
-				metadata: {
-					'/bad': {
-						GET: {
-							responses: {
-								'200': {
-									description: 'Bad',
-									content: { 'application/json': { schema: new Date() as never } },
-								},
-							},
-						},
-					},
-				},
-			},
-		]),
-	).toThrow('JSON objects');
-	expect(() => getRouteInventory({})).toThrow('not been compiled');
+	expect(plan.routes['/file']).toBe(file);
+	expect(Object.isFrozen(file)).toBe(false);
 });
 
 test('only a segment-initial colon names a parameter, as Bun routes it', async () => {
@@ -482,7 +362,7 @@ test('native HTML bundles are listed as GET/HEAD and native Bun files and direct
 			{ name: 'bundle', routes: { '/bundle': index } },
 			{ name: 'method', routes: { '/bundle': { POST: handler } } },
 		]),
-	).toThrow('Cannot merge native');
+	).toThrow('Duplicate route: POST /bundle (bundle and method)');
 	// Callable conversion leaves native values to the server.
 	expect(Object.keys(bunRoutes(plan.routes))).toEqual([]);
 });

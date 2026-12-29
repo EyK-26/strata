@@ -3,37 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { compileMap } from '../helpers/compileRoutes';
 import { routeHandler } from '../helpers/routeHandler';
 
-const handler = () => new Response('ok');
-
-/** One value per input class the route compiler rejects, with the error it reports. */
-const INVALID_VALUES: readonly (readonly [unknown, string])[] = [
-	[7, 'Invalid route handler'],
-	['handler', 'Invalid route handler'],
-	[null, 'Invalid route handler'],
-	[[handler], 'Invalid route handler'],
-	[new Response(), 'Invalid route method map or native route declaration'],
-	[{ GET: new Response() }, 'Invalid route handler: GET'],
-	[new Date(), 'Invalid route method map or native route declaration'],
-	[new Map(), 'Invalid route method map or native route declaration'],
-	[{}, 'Invalid route method map or native route declaration'],
-	[{ GET: 7 }, 'Invalid route handler: GET'],
-	[{ GET: handler, POST: 'invalid' }, 'Invalid route handler: POST'],
-	[{ BANANA: handler }, 'Unsupported route method: BANANA'],
-	[{ TRACE: handler }, 'Unsupported route method: TRACE'],
-	[{ get: handler, GET: handler }, 'Duplicate route method: GET'],
-	[{ dir: '.', invalid: true }, 'Invalid route method map or native route declaration'],
-	[{ dir: '' }, 'Invalid route method map or native route declaration'],
-];
-
-describe('compiled route maps', () => {
-	test('rejects each invalid value, naming the path and the source', () => {
-		for (const [value, message] of INVALID_VALUES) {
-			expect(() => compileMap({ '/items/*': value })).toThrow(message);
-			expect(() => compileMap({ '/items/*': value })).toThrow('/items/* (routes)');
-		}
-	});
-});
-
 describe('routeHandler', () => {
 	const request = (path = '/') => new Request(`http://local.test${path}`);
 
@@ -69,15 +38,14 @@ describe('routeHandler', () => {
 		expect(() => routeHandler(routes, '/items', 'PUT')).toThrow('No PUT handler for route /items');
 	});
 
-	test('refuses absent paths, native values and disabled routes', async () => {
+	test('refuses absent paths and native values', async () => {
 		const file = Bun.file(new URL('../fixtures/native/index.html', import.meta.url));
 
 		const routes = compileMap({
 			'/file': file,
-			'/disabled': false,
 		});
 
-		for (const path of ['/missing', '/file', '/disabled', 'toString']) {
+		for (const path of ['/missing', '/file', 'toString']) {
 			expect(() => routeHandler(routes, path)).toThrow(`No GET handler for route ${path}`);
 		}
 	});

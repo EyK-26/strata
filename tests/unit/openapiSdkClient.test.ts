@@ -739,30 +739,6 @@ describe('the generated client at run time', () => {
 	});
 });
 
-test('components and recursive references become exported types', () => {
-	const document = generateOpenApiSpec([
-		route('GET', '/api/v1/nodes/:id', {
-			responses: { '200': json({ $ref: '#/components/schemas/tree-node' }) },
-		}),
-	]);
-
-	document.components.schemas = {
-		'tree-node': {
-			type: 'object',
-			properties: { next: { $ref: '#/components/schemas/tree-node' } },
-		},
-		Response: { type: 'object', properties: { id: { type: 'integer' } } },
-		'7': { type: 'string' },
-	};
-
-	const rendered = renderTypeScriptSdk(document);
-
-	expect(rendered).toContain('export type TreeNode = { "next"?: TreeNode };');
-	expect(rendered).toContain('export type Response2 = ');
-	expect(rendered).toContain('export type Schema7 = string;');
-	expect(rendered).toContain('Success<200, TreeNode>');
-});
-
 test('resource names fall back to their parents before a type is left inline', () => {
 	const document = generateOpenApiSpec([
 		route('GET', '/api/v1/statuses/:id', { responses: { '200': json(project) } }),

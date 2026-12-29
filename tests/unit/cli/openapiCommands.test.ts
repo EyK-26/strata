@@ -12,9 +12,11 @@ import {
 	resolveOpenApiConfig,
 } from '#core/openapi/generator';
 
-import { compileRoutes } from '../../../src/bootstrap/routeCompiler';
+import { ServiceContainer } from '../../../src/core/contracts/container';
 import { loadedCommands } from '../../helpers/commandLine';
 import { writeFakeApplication } from '../../helpers/fakeApplication';
+import { kernelRoutes } from '../../helpers/kernelRoutes';
+import { createMockDependencies } from '../testHelpers';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -22,12 +24,9 @@ const tempDirectories: string[] = [];
 
 // Exercise the public command factories without booting a checked-in application.
 const bootstrap = async () => ({
-	routes: compileRoutes([
-		{
-			name: 'acceptance',
-			routes: { '/api/acceptance': { GET: async () => Response.json({ ok: true }) } },
-		},
-	]),
+	routes: kernelRoutes(createMockDependencies(new ServiceContainer()), () => ({
+		'/api/acceptance': { GET: async () => Response.json({ ok: true }) },
+	})),
 });
 
 const registerOpenApiRoutes = () => registerAppOpenApiRoutes(bootstrap);

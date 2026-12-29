@@ -469,6 +469,11 @@ describe('route definitions', () => {
 			() => unchecked({ a: get('/a/:id', run, { signed: any(signed) }) }),
 			'Route "a": signed is a boolean or a list of paths.',
 		]),
+		[
+			'directory under a path without /*',
+			() => unchecked({ a: asset('/a', { dir: './public' }) }),
+			'Route "a": Directory route must end in /*: /a',
+		],
 		['handler as an asset', () => unchecked({ a: asset('/a', any(run)) }), 'an asset is a file'],
 		[
 			'response as an asset',

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { currentCredentialSource } from '#core/auth/authContext';
 import type { RoutePolicy } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
+import type { AppRouteValue } from '#core/contracts/di';
 import { CORE_POLICY_GATE_TOKEN, CORE_POLICY_REGISTRY_TOKEN } from '#core/contracts/serviceTokens';
 import { classifyPostgresFailure } from '#core/database/errors';
 import { pluralize } from '#core/database/inflection';
@@ -542,7 +543,12 @@ function assertPolicies(dependencies: AppDependencies, { options, parent }: Rout
 	}
 }
 
-function source(compile: CompileOptions, name: string, path: string, value: unknown): RouteSource {
+function source(
+	compile: CompileOptions,
+	name: string,
+	path: string,
+	value: AppRouteValue,
+): RouteSource {
 	return {
 		name: `${describeSource(compile.module)} (${name})`,
 		routes: { [path]: value },
