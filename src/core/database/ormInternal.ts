@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 /** Source-private ORM capability transport. Never re-export from a package. */
 import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwnership';
 import { createServiceToken } from '../contracts/token';
+import { observed } from '../runtime/applicationPromises';
 import {
 	modelScopeSuppressed,
 	selectedModelSession,
@@ -108,6 +109,22 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
 	}
 
 	return ports;
+}
+
+/**
+ * Takes what a call was given before anything waits, so that the stack of a refusal names the
+ * caller, and hands it to `work`. A refusal nobody awaits is observed, as every failed call is.
+ */
+export function takeInput<A, V>(take: () => A, work: (input: A) => Promise<V>): Promise<V> {
+	let input: A;
+
+	try {
+		input = take();
+	} catch (error) {
+		return observed(Promise.reject(error));
+	}
+
+	return work(input);
 }
 
 /** A record has one mutation at a time, whichever sessions ask for it. */

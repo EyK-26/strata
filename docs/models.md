@@ -73,9 +73,9 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `$fillable` or `$guarded` | Which columns calls that take values may write. Declare one.                                                                                                           |
 | `$casts`                  | `integer`, `boolean`, `date`, `datetime`, `json`, `json-text` (JSON in a text column), `hashed`: a write hashes the text it is given (not for the account `password`). |
-| `$timestamps`             | `true` by default.                                                                                                                                                     |
+| `$timestamps`             | `true` by default; a creation time you give is kept.                                                                                                                   |
 | `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                                                                                         |
-| `$appends`                | Accessors to add to JSON: `heading` calls `getHeadingAttribute()`.                                                                                                     |
+| `$appends`                | Accessors added to JSON: `heading` calls `getHeadingAttribute()`.                                                                                                      |
 
 ## Reads and writes
 
@@ -91,13 +91,13 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `article.isDirty()`, `wasChanged()`, `refresh()`, `fresh()`     | Inspect and reload.                                                          |
 | `article.increment("views")`, `touch()`, `replicate()`          | Count up, bump `updated_at`, copy.                                           |
 | `article.delete()`, `restore()`                                 | With `softDeletes`, mark and unmark the row.                                 |
-| `article.makeHidden("body")`, `makeVisible("deleted_at")`       | Change JSON output for one instance.                                         |
+| `article.makeHidden("body")`, `makeVisible("deleted_at")`       | Change one instance's JSON.                                                  |
 
-`create`, `update`, `fill` and their relatives throw a `TypeError` for a value outside `$fillable`, and ignore `undefined`. Take ids of related records out first; `create` takes them as `forced`.
+Calls that take values throw a `TypeError` for one outside `$fillable`, and ignore `undefined`. Take ids of related records out first; `create` takes them as `forced`.
 
 JSON output includes appended and loaded relation values, not hidden columns. For stable public responses, return a [resource](routing.md). Decimal and bigint columns are read as strings: declare them `field.string()`.
 
-An `encrypted()` field is a string [stored as ciphertext](encryption.md).
+An `encrypted()` field is a string [stored encrypted](encryption.md).
 
 ## Accounts
 

@@ -1,6 +1,6 @@
 import type { Model } from './model.ts';
 import { getModelBinding, holdModel, isModel, type ModelPort, modelPrototype } from './modelAccess';
-import { getBindingPorts } from './ormInternal';
+import { getBindingPorts, takeInput } from './ormInternal';
 import { Relation } from './relations/relation';
 import type { AnyRelationQuery } from './relations/shared';
 import { TableQuery } from './tableQuery';
@@ -209,34 +209,31 @@ function loadRelations<
 	names: RelationNameInput[],
 	missingOnly = false,
 ): Promise<Self> {
-	let plan: Array<{ name: string; query: AnyRelationQuery }>;
+	return takeInput(
+		(): Array<{ name: string; query: AnyRelationQuery }> => {
+			getBindingPorts(port.binding).assertEditable(owner);
 
-	try {
-		getBindingPorts(port.binding).assertEditable(owner);
-		plan = flattenRelationNames(names).map((name) => {
-			const root = name.split('.')[0] ?? name;
+			return flattenRelationNames(names).map((name) => {
+				const root = name.split('.')[0] ?? name;
 
-			return { name, query: resolveModelRelation(owner, root).snapshot() };
-		});
-	} catch (error) {
-		return port.binding.run(() => {
-			throw error;
-		});
-	}
+				return { name, query: resolveModelRelation(owner, root).snapshot() };
+			});
+		},
+		(plan) =>
+			port.binding.run(async () => {
+				for (const { name, query } of plan) {
+					if (name.includes('.')) {
+						// Erasure: the owner's row and key types are invariant in Model, so no generic
+						// owner is assignable to the erased loading surface it implements.
+						await loadNested(owner as LoadableModel, name, query);
+					} else if (!missingOnly || port.relations()[name] === undefined) {
+						port.relations()[name] = await query.get();
+					}
+				}
 
-	return port.binding.run(async () => {
-		for (const { name, query } of plan) {
-			if (name.includes('.')) {
-				// Erasure: the owner's row and key types are invariant in Model, so no generic
-				// owner is assignable to the erased loading surface it implements.
-				await loadNested(owner as LoadableModel, name, query);
-			} else if (!missingOnly || port.relations()[name] === undefined) {
-				port.relations()[name] = await query.get();
-			}
-		}
-
-		return owner;
-	});
+				return owner;
+			}),
+	);
 }
 
 export type { LoadableModel, RelationNameInput };

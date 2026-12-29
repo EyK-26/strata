@@ -66,7 +66,9 @@ function boundParameters(body: Buffer, offset: number): (string | null)[] {
 	return values;
 }
 
-/** A test that counts statements alone, not round trips, sets `replyDelayMs` to 0. */
+/** A test that counts statements alone, not round trips, sets `replyDelayMs` to 0.
+ *
+ * Not for messages of several megabytes: a write that the socket takes only in part loses the rest. */
 export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = REPLY_DELAY_MS) {
 	const target = new URL(databaseUrl);
 

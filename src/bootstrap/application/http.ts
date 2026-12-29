@@ -208,7 +208,7 @@ export function createHttpAssembly({
 			errorView,
 			renderJsonError,
 			publicDirectory: join(root, 'public'),
-			missingPage: (request, page) => kernel.runMissingPage(request, page),
+			missingPage: (request) => kernel.missingPage(request),
 			respond: (request, work) => kernel.respond(request, work),
 		};
 	}

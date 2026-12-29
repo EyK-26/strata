@@ -644,9 +644,7 @@ test('identity and guest routes need no workspace membership, unlike other route
 			'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
 	});
 
-	const missing = await enterTransport((served: Request) =>
-		routes.runMissingPage(served, async () => Response.json({ missing: true }, { status: 404 })),
-	)(request);
+	const missing = await enterTransport((served: Request) => routes.missingPage(served))(request);
 
 	expect(missing.status).toBe(404);
 });

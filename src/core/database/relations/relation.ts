@@ -2,7 +2,7 @@ import { buildPaginationMeta, type Page, paginated } from '../../pagination/inde
 import type { Model } from '../model.ts';
 import type { ModelQuery } from '../modelQuery.ts';
 import { tablePlan } from '../modelQueryPlan.ts';
-import { getBindingPorts } from '../ormInternal';
+import { getBindingPorts, takeInput } from '../ormInternal';
 import { capQueryLimit } from '../queryClauses.ts';
 import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
@@ -90,24 +90,21 @@ abstract class Relation<
 		return this;
 	}
 
-	protected terminal<V, A>(work: (plan: this, input: A) => Promise<V>, input: A): Promise<V> {
+	protected terminal<V, A>(
+		work: (plan: this, input: A) => Promise<V>,
+		input: A,
+		accept = (captured: A) => captured,
+	): Promise<V> {
 		const binding = relationBinding(this.parent);
 
-		let plan: this;
+		return takeInput(
+			() => {
+				getBindingPorts(binding).assertActive();
 
-		let captured: A;
-
-		try {
-			getBindingPorts(binding).assertActive();
-			plan = this.snapshot();
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return binding.run(() => work(plan, captured));
+				return { plan: this.snapshot(), captured: accept(snapshotQueryPlan(input)) };
+			},
+			({ plan, captured }) => binding.run(() => work(plan, captured)),
+		);
 	}
 
 	/** The related model's query under this relation's constraints, or null without a key. */
@@ -181,18 +178,14 @@ abstract class Relation<
 	): Promise<V> {
 		const binding = relationBinding(this.parent);
 
-		let query: RelationModelQuery<TRelated, RelatedKey> | null;
+		return takeInput(
+			() => {
+				getBindingPorts(binding).assertActive();
 
-		try {
-			getBindingPorts(binding).assertActive();
-			query = this.scopedQuery();
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return query ? work(query) : binding.run(async () => none);
+				return this.scopedQuery();
+			},
+			(query) => (query ? work(query) : binding.run(async () => none)),
+		);
 	}
 
 	/** The related models an eager load stored under the alias. */

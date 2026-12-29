@@ -1,3 +1,4 @@
+import { assignableValues } from '../modelAttributes.ts';
 import { getBindingPorts } from '../ormInternal';
 import type { Session } from '../ormInternal';
 import { buildInClause } from '../queryMembership.ts';
@@ -486,6 +487,7 @@ class BelongsToManyRelationQuery<
 				return plan.related.bind(written);
 			},
 			{ attributes },
+			(input) => ({ attributes: assignableValues(this.related, input.attributes) }),
 		);
 	}
 }

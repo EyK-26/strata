@@ -104,6 +104,7 @@ function application(errorPage: ErrorPage = JSON.stringify) {
 
 	const handle = inProcess({
 		respond: (request, work) => kernel.respond(request, work),
+		missingPage: (request) => kernel.missingPage(request),
 		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
@@ -158,6 +159,7 @@ test('the message of a redirect is shown by the next page and gone from the one 
 test.each([
 	['a handler that throws', '/gone', 404],
 	['a guard that refuses', '/closed', 403],
+	['a path without a route', '/nowhere', 404],
 ])('the error page of %s shows the waiting message once', async (_name, path, status) => {
 	const { send, flashCookie } = application();
 
@@ -187,10 +189,15 @@ test.each<[string, ErrorPage]>([
 
 	const [held] = flashCookie(await send('POST', '/tasks'));
 
-	const refused = await send('GET', '/closed', held?.split(';')[0]);
+	for (const [path, status, title] of [
+		['/closed', 403, 'Forbidden'],
+		['/nowhere', 404, 'Not Found'],
+	] as const) {
+		const refused = await send('GET', path, held?.split(';')[0]);
 
-	expect(await refused.text()).toContain('<title>Forbidden</title>');
-	expect([refused.status, flashCookie(refused)]).toEqual([403, []]);
+		expect(await refused.text()).toContain(`<title>${title}</title>`);
+		expect([refused.status, flashCookie(refused)]).toEqual([status, []]);
+	}
 });
 
 test('a page that runs out of time leaves the waiting message for the next one', async () => {

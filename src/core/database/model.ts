@@ -53,6 +53,7 @@ import {
 	recordBinding,
 	runSelectedModelSession,
 	scopeWorkspace,
+	takeInput,
 } from './ormInternal';
 import {
 	detectNPlusOne,
@@ -567,30 +568,25 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#mutateSnapshot<A, V>(
 		input: A,
 		work: (attributes: TEntity, id: TEntity[PrimaryKey], captured: A) => V | Promise<V>,
+		accept = (captured: A) => captured,
 	): Promise<V> {
-		try {
-			this.#follow();
-		} catch (error) {
-			return Promise.reject(error);
-		}
+		return takeInput(
+			() => {
+				this.#follow();
+				getBindingPorts(this.#binding).assertEditable(this);
+				assertWriteData(this.#attributes);
 
-		getBindingPorts(this.#binding).assertEditable(this);
-		let attributes: TEntity;
+				return {
+					attributes: snapshotAttributes(this.#attributes),
+					captured: accept(snapshotQueryPlan(input)),
+				};
+			},
+			({ attributes, captured }) => {
+				const id = attributes[this.#binding.table.primaryKey];
 
-		let captured: A;
-
-		try {
-			assertWriteData(this.#attributes);
-			attributes = snapshotAttributes(this.#attributes);
-			captured = snapshotQueryPlan(input);
-		} catch (error) {
-			return this.#binding.run(() => {
-				throw error;
-			});
-		}
-		const id = attributes[this.#binding.table.primaryKey];
-
-		return getBindingPorts(this.#binding).mutate(this, () => work(attributes, id, captured));
+				return getBindingPorts(this.#binding).mutate(this, () => work(attributes, id, captured));
+			},
+		);
 	}
 
 	save(): Promise<this> {
@@ -623,16 +619,20 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return saved;
 	}
 
-	async update(changes: ModelWriteValues<TEntity>): Promise<this> {
+	update(changes: ModelWriteValues<TEntity>): Promise<this> {
 		const ModelClass = modelFacade(this);
 
-		return this.#mutateSnapshot(assignableValues(ModelClass, changes), (attributes, id, given) => {
-			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
-			this.#attributes = attributes;
-			Object.assign(this.#attributes, assignedValues(given, ModelClass.$casts));
+		return this.#mutateSnapshot<LoadedAttributes, this>(
+			changes,
+			(attributes, id, given) => {
+				getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
+				this.#attributes = attributes;
+				Object.assign(this.#attributes, assignedValues(given, ModelClass.$casts));
 
-			return this.#save(id);
-		});
+				return this.#save(id);
+			},
+			(given) => assignableValues(ModelClass, given),
+		);
 	}
 
 	/** Compare persisted identity in the same model definition, application, pool and workspace. */

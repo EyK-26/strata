@@ -9,7 +9,12 @@ import {
 import { RecordNotFoundError } from './errors';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import type { Model } from './model.ts';
-import { applyCasts, assignableValues, hydrateValue } from './modelAttributes.ts';
+import {
+	applyCasts,
+	assignableValues,
+	hydrateValue,
+	type LoadedAttributes,
+} from './modelAttributes.ts';
 import { mapperOf } from './modelMapper.ts';
 import { prepareModelUpdate } from './modelPersistence.ts';
 import { installTablePlan, type RawModelQuery } from './modelQueryPlan.ts';
@@ -24,7 +29,7 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelRelationTypes.ts';
-import { getBindingPorts } from './ormInternal';
+import { getBindingPorts, takeInput } from './ormInternal';
 import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
@@ -424,30 +429,29 @@ class ModelQuery<
 	private terminal<V, A>(
 		work: (plan: ModelQuery<TModel, TCounts, Values>, input: A) => Promise<V>,
 		input: A,
+		accept?: (input: A) => A,
 	): Promise<V>;
 	private terminal<V, A>(
 		work: (plan: ModelQuery<TModel, TCounts, Values>, input: A | undefined) => Promise<V>,
 		input?: A,
+		accept?: (input: A | undefined) => A | undefined,
 	): Promise<V> {
-		const facade = mapperOf(this.modelClass);
+		const { binding } = mapperOf(this.modelClass);
 
-		let plan: ModelQuery<TModel, TCounts, Values>;
+		return takeInput(
+			() => {
+				getBindingPorts(binding).assertActive();
+				const captured = snapshotQueryPlan(input);
 
-		let captured: A | undefined;
+				const plan = this.snapshot();
 
-		try {
-			getBindingPorts(facade.binding).assertActive();
-			captured = snapshotQueryPlan(input);
-			plan = this.snapshot();
-			// The plan is this run's own copy, and its statements belong to this operation.
-			admitTerminals(plan.#query);
-		} catch (error) {
-			return facade.binding.run(() => {
-				throw error;
-			});
-		}
+				// The plan is this run's own copy, and its statements belong to this operation.
+				admitTerminals(plan.#query);
 
-		return facade.binding.run(() => work(plan, captured));
+				return { plan, captured: accept ? accept(captured) : captured };
+			},
+			({ plan, captured }) => binding.run(() => work(plan, captured)),
+		);
 	}
 
 	with(...relations: ModelRelationInput<TModel>[]): this {
@@ -642,20 +646,22 @@ class ModelQuery<
 	}
 
 	/** Set-based writes apply assignment and casts without per-model observers or effects. */
-	async update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
-		const given = assignableValues(mapperOf(this.modelClass), changes);
+	update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
+		return this.terminal<number, LoadedAttributes>(
+			async (plan, values) => {
+				plan.assertNoWriteEagerLoads();
 
-		return this.terminal(async (plan, values) => {
-			plan.assertNoWriteEagerLoads();
+				const payload = await prepareModelUpdate(mapperOf(plan.modelClass), values);
 
-			const payload = await prepareModelUpdate(mapperOf(plan.modelClass), values);
+				const affected = await plan.#query.update(payload);
 
-			const affected = await plan.#query.update(payload);
+				await getBindingPorts(mapperOf(plan.modelClass).binding).publishBulk('updated', affected);
 
-			await getBindingPorts(mapperOf(plan.modelClass).binding).publishBulk('updated', affected);
-
-			return affected;
-		}, given);
+				return affected;
+			},
+			changes,
+			(given) => assignableValues(mapperOf(this.modelClass), given),
+		);
 	}
 
 	/** Set-based delete applies the query's filters and the table's soft-delete policy. */

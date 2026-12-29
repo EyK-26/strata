@@ -12,7 +12,7 @@ import {
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import type { AnyModel } from './modelQuery.ts';
-import { getBindingPorts, type Session } from './ormInternal';
+import { getBindingPorts, type Session, takeInput } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
 import { TableQuery } from './tableQuery.ts';
 
@@ -94,19 +94,15 @@ class ModelMapper<R extends object, K extends keyof R & string, M extends Model<
 		return applyCasts(raw, this.$casts, 'hydrate') as A;
 	}
 	dehydrateAttributes(values: LoadedAttributes): Promise<LoadedAttributes> {
-		let captured: LoadedAttributes;
+		return takeInput(
+			() => {
+				getBindingPorts(this.binding).assertActive();
+				assertWriteData(values);
 
-		try {
-			getBindingPorts(this.binding).assertActive();
-			assertWriteData(values);
-			captured = snapshotAttributes(values);
-		} catch (error) {
-			return this.binding.run(() => {
-				throw error;
-			});
-		}
-
-		return this.binding.run(() => applyCasts(captured, this.$casts, 'dehydrate'));
+				return snapshotAttributes(values);
+			},
+			(captured) => this.binding.run(() => applyCasts(captured, this.$casts, 'dehydrate')),
+		);
 	}
 	hydrate(values: Partial<R>, exists = true): M {
 		getBindingPorts(this.binding).assertActive();

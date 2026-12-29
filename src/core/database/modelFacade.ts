@@ -22,7 +22,7 @@ import type {
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
-import { getBindingPorts, type Session } from './ormInternal';
+import { getBindingPorts, type Session, takeInput } from './ormInternal';
 import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';
@@ -90,11 +90,13 @@ function modelFacade<R extends object, K extends keyof R & string>(
 	return new BoundModelFacade(getModelBinding(entity));
 }
 
-function assertCreationInput(
+/** A match column the model does not let a call assign is refused by the insert, if there is one. */
+function creationInput(
 	facade: ModelMapper<Record<string, unknown>, 'id', AnyModel>,
-	match: ModelMatch<Record<string, unknown>>,
-	values: Record<string, unknown>,
-): void {
+	input: { match: ModelMatch<Record<string, unknown>>; values: Record<string, unknown> },
+): typeof input {
+	const { match, values } = input;
+
 	assertWhereObject(match);
 	assertWriteData(values);
 	assignableValues(facade, values);
@@ -114,6 +116,8 @@ function assertCreationInput(
 			throw new QueryInputError(`Match value for ${column} must be a scalar for direct equality.`);
 		}
 	}
+
+	return input;
 }
 
 class BoundModelFacade<
@@ -134,22 +138,19 @@ class BoundModelFacade<
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
 		input: A,
+		accept = (captured: A) => captured,
 	): Promise<V> {
-		let captured: A;
+		return takeInput(
+			() => {
+				getBindingPorts(this.binding).assertActive();
 
-		let query: ModelQuery<M>;
-
-		try {
-			getBindingPorts(this.binding).assertActive();
-			captured = snapshotQueryPlan(input);
-			query = snapshotModelQuery(this.query());
-		} catch (error) {
-			return this.binding.run(() => {
-				throw error;
-			});
-		}
-
-		return this.binding.run(() => work(this, captured, query));
+				return {
+					captured: accept(snapshotQueryPlan(input)),
+					query: snapshotModelQuery(this.query()),
+				};
+			},
+			({ captured, query }) => this.binding.run(() => work(this, captured, query)),
+		);
 	}
 	createOwned(values: Partial<R>, forced: Partial<R> = {}): Promise<M> {
 		return createOwnedModel(this, values, forced);
@@ -409,13 +410,11 @@ class BoundModelFacade<
 		match: NoInfer<ModelMatch<ModelAttributes<TModel>>>,
 		values?: NoInfer<ModelWriteValues<ModelAttributes<TModel>>>,
 	): Promise<TModel>;
-	async firstOrNew(
+	firstOrNew(
 		this: object,
 		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown> = {},
 	): Promise<Model<Record<string, unknown>, 'id'>> {
-		assertCreationInput(modelStatics(this), match, values);
-
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
 				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
@@ -427,6 +426,7 @@ class BoundModelFacade<
 				return facade.newFromRecord({ ...input.match, ...assignedValues(input.values) }, false);
 			},
 			{ match, values },
+			(input) => creationInput(modelStatics(this), input),
 		);
 	}
 
@@ -462,14 +462,12 @@ class BoundModelFacade<
 	 * The record that matches `match`, handed to `found`, else a new one. When another writer
 	 * inserts the same match first, theirs is the record that matches.
 	 */
-	private async matchOrCreate(
+	private matchOrCreate(
 		this: BoundModelFacade<Record<string, unknown>, 'id', AnyModel>,
 		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown>,
 		found: (model: AnyModel, values: Record<string, unknown>) => AnyModel | Promise<AnyModel>,
 	): Promise<AnyModel> {
-		assertCreationInput(this, match, values);
-
 		return this.terminal(
 			async (facade, input, capturedQuery) => {
 				const findExisting = () =>
@@ -503,6 +501,7 @@ class BoundModelFacade<
 				}
 			},
 			{ match, values },
+			(input) => creationInput(this, input),
 		);
 	}
 }

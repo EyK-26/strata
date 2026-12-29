@@ -304,13 +304,10 @@ test('unmatched browser pages with a cookie render through the missing page hook
 	const seen: string[] = [];
 
 	const server = started({
-		missingPage: async (request, handler) => {
+		missingPage: async (request) => {
 			seen.push(new URL(request.url).pathname);
-			const response = await handler(request);
 
-			response.headers.set('x-missing-page', 'yes');
-
-			return response;
+			return new Response('missing', { status: 404, headers: { 'x-missing-page': 'yes' } });
 		},
 	});
 

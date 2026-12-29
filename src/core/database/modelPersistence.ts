@@ -22,7 +22,7 @@ import {
 } from './modelAttributes.ts';
 import { type ModelMapper, recordMapper } from './modelMapper.ts';
 import { runObservers } from './modelObservers.ts';
-import { getBindingPorts, type ModelBinding, type Session } from './ormInternal';
+import { getBindingPorts, type ModelBinding, type Session, takeInput } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { JsonScalarParameter } from './querySql.ts';
@@ -259,7 +259,12 @@ async function saveModel<
 
 	const attributes: Partial<TEntity> = port.attributes();
 
-	const withTimestamps = applyTimestampsOnCreate(table.columns, attributes, timestamps);
+	const withTimestamps = applyTimestampsOnCreate(
+		table.columns,
+		attributes,
+		timestamps,
+		port.original(),
+	);
 
 	const payload = writePayload<TEntity>(
 		await ModelClass.dehydrateAttributes(withTimestamps),
@@ -366,11 +371,7 @@ async function restoreModel<
 }
 
 /** Facade-level create: mass assignment, casts, timestamps and observers around one insert. */
-async function createOwnedModel<
-	R extends object,
-	K extends keyof R & string,
-	M extends Model<R, K>,
->(
+function createOwnedModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
 	facade: ModelMapper<R, K, M>,
 	values: Partial<R>,
 	forced: Partial<R>,
@@ -378,106 +379,113 @@ async function createOwnedModel<
 ): Promise<M> {
 	const ports = getBindingPorts(facade.binding);
 
-	ports.assertActive();
-	ports.assertMutation('created');
-	assertWriteData(values);
-	assertWriteData(forced);
+	return takeInput(
+		() => {
+			ports.assertActive();
+			ports.assertMutation('created');
+			assertWriteData(values);
+			assertWriteData(forced);
 
-	const given = assignableValues(facade, snapshotAttributes(values));
-
-	const forcedValues = snapshotAttributes(forced);
-
-	const pending = facade.newRecord({});
-
-	return ports.mutate(pending, async () => {
-		const table = facade.binding.table;
-
-		// An undefined forced value wins over the given one, and is then not given at all.
-		const assignable = assignedValues({ ...given, ...forcedValues });
-
-		const payload = await facade.dehydrateAttributes(
-			applyTimestampsOnCreate(table.columns, assignable, facade.$timestamps),
-		);
-
-		pending.mergeAttributes(facade.hydrateAttributes(payload) as Partial<R>);
-		const beforeObservers = snapshotAttributes(pending.toObject());
-
-		if (
-			(await runObservers(pending, 'saving')) === false ||
-			(await runObservers(pending, 'creating')) === false
-		) {
-			throw new Error(`${facade.name}.create() was cancelled by an observer.`);
-		}
-
-		const edits = changedAttributes(pending.toObject(), beforeObservers);
-
-		const forcedKeys = new Set(Object.keys(forcedValues));
-
-		for (const key of forcedKeys) {
-			delete edits[key];
-		}
-
-		let finalPayload = payload;
-
-		if (Object.keys(edits).length) {
-			const changed = await facade.dehydrateAttributes(edits);
-
-			finalPayload = {
-				...payload,
-				...Object.fromEntries(Object.entries(changed).filter(([key]) => !forcedKeys.has(key))),
+			return {
+				given: assignableValues(facade, snapshotAttributes(values)),
+				forcedValues: snapshotAttributes(forced),
+				pending: facade.newRecord({}),
 			};
-		}
+		},
+		({ given, forcedValues, pending }) =>
+			ports.mutate(pending, async () => {
+				// An undefined forced value wins over the given one, and is then not given at all.
+				const assignable = assignedValues({ ...given, ...forcedValues });
 
-		const session = facade.binding.session;
+				const payload = await facade.dehydrateAttributes(assignable);
 
-		const insert = writePayload<R>(finalPayload, facade.$casts);
+				pending.mergeAttributes(facade.hydrateAttributes(payload) as Partial<R>);
+				const beforeObservers = snapshotAttributes(pending.toObject());
 
-		// A failed INSERT must leave an explicit PostgreSQL transaction usable for race lookup.
-		const record =
-			recoverable && 'requestRollback' in session
-				? await session.transaction((tx) => createRow(ports.onSession(tx), insert))
-				: await createRow(facade.binding, insert);
+				if (
+					(await runObservers(pending, 'saving')) === false ||
+					(await runObservers(pending, 'creating')) === false
+				) {
+					throw new Error(`${facade.name}.create() was cancelled by an observer.`);
+				}
 
-		acceptModelRecord<R, K>(pending, record);
-		await runObservers(pending, 'created');
-		await runObservers(pending, 'saved');
+				const edits = changedAttributes(pending.toObject(), beforeObservers);
 
-		return pending;
-	});
+				const forcedKeys = new Set(Object.keys(forcedValues));
+
+				for (const key of forcedKeys) {
+					delete edits[key];
+				}
+
+				let finalPayload = payload;
+
+				if (Object.keys(edits).length) {
+					const changed = await facade.dehydrateAttributes(edits);
+
+					finalPayload = {
+						...payload,
+						...Object.fromEntries(Object.entries(changed).filter(([key]) => !forcedKeys.has(key))),
+					};
+				}
+
+				const session = facade.binding.session;
+
+				const insert = writePayload<R>(
+					applyTimestampsOnCreate(facade.binding.table.columns, finalPayload, facade.$timestamps),
+					facade.$casts,
+				);
+
+				// A failed INSERT must leave an explicit PostgreSQL transaction usable for race lookup.
+				const record =
+					recoverable && 'requestRollback' in session
+						? await session.transaction((tx) => createRow(ports.onSession(tx), insert))
+						: await createRow(facade.binding, insert);
+
+				acceptModelRecord<R, K>(pending, record);
+				await runObservers(pending, 'created');
+				await runObservers(pending, 'saved');
+
+				return pending;
+			}),
+	);
 }
 
 /** Set-based inserts retain model casts and timestamps, without constructing observed models. */
-async function insertOwnedModels<
-	R extends object,
-	K extends keyof R & string,
-	M extends Model<R, K>,
->(facade: ModelMapper<R, K, M>, values: readonly Partial<R>[]): Promise<number> {
-	getBindingPorts(facade.binding).assertActive();
-	const captured = snapshotQueryPlan(values).map((row) => assignableValues(facade, row));
+function insertOwnedModels<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+	facade: ModelMapper<R, K, M>,
+	values: readonly Partial<R>[],
+): Promise<number> {
+	return takeInput(
+		() => {
+			getBindingPorts(facade.binding).assertActive();
 
-	return facade.binding.run(async () => {
-		if (captured.length) {
-			getBindingPorts(facade.binding).assertMutation('created', 'bulk');
-		}
+			return snapshotQueryPlan(values).map((row) => assignableValues(facade, row));
+		},
+		(captured) =>
+			facade.binding.run(async () => {
+				if (captured.length) {
+					getBindingPorts(facade.binding).assertMutation('created', 'bulk');
+				}
 
-		const rows: MutationValues<R>[] = [];
+				const rows: MutationValues<R>[] = [];
 
-		for (const attributes of captured) {
-			const initialized = applyTimestampsOnCreate(
-				facade.binding.table.columns,
-				attributes,
-				facade.$timestamps,
-			);
+				for (const attributes of captured) {
+					const stamped = applyTimestampsOnCreate(
+						facade.binding.table.columns,
+						await facade.dehydrateAttributes(attributes),
+						facade.$timestamps,
+					);
 
-			rows.push(writePayload<R>(await facade.dehydrateAttributes(initialized), facade.$casts));
-		}
+					rows.push(writePayload<R>(stamped, facade.$casts));
+				}
 
-		const affected = await insertRows(facade.binding, rows);
+				const affected = await insertRows(facade.binding, rows);
 
-		await getBindingPorts(facade.binding).publishBulk('created', affected);
+				await getBindingPorts(facade.binding).publishBulk('created', affected);
 
-		return affected;
-	});
+				return affected;
+			}),
+	);
 }
 
 async function prepareModelUpdate<R extends object, K extends keyof R & string>(

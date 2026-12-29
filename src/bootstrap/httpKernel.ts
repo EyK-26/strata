@@ -1,3 +1,4 @@
+import { NotFoundError } from '#core/errors/http';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import type { RouteRequest } from '#core/http/route';
@@ -288,14 +289,13 @@ class HttpKernel {
 		return route;
 	}
 
-	/** Render the page no route serves for its visitor, so a signed-in visitor stays signed in. */
-	runMissingPage<T extends Request>(
-		request: T,
-		handler: (request: T) => Response | Promise<Response>,
-	): Promise<Response> {
-		return Promise.resolve(
-			this.route((visited: T) => handler(visited), { surface: 'web', identity: true })(request),
-		);
+	/** Answer a page no route serves for its visitor, so a signed-in visitor stays signed in. */
+	missingPage(request: Request): Promise<Response> {
+		const missing = () => {
+			throw new NotFoundError();
+		};
+
+		return Promise.resolve(this.route(missing, { surface: 'web', identity: true })(request));
 	}
 
 	/** A public answer of the transport: a file, a refusal or a missing page. */

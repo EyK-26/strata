@@ -177,8 +177,8 @@ function massAssignmentError(message: string): TypeError {
 
 /**
  * The values of `input` that are given, which `undefined` is not. Throws rather than leave one
- * out that the model does not let a call assign. Every call that takes values asks before its
- * first `await`, so that the stack of a refusal names the line of the application.
+ * out that the model does not let a call assign. Every call that takes values asks before
+ * it waits, so that the stack of a refusal names the line of the application.
  */
 function assignableValues<T extends object>(
 	model: AssignmentRules,
@@ -277,10 +277,15 @@ function applyCasts(
 	})();
 }
 
+/**
+ * A time the application gives is stored. One in `loaded` is of the row a deleted record was
+ * loaded from, not of the row that saving the record inserts.
+ */
 function applyTimestampsOnCreate(
 	columns: readonly string[],
 	values: LoadedAttributes,
 	enabled: boolean,
+	loaded: LoadedAttributes = {},
 ): LoadedAttributes {
 	if (!enabled) {
 		return values;
@@ -291,8 +296,10 @@ function applyTimestampsOnCreate(
 	const result = { ...values };
 
 	for (const column of ['created_at', 'updated_at']) {
-		if (columns.includes(column)) {
-			result[column] ??= now;
+		const given = result[column] ?? null;
+
+		if (columns.includes(column) && (!given || isDeepStrictEqual(given, loaded[column]))) {
+			result[column] = now;
 		}
 	}
 

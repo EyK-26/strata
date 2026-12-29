@@ -1,5 +1,7 @@
 import type { Model } from '../model.ts';
 import { followModel, isModel, saveRelatedModel } from '../modelAccess.ts';
+import { assignableValues } from '../modelAttributes.ts';
+import { takeInput } from '../ormInternal';
 import { qualifyColumn } from '../querySql.ts';
 
 import { Relation, type RelationModelQuery } from './relation.ts';
@@ -82,36 +84,25 @@ abstract class ChildRelation<
 					plan.link(requireRelationKey(plan.parent.get(plan.relation.localKey))),
 				),
 			{ attributes },
+			(input) => ({ attributes: assignableValues(this.related, input.attributes) }),
 		);
 	}
 
 	save(related: Model<TChild, ChildKey> | Record<string, unknown>): Promise<RelatedRecord> {
-		let plan: this;
+		if (!isModel<TChild, ChildKey>(related)) {
+			return this.create(related);
+		}
 
-		const binding = relationBinding(this.parent);
-
-		try {
-			plan = this.snapshot();
-
-			if (isModel<TChild, ChildKey>(related)) {
-				const source = followModel(related);
-
-				if (source.session !== binding.session) {
+		return takeInput(
+			() => {
+				if (followModel(related).session !== relationBinding(this.parent).session) {
 					throw new TypeError('Related model requires the exact active session.');
 				}
 
-				return saveRelatedModel(
-					related,
-					plan.link(requireRelationKey(plan.parent.get(plan.relation.localKey))),
-				);
-			}
-		} catch (error) {
-			return binding.run(() => {
-				throw error;
-			});
-		}
-
-		return plan.create(related);
+				return this.link(requireRelationKey(this.parent.get(this.relation.localKey)));
+			},
+			(link) => saveRelatedModel(related, link),
+		);
 	}
 }
 

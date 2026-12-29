@@ -58,13 +58,10 @@ export interface HttpTransport {
 		work: () => Response | Promise<Response>,
 	) => Promise<Response>;
 	/**
-	 * Render the page no route serves inside the visitor's identity scope. Used for a browser
+	 * Answers a path no route serves inside the visitor's identity scope. Used for a browser
 	 * page request that carries cookies; other misses answer without opening persistence.
 	 */
-	readonly missingPage?: (
-		request: Request,
-		page: (request: Request) => Promise<Response>,
-	) => Promise<Response>;
+	readonly missingPage?: (request: Request) => Promise<Response>;
 	readonly publicDirectory?: string;
 	/** Default time to produce response headers. Defaults to 9 seconds. */
 	readonly deadlineMs?: number | false;
@@ -584,7 +581,7 @@ export function createTransport(
 				request.headers.has('cookie') &&
 				request.headers.get('accept')?.includes('text/html')
 			) {
-				return missingPage(request, missingRouteResponse);
+				return missingPage(request);
 			}
 
 			return present(request, () => missingRouteResponse(request));

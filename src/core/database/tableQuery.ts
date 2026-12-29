@@ -9,7 +9,7 @@ import {
 import type { TableBinding } from './definitions.ts';
 import { orderedColumns } from './encryptedColumns.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
-import { getBindingPorts } from './ormInternal';
+import { getBindingPorts, takeInput } from './ormInternal';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { membership, op } from './queryExpression.ts';
@@ -1265,19 +1265,15 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 					})
 			: binding.run;
 
-		let inputs: [...A];
+		return takeInput(
+			() => {
+				getBindingPorts(binding).assertActive();
+				prepare?.();
 
-		try {
-			getBindingPorts(binding).assertActive();
-			prepare?.();
-			inputs = snapshotQueryPlan(args);
-		} catch (error) {
-			return run(() => {
-				throw error;
-			});
-		}
-
-		return run(() => work(...inputs));
+				return snapshotQueryPlan(args);
+			},
+			(inputs) => run(() => work(...inputs)),
+		);
 	}
 
 	private runTerminal<A extends unknown[], V>(

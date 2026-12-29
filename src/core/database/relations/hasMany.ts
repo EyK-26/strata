@@ -1,3 +1,4 @@
+import { assignableValues } from '../modelAttributes.ts';
 import type { HasManyRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
 
@@ -66,6 +67,9 @@ class HasManyRelationQuery<
 				return written.map((record) => plan.related.bind(record));
 			},
 			{ records },
+			(input) => ({
+				records: input.records.map((record) => assignableValues(this.related, record)),
+			}),
 		);
 	}
 }
