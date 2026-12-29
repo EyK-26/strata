@@ -91,13 +91,6 @@ test('B1 bookkeeping runs after cancellation and when cancellation follows reser
 								}),
 							),
 						);
-						denied.push(
-							await observe(
-								scope.spawn(() => {
-									businessEffects++;
-								}),
-							),
-						);
 					});
 				}),
 			);
@@ -111,7 +104,7 @@ test('B1 bookkeeping runs after cancellation and when cancellation follows reser
 			assert.equal(finalizer?.strictFailed, false);
 			assert.equal(finalizerEffects, 1);
 			assert.equal(businessEffects, 0);
-			assert.equal(denied.length, 3);
+			assert.equal(denied.length, 2);
 			for (const result of denied) {
 				assert.equal(result.ok, false);
 
@@ -563,26 +556,28 @@ test('B5 ignored reserved bookkeeping still invokes after parent body closes and
 	const run = app.run(async (scope) => {
 		const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
-		await scope.acquire({
-			name: 'ignored bookkeeping resource',
-			open: () => {
-				events.push('open');
+		void ownership.joined(async (owner) => {
+			await owner.acquire({
+				name: 'ignored bookkeeping resource',
+				open: () => {
+					events.push('open');
 
-				return { ok: true, value: {} };
-			},
-			close() {
-				events.push('close');
-			},
-		});
-		// A synchronous C callback closes its direct lease before the queued finalizer invokes.
-		void ownership.joined((boundary) => {
-			void boundary.finalize((async () => {
-				events.push('finalize.enter');
-				entered.resolve();
-				await release.promise;
-				events.push('finalize.end');
-			}) as unknown as () => undefined);
-			events.push('parent.body.end');
+					return { ok: true, value: {} };
+				},
+				close() {
+					events.push('close');
+				},
+			});
+			// A synchronous C callback closes its direct lease before the queued finalizer invokes.
+			void ownership.joined((boundary) => {
+				void boundary.finalize((async () => {
+					events.push('finalize.enter');
+					entered.resolve();
+					await release.promise;
+					events.push('finalize.end');
+				}) as unknown as () => undefined);
+				events.push('parent.body.end');
+			});
 		});
 
 		return 'root result';

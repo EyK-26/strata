@@ -1,13 +1,16 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import {
+	CORE_EXECUTION_OWNERSHIP_TOKEN,
+	type Joined,
+	type OwnedBoundary,
+} from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type CleanupContext,
-	type CommandScope,
 	createApplication,
-	type ExecutionTaskOutcome,
 	type OpenOutcome,
 	type ResourceSpec,
 } from '#core/runtime/application';
@@ -68,7 +71,7 @@ function failureSpec(
 	};
 }
 
-test('task resources follow actual descendants and close before child outcome and root run', async () => {
+test('task resources follow actual descendants and close before the outcome of their task and the run', async () => {
 	const events: string[] = [];
 
 	const grandEntered = deferred();
@@ -81,50 +84,54 @@ test('task resources follow actual descendants and close before child outcome an
 
 	const app = createApplication({ providers: [] });
 
-	let root!: CommandScope;
+	let root!: OwnedBoundary;
 
-	let child!: CommandScope;
+	let child!: OwnedBoundary;
 
-	let childOutcome!: Promise<ExecutionTaskOutcome<string>>;
+	let childOutcome!: Promise<Joined<string>>;
+
+	let executionSignal!: AbortSignal;
 
 	const contexts: CleanupContext[] = [];
 
 	await app.start();
 	const run = app.run(async (scope) => {
-		root = scope;
-		assert.equal(Object.isFrozen(scope), true);
-		const ancestor = await scope.acquire(
-			resource('root', events, {
-				async close(_value, context) {
-					contexts.push(context);
-					events.push('root.close');
-					rootClose.resolve();
-					await rootCloseRelease.promise;
-				},
-			}),
-		);
+		executionSignal = scope.context.signal;
+		const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
-		childOutcome = scope.spawn(async (current) => {
-			child = current;
-			assert.equal(current.context, scope.context);
-			await current.acquire(
-				resource('child', events, {
-					close(_value, context) {
+		void joined(async (task) => {
+			root = task;
+			assert.equal(Object.isFrozen(task), true);
+			await task.acquire(
+				resource('root', events, {
+					async close(_value, context) {
 						contexts.push(context);
-						events.push('child.close');
+						events.push('root.close');
+						rootClose.resolve();
+						await rootCloseRelease.promise;
 					},
 				}),
 			);
-			void current.spawn(async (grandchild) => {
-				assert.equal(ancestor, 'root');
-				assert.equal(grandchild.context, scope.context);
-				grandEntered.resolve();
-				await grandRelease.promise;
 
-				return grandchild.acquire(resource('grandchild', events));
+			childOutcome = joined(async (current) => {
+				child = current;
+				await current.acquire(
+					resource('child', events, {
+						close(_value, context) {
+							contexts.push(context);
+							events.push('child.close');
+						},
+					}),
+				);
+				void joined(async (grandchild) => {
+					grandEntered.resolve();
+					await grandRelease.promise;
+
+					return grandchild.acquire(resource('grandchild', events));
+				});
+
+				return 'child result';
 			});
-
-			return 'child result';
 		});
 
 		return 'root result';
@@ -153,7 +160,7 @@ test('task resources follow actual descendants and close before child outcome an
 			'ancestor resource stays live beneath actual grandchild',
 		);
 		grandRelease.resolve();
-		assert.deepEqual(await bounded(childOutcome), { ok: true, value: 'child result' });
+		assert.deepEqual((await bounded(childOutcome)).body, { ok: true, value: 'child result' });
 		assert.equal(
 			events.includes('child.close'),
 			true,
@@ -176,7 +183,7 @@ test('task resources follow actual descendants and close before child outcome an
 		for (const context of contexts) {
 			assert.equal(context.reason, 'task-complete');
 			assert.equal(context.signal.aborted, false, 'normal cleanup signal is live');
-			assert.notEqual(context.signal, root.signal, 'cleanup does not reuse execution signal');
+			assert.notEqual(context.signal, executionSignal, 'cleanup does not reuse execution signal');
 			assert.equal(Object.isFrozen(context), true);
 		}
 	} finally {
@@ -190,24 +197,23 @@ for (const caught of [true, false]) {
 	test(`task admitted acquisition failure stays strict when ${caught ? 'caught' : 'awaited uncaught'}`, async () => {
 		const app = createApplication({ providers: [] });
 
-		const marker = undefined;
-
 		await app.start();
-		const error = await rejected(
-			app.run(async (scope) => {
-				const acquisition = scope.acquire(failureSpec('same', marker));
+		for (const marker of [undefined, null, false, 0, '']) {
+			const error = await rejected(
+				app.run(async (scope) => {
+					await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+						const acquisition = task.acquire(failureSpec('same', marker));
 
-				if (caught) {
-					await acquisition.catch(() => 'fallback');
+						await (caught ? acquisition.catch(() => 'fallback') : acquisition);
+					});
 
 					return 'fallback';
-				}
+				}),
+			);
 
-				return await acquisition;
-			}),
-		);
+			occurrences(error, [marker]);
+		}
 
-		occurrences(error, caught ? [marker] : [marker, marker]);
 		assert.equal(app.state.phase, 'ready');
 		assert.equal(
 			(await app.stop()).successful,
@@ -234,38 +240,42 @@ test('task resource ledger orders body acquisition child and cleanup occurrences
 
 	const admitted = deferred();
 
-	let child!: Promise<ExecutionTaskOutcome<never>>;
+	let child!: Promise<Joined<never>>;
 
 	const app = createApplication({ providers: [] });
 
 	await app.start();
-	const run = app.run(async (scope) => {
-		await scope.acquire(
-			resource('owned', events, {
-				flush() {
-					throw flush;
+	const run = app.run((scope) => {
+		const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+		void joined(async (task) => {
+			await task.acquire(
+				resource('owned', events, {
+					flush() {
+						throw flush;
+					},
+				}),
+			);
+			void task.acquire({
+				name: 'first',
+				open: () => first.promise,
+				close() {
+					assert.fail('no handle');
 				},
-			}),
-		);
-		void scope.acquire({
-			name: 'first',
-			open: () => first.promise,
-			close() {
-				assert.fail('no handle');
-			},
+			});
+			void task.acquire({
+				name: 'second',
+				open: () => second.promise,
+				close() {
+					assert.fail('no handle');
+				},
+			});
+			child = joined(async (current) => {
+				await current.acquire(failureSpec('child', opaque)).catch(() => {});
+				throw null;
+			});
+			admitted.resolve();
 		});
-		void scope.acquire({
-			name: 'second',
-			open: () => second.promise,
-			close() {
-				assert.fail('no handle');
-			},
-		});
-		child = scope.spawn(async (current) => {
-			await current.acquire(failureSpec('child', opaque)).catch(() => {});
-			throw null;
-		});
-		admitted.resolve();
 		throw same;
 	});
 
@@ -274,13 +284,12 @@ test('task resource ledger orders body acquisition child and cleanup occurrences
 	first.resolve({ ok: false, error: same, disposition: 'cleaned', cleanupErrors: [internal] });
 	const childResult = await bounded(child);
 
-	assert.equal(childResult.ok, false);
-
-	if (!childResult.ok) {
-		occurrences(childResult.error, [null, opaque]);
-	}
-
-	occurrences(await rejected(run), [same, same, undefined, null, opaque, internal, flush]);
+	assert.deepEqual(childResult.body, { ok: false, error: null });
+	assert.deepEqual(
+		childResult.strict.map(({ error }) => error),
+		[opaque],
+	);
+	occurrences(await rejected(run), [same, same, undefined, opaque, internal, flush]);
 	assert.equal(Object.isFrozen(opaque), false, 'caller aggregate remains caller-owned');
 	assert.deepEqual(opaque.errors, ['caller entry']);
 	assert.equal(events.filter((event) => event === 'owned.close').length, 1);
@@ -305,36 +314,38 @@ test('caught invalid duplicate and expired task admission create no phantom acqu
 
 	await app.start();
 	const result = await app.run({ kind: 'command', signal: external.signal }, async (scope) => {
-		await scope.acquire(resource('same', events));
-		await rejected(
-			scope.acquire({
-				name: 'same',
-				open() {
-					opens++;
+		await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+			await task.acquire(resource('same', events));
+			await rejected(
+				task.acquire({
+					name: 'same',
+					open() {
+						opens++;
 
-					return { ok: true, value: 'duplicate' };
+						return { ok: true, value: 'duplicate' };
+					},
+					close() {},
+				}),
+			);
+			const invalid = Object.defineProperty({ name: 'invalid', close() {} }, 'open', {
+				get() {
+					assert.fail('invalid spec getter must not execute');
 				},
-				close() {},
-			}),
-		);
-		const invalid = Object.defineProperty({ name: 'invalid', close() {} }, 'open', {
-			get() {
-				assert.fail('invalid spec getter must not execute');
-			},
+			});
+
+			await rejected(task.acquire(invalid as unknown as ResourceSpec<string>));
+			const reflection = new Proxy(resource('reflection', events), {
+				getOwnPropertyDescriptor(target, key) {
+					if (key === 'name') {
+						external.abort(Symbol('descriptor cancellation'));
+					}
+
+					return Reflect.getOwnPropertyDescriptor(target, key);
+				},
+			});
+
+			await rejected(task.acquire(reflection));
 		});
-
-		await rejected(scope.acquire(invalid as unknown as ResourceSpec<string>));
-		const reflection = new Proxy(resource('reflection', events), {
-			getOwnPropertyDescriptor(target, key) {
-				if (key === 'name') {
-					external.abort(Symbol('descriptor cancellation'));
-				}
-
-				return Reflect.getOwnPropertyDescriptor(target, key);
-			},
-		});
-
-		await rejected(scope.acquire(reflection));
 
 		return 7;
 	});
@@ -361,7 +372,6 @@ for (const mode of ['unknown', 'close'] as const) {
 		const app = createApplication({
 			services: [
 				resourceService(Managed, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('managed', events),
 				}),
@@ -386,8 +396,10 @@ for (const mode of ['unknown', 'close'] as const) {
 
 		await app.start();
 		const run = app.run(async (root) => {
-			const child = await root.spawn(async (empty) => {
-				return empty.spawn(async (leaf) => {
+			const { joined } = root.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+			const child = await joined(() =>
+				joined(async (leaf) => {
 					if (mode === 'unknown') {
 						await leaf
 							.acquire({
@@ -408,10 +420,10 @@ for (const mode of ['unknown', 'close'] as const) {
 							}),
 						);
 					}
-				});
-			});
+				}),
+			);
 
-			assert.equal(child.ok, false);
+			assert.equal(child.retained, true);
 		});
 
 		occurrences(await rejected(run), [marker]);
@@ -419,7 +431,9 @@ for (const mode of ['unknown', 'close'] as const) {
 		for (let index = 0; index < 8; index++) {
 			await app.run(async (scope) => {
 				assert.equal(scope.resolve(Managed), 'managed');
-				await scope.acquire(resource(`safe${index}`, events));
+				await scope
+					.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN)
+					.joined((task) => task.acquire(resource(`safe${index}`, events)));
 			});
 		}
 
@@ -485,20 +499,26 @@ for (const phase of ['stop', 'drain'] as const) {
 		await app.start();
 		occurrences(
 			await rejected(
-				app.run(async (scope) => {
-					await scope.acquire(
-						resource('task', events, {
-							[phase]() {
-								attempts++;
-								throw marker;
-							},
-						}),
-					);
-				}),
+				app.run((scope) =>
+					scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+						task.acquire(
+							resource('task', events, {
+								[phase]() {
+									attempts++;
+									throw marker;
+								},
+							}),
+						),
+					),
+				),
 			),
 			[marker],
 		);
-		await app.run((scope) => scope.acquire(resource('independent', events)));
+		await app.run((scope) =>
+			scope
+				.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN)
+				.joined((task) => task.acquire(resource('independent', events))),
+		);
 		assert.equal(
 			events.includes('independent.close'),
 			true,
@@ -562,22 +582,24 @@ test('global drain waits late task producer whose selected stop began after the 
 
 	await app.start();
 	const run = app.run((scope) => {
-		executionSignal = scope.signal;
-		void scope.acquire(
-			resource('late', events, {
-				open() {
-					opening.resolve();
+		executionSignal = scope.context.signal;
+		void scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) => {
+			void task.acquire(
+				resource('late', events, {
+					open() {
+						opening.resolve();
 
-					return outcome.promise;
-				},
-				async stop(_value, context) {
-					lateContext = context;
-					events.push('late.stop');
-					taskStop.resolve();
-					await taskRelease.promise;
-				},
-			}),
-		);
+						return outcome.promise;
+					},
+					async stop(_value, context) {
+						lateContext = context;
+						events.push('late.stop');
+						taskStop.resolve();
+						await taskRelease.promise;
+					},
+				}),
+			);
+		});
 	});
 
 	try {
@@ -655,16 +677,18 @@ for (const phase of ['drain', 'close'] as const) {
 
 		await app.start();
 		const run = app.run((scope) =>
-			scope.acquire(
-				resource('task', events, {
-					async [phase](_value: string, current: CleanupContext) {
-						count++;
-						context = current;
-						entered.resolve();
-						await release.promise;
-						throw marker;
-					},
-				}),
+			scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+				task.acquire(
+					resource('task', events, {
+						async [phase](_value: string, current: CleanupContext) {
+							count++;
+							context = current;
+							entered.resolve();
+							await release.promise;
+							throw marker;
+						},
+					}),
+				),
 			),
 		);
 
@@ -734,19 +758,21 @@ for (const kind of ['getter', 'callable'] as const) {
 
 		await app.start();
 		const error = await rejected(
-			app.run(async (scope) => {
-				await scope
-					.acquire<object>({
-						name: 'hostile',
-						open: () => ({ ok: true, value: handle }),
-						close(value) {
-							closed = value;
-						},
-					})
-					.catch((error: unknown) => {
-						observed = error;
-					});
-			}),
+			app.run((scope) =>
+				scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+					task
+						.acquire<object>({
+							name: 'hostile',
+							open: () => ({ ok: true, value: handle }),
+							close(value) {
+								closed = value;
+							},
+						})
+						.catch((error: unknown) => {
+							observed = error;
+						}),
+				),
+			),
 		);
 
 		assert.equal(reads, 0, 'task payload validation prevents native then assimilation');
@@ -823,9 +849,11 @@ for (const boundary of ['admission', 'publication'] as const) {
 			);
 
 			const run = app.run({ kind: 'command', deadlineAtMs: deadline }, async (scope) => {
-				await scope.acquire(spec).catch((error: unknown) => {
-					caught = error;
-				});
+				await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+					task.acquire(spec).catch((error: unknown) => {
+						caught = error;
+					}),
+				);
 
 				return 7;
 			});
@@ -873,21 +901,27 @@ test('disposed task flush failure survives later clean history while body-only f
 	await app.start();
 	occurrences(
 		await rejected(
-			app.run(async (scope) => {
-				await scope.acquire(
-					resource('flush', events, {
-						flush() {
-							throw flush;
-						},
-					}),
-				);
-			}),
+			app.run((scope) =>
+				scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+					task.acquire(
+						resource('flush', events, {
+							flush() {
+								throw flush;
+							},
+						}),
+					),
+				),
+			),
 		),
 		[flush],
 	);
 	assert.equal(events.filter((event) => event === 'flush.close').length, 1);
 	for (let index = 0; index < 12; index++) {
-		await app.run((scope) => scope.acquire(resource(`clean${index}`, events)));
+		await app.run((scope) =>
+			scope
+				.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN)
+				.joined((task) => task.acquire(resource(`clean${index}`, events))),
+		);
 	}
 
 	const done = await app.stop();
@@ -939,9 +973,11 @@ test('task sibling and application resource labels stay private while admitted h
 		await Promise.all(
 			[a, b].map((app) =>
 				app.run(async (root) => {
+					const { joined } = root.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
 					const children = [0, 1].map((branch) =>
-						root.spawn(async (child) => {
-							const handle = { applicationId: child.applicationId, branch };
+						joined(async (child) => {
+							const handle = { applicationId: root.applicationId, branch };
 
 							const spec: ResourceSpec<typeof handle> = {
 								name: 'same',
@@ -969,16 +1005,13 @@ test('task sibling and application resource labels stay private while admitted h
 						}),
 					);
 
-					for (const outcome of await Promise.all(children)) {
-						assert.equal(outcome.ok, true);
-
-						if (outcome.ok) {
-							assert.equal(
-								closed.includes(outcome.value),
-								true,
-								'returned child handle is disposed before its outcome',
-							);
-						}
+					for (const { body } of await Promise.all(children)) {
+						assert.ok(body.ok);
+						assert.equal(
+							closed.includes(body.value),
+							true,
+							'returned child handle is disposed before its outcome',
+						);
 					}
 				}),
 			),
@@ -1006,45 +1039,36 @@ test('reentrant task descriptor cannot admit duplicate resource name within its 
 
 	await app.start();
 	try {
-		const result = await app.run(async (scope) => {
-			let inner: Promise<string> | undefined;
+		const { body, strict } = await app.run((scope) =>
+			scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+				let inner: Promise<string> | undefined;
 
-			let reentered = false;
+				let reentered = false;
 
-			const outer = new Proxy(resource('same', events), {
-				getOwnPropertyDescriptor(target, key) {
-					if (key === 'open' && !reentered) {
-						reentered = true;
-						inner = scope.acquire(resource('same', events));
-					}
+				const outer = new Proxy(resource('same', events), {
+					getOwnPropertyDescriptor(target, key) {
+						if (key === 'open' && !reentered) {
+							reentered = true;
+							inner = task.acquire(resource('same', events));
+						}
 
-					return Reflect.getOwnPropertyDescriptor(target, key);
-				},
-			});
+						return Reflect.getOwnPropertyDescriptor(target, key);
+					},
+				});
 
-			const attempted = await scope.acquire(outer).then(
-				() => ({ ok: true as const }),
-				(error: unknown) => ({ ok: false as const, error }),
-			);
+				const refusal = await rejected(task.acquire(outer));
 
-			assert.equal(
-				attempted.ok,
-				false,
-				'reentrant descriptor cannot admit duplicate resource name',
-			);
+				assert.ok(refusal instanceof Error);
+				assert.match(refusal.message, /Duplicate resource name/);
+				assert.ok(inner);
+				assert.equal(await inner, 'same');
 
-			if (!attempted.ok) {
-				assert.ok(attempted.error instanceof Error);
-				assert.match(attempted.error.message, /Duplicate resource name/);
-			}
+				return 7;
+			}),
+		);
 
-			assert.ok(inner);
-			assert.equal(await inner, 'same');
-
-			return 7;
-		});
-
-		assert.equal(result, 7, 'reentrant duplicate nonadmission creates no task failure occurrence');
+		assert.deepEqual(body, { ok: true, value: 7 });
+		assert.deepEqual(strict, [], 'a refused duplicate creates no task failure occurrence');
 		assert.equal(
 			events.filter((event) => event === 'same.open').length,
 			1,
@@ -1086,21 +1110,23 @@ test('selected task finalization waits global-owned drain before close and outco
 	});
 
 	await app.start();
-	const run = app.run(async (scope) => {
-		await scope.acquire(
-			resource('task', events, {
-				async drain(_value, context) {
-					drains++;
-					drainContext = context;
-					drainEntered.resolve();
-					await drainRelease.promise;
-					throw marker;
-				},
-			}),
-		);
-		bodyEntered.resolve();
-		await bodyRelease.promise;
-	});
+	const run = app.run((scope) =>
+		scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+			await task.acquire(
+				resource('task', events, {
+					async drain(_value, context) {
+						drains++;
+						drainContext = context;
+						drainEntered.resolve();
+						await drainRelease.promise;
+						throw marker;
+					},
+				}),
+			);
+			bodyEntered.resolve();
+			await bodyRelease.promise;
+		}),
+	);
 
 	try {
 		await bounded(bodyEntered.promise);
@@ -1158,16 +1184,18 @@ test('ignored own task open holds run until actual acquisition and original hand
 
 	await app.start();
 	const run = app.run((scope) => {
-		void scope.acquire({
-			name: 'ignored pending',
-			open() {
-				entered.resolve();
+		void scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) => {
+			void task.acquire({
+				name: 'ignored pending',
+				open() {
+					entered.resolve();
 
-				return opened.promise;
-			},
-			close(value) {
-				closed = value;
-			},
+					return opened.promise;
+				},
+				close(value) {
+					closed = value;
+				},
+			});
 		});
 
 		return 7;
@@ -1199,18 +1227,16 @@ test('tasks that acquire nothing register no resource group', async () => {
 
 	const groups = spyOn(ResourceJournal.prototype, 'createTaskGroup');
 
-	const ledgers = spyOn(ResourceJournal.prototype, 'createExecutionResources');
-
 	await app.start();
 	try {
 		await app.run(async (scope) => {
-			await scope.spawn(async (child) => child.spawn(() => 1));
+			const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+			await joined(() => joined(() => 1));
 		});
 		assert.equal(groups.mock.calls.length, 0);
-		assert.equal(ledgers.mock.calls.length, 0);
 	} finally {
 		groups.mockRestore();
-		ledgers.mockRestore();
 		await app.stop();
 	}
 });
@@ -1227,12 +1253,14 @@ for (const parentOwns of [false, true]) {
 
 		await app.start();
 		const run = app.run(async (scope) => {
-			await scope.spawn(async (parent) => {
+			const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+			await joined(async (parent) => {
 				if (parentOwns) {
 					await parent.acquire(resource('parent', events));
 				}
 
-				void parent.spawn(async (child) => {
+				void joined(async (child) => {
 					await release.promise;
 					await child.acquire(resource('child', events));
 				});
@@ -1265,19 +1293,23 @@ test('a child whose close fails keeps the resources of every task above it open'
 
 	await app.start();
 	const error = await rejected(
-		app.run(async (root) => {
-			await root.acquire(resource('root', events));
-			await root.spawn(async (parent) => {
-				await parent.acquire(resource('parent', events));
-				await parent.spawn((child) =>
-					child.acquire(
-						resource('child', events, {
-							close() {
-								throw failure;
-							},
-						}),
-					),
-				);
+		app.run(async (scope) => {
+			const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+			await joined(async (root) => {
+				await root.acquire(resource('root', events));
+				await joined(async (parent) => {
+					await parent.acquire(resource('parent', events));
+					await joined((child) =>
+						child.acquire(
+							resource('child', events, {
+								close() {
+									throw failure;
+								},
+							}),
+						),
+					);
+				});
 			});
 		}),
 	);
@@ -1304,14 +1336,161 @@ test('an aborted execution reports its reason only when nothing else failed', as
 	const error = await rejected(
 		app.run(
 			{ kind: 'command', actor: { kind: 'system', policy: 'test' }, signal: request.signal },
-			async (scope) => {
-				await scope.acquire(failureSpec('other', other)).catch(() => {});
-				await scope.acquire(failureSpec('stopped', reason)).catch(() => {});
-				request.abort(reason);
-			},
+			(scope) =>
+				scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+					await task.acquire(failureSpec('other', other)).catch(() => {});
+					await task.acquire(failureSpec('stopped', reason)).catch(() => {});
+					request.abort(reason);
+				}),
 		),
 	);
 
 	occurrences(error, [other, reason]);
 	await app.stop();
 });
+
+test('a child that starts before its parent acquires a resource still closes before the parent', async () => {
+	const events: string[] = [];
+
+	const childStarted = deferred();
+
+	const parentAcquired = deferred();
+
+	const childClosing = deferred();
+
+	const releaseChild = deferred();
+
+	const app = createApplication({ providers: [] });
+
+	await app.start();
+	const operation = app.run({ kind: 'request' }, async (scope) => {
+		const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+		await joined(async (parent) => {
+			void joined(async (child) => {
+				childStarted.resolve();
+				await parentAcquired.promise;
+				await child.acquire(
+					resource('child', events, {
+						async close() {
+							events.push('child.close:start');
+							childClosing.resolve();
+							await releaseChild.promise;
+							events.push('child.close:end');
+						},
+					}),
+				);
+			});
+			await childStarted.promise;
+			await parent.acquire(resource('parent', events));
+			parentAcquired.resolve();
+		});
+	});
+
+	try {
+		await bounded(childClosing.promise);
+		const stopping = app.stop();
+
+		await pending(stopping);
+		await pending(operation);
+		assert.deepEqual(events, [
+			'parent.open',
+			'child.open',
+			'child.stop',
+			'child.drain',
+			'child.flush',
+			'child.close:start',
+			'parent.stop',
+			'parent.drain',
+		]);
+
+		releaseChild.resolve();
+		await bounded(operation);
+		assert.equal((await bounded(stopping)).successful, true);
+		assert.deepEqual(events, [
+			'parent.open',
+			'child.open',
+			'child.stop',
+			'child.drain',
+			'child.flush',
+			'child.close:start',
+			'parent.stop',
+			'parent.drain',
+			'child.close:end',
+			'parent.flush',
+			'parent.close',
+		]);
+	} finally {
+		parentAcquired.resolve();
+		releaseChild.resolve();
+		await app.stop();
+	}
+});
+
+for (const moment of ['body', 'close'] as const) {
+	test(`an execution cancelled during the ${moment} of a task still releases what the task holds`, async () => {
+		const app = createApplication({ providers: [] });
+
+		const external = new AbortController();
+
+		const reason = Symbol('cancelled');
+
+		const events: string[] = [];
+
+		const reached = { body: deferred(), close: deferred() };
+
+		const release = { body: deferred(), close: deferred() };
+
+		let execution!: AbortSignal;
+
+		let cleanup!: CleanupContext;
+
+		release[moment === 'body' ? 'close' : 'body'].resolve();
+		await app.start();
+		const run = app.run({ kind: 'command', signal: external.signal }, async (scope) => {
+			execution = scope.context.signal;
+			await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+				await task.acquire(
+					resource('held', events, {
+						async close(_value, context) {
+							cleanup = context;
+							reached.close.resolve();
+							await release.close.promise;
+							events.push('held.close');
+						},
+					}),
+				);
+				reached.body.resolve();
+				await release.body.promise;
+			});
+
+			return 7;
+		});
+
+		try {
+			await bounded(reached[moment].promise);
+			external.abort(reason);
+			await pending(run);
+			assert.equal(execution.reason, reason, 'the execution stays connected until it released all');
+			release[moment].resolve();
+			assert.equal(await bounded(run), 7);
+			assert.deepEqual(events, [
+				'held.open',
+				'held.stop',
+				'held.drain',
+				'held.flush',
+				'held.close',
+			]);
+			assert.equal(
+				cleanup.signal.aborted,
+				false,
+				'a cancelled execution does not cancel a release',
+			);
+			assert.equal(cleanup.reason, 'task-complete');
+		} finally {
+			release.body.resolve();
+			release.close.resolve();
+			await app.stop();
+		}
+	});
+}

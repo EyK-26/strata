@@ -104,7 +104,7 @@ export async function startApplication(assembled: Assembled): Promise<Started> {
 		serverOptions: options.server,
 		// The integrations' routes, the account routes, then those of the modules and the application.
 		buildRoutes: (dependencies, kernel) => [
-			...integrations.routes(dependencies, kernel),
+			...integrations.routes(dependencies, kernel, assembled.env),
 			...(accounts.routes?.(dependencies, { kernel, frontend, root }) ?? []),
 			...buildApplicationRoutes(
 				dependencies,

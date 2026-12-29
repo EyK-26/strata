@@ -2,7 +2,12 @@ import type { OpenOutcome } from '../contracts/application';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '../contracts/executionContext';
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '../contracts/executionOperations';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '../contracts/executionOwnership';
-import { resourceService, service, type ServiceDeclaration } from '../contracts/services';
+import {
+	executionService,
+	resourceService,
+	service,
+	type ServiceDeclaration,
+} from '../contracts/services';
 import { createServiceToken } from '../contracts/token';
 
 import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './driverPorts';
@@ -44,7 +49,6 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 
 	const declarations: ServiceDeclaration[] = entries.map(({ name, options, token }) =>
 		resourceService(token, {
-			lifetime: 'application',
 			dependencies: [preparedToken] as const,
 			create: () => ({
 				name: `core.database.pool.${name}`,
@@ -59,12 +63,10 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 
 	declarations.unshift(
 		service(DATABASE_OWNERSHIP_TOKEN, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => createDatabaseOwnership(configured),
 		}),
 		service(preparedToken, {
-			lifetime: 'application',
 			dependencies: [
 				DATABASE_OWNERSHIP_TOKEN,
 				...registrySnapshot.dependencies,
@@ -82,7 +84,6 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 	);
 	declarations.push(
 		service(DATABASE_MANAGER_TOKEN, {
-			lifetime: 'application',
 			dependencies: [DATABASE_OWNERSHIP_TOKEN, ...poolTokens] as const,
 			create: (ownership, ...pools) => {
 				// Two declarations of one native pool would hand one login to both sessions.
@@ -97,7 +98,6 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 	);
 	declarations.push(
 		service(DATABASE_POOL_METRICS_TOKEN, {
-			lifetime: 'application',
 			dependencies: poolTokens,
 			create: (...pools) =>
 				Object.freeze({
@@ -113,8 +113,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 						}),
 				}),
 		}),
-		service(DATABASE_SESSION_TOKEN, {
-			lifetime: 'execution',
+		executionService(DATABASE_SESSION_TOKEN, {
 			dependencies: [
 				DATABASE_MANAGER_TOKEN,
 				preparedToken,
@@ -132,13 +131,11 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 	if (operations && isolated) {
 		declarations.push(
 			service(OPERATIONS_DATABASE_MANAGER_TOKEN, {
-				lifetime: 'application',
 				// The ordinary manager validates that no public/private resources alias.
 				dependencies: [DATABASE_MANAGER_TOKEN, DATABASE_OWNERSHIP_TOKEN, isolated.token] as const,
 				create: (_ordinary, ownership, pool) => new DatabaseManager(pool, 'operations', ownership),
 			}),
-			service(operations.token, {
-				lifetime: 'execution',
+			executionService(operations.token, {
 				dependencies: [
 					OPERATIONS_DATABASE_MANAGER_TOKEN,
 					preparedToken,

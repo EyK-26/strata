@@ -8,7 +8,7 @@ import {
 	type OwnedInvocation,
 } from '#core/contracts/executionOwnership';
 import type { ServiceToken } from '#core/contracts/token';
-import type { CommandScope } from '#core/runtime/application';
+import type { CommandScope, ResourceSpec } from '#core/runtime/application';
 
 export function ownedExecutionContracts(
 	scope: CommandScope,
@@ -92,8 +92,6 @@ export function ownedExecutionContracts(
 	boundary.acquire = sameAcquire;
 	// @ts-expect-error Boundary has no universal resolver.
 	boundary.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
-	// @ts-expect-error Boundary exposes no captured outer-scope spawn capability.
-	boundary.spawn(() => 7);
 	// @ts-expect-error Execution capability dispatches children and does not acquire on the caller's root.
 	ownership.acquire({ name: 'wrong owner', open: () => ({ ok: true, value: 1 }), close() {} });
 	// @ts-expect-error Native continuation contract requires actual Promise completion.
@@ -119,6 +117,24 @@ export function ownedExecutionContracts(
 		open: () => ({ ok: true, value: callable }),
 		close() {},
 	});
+	const unionSpec: ResourceSpec<number | Promise<number>> = {
+		name: 'union',
+		open: () => ({ ok: true, value: 1 }),
+		close() {},
+	};
+
+	// @ts-expect-error Union payloads cannot hide a Promise resource handle.
+	boundary.acquire(unionSpec);
+	const optionalSpec: ResourceSpec<{ then?: (resolve: (value: number) => void) => void }> = {
+		name: 'optional',
+		open: () => ({ ok: true, value: {} }),
+		close() {},
+	};
+
+	// @ts-expect-error Optional callable then is still an assimilable resource payload type.
+	boundary.acquire(optionalSpec);
+	// @ts-expect-error Open returns an explicit outcome, not a raw handle.
+	boundary.acquire({ name: 'raw handle', open: () => 1, close() {} });
 	// @ts-expect-error Canonical token remains invariant in payload type.
 	const widened: ServiceToken<OwnedExecution | number> = CORE_EXECUTION_OWNERSHIP_TOKEN;
 

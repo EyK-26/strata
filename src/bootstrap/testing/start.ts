@@ -188,7 +188,6 @@ export async function startTestApplication(asked: AskedApplication) {
 
 	const services = [
 		service(QUEUE_TOKEN, {
-			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
 			create: (selected) => queue.wrap(selected),
 		}),

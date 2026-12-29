@@ -44,14 +44,9 @@ import {
 	ownExecutionContext,
 	readDrainOnStop,
 } from './executionContext';
-import {
-	completeExecution,
-	settleExecutionTasks,
-	type Settlement,
-	type TaskResources,
-} from './executionTasks';
+import { completeExecution, settleExecutionTasks, type TaskResources } from './executionTasks';
 import { bindModelScope, modelScopeSuppressed, withoutModelScope } from './modelScope';
-import { EMPTY_RESOURCE_RESULT, type ResourceGroup, ResourceJournal } from './resourceJournal';
+import { type ResourceGroup, ResourceJournal } from './resourceJournal';
 
 /** A provider or transport together with the resource group that owns its acquisitions. */
 type ProviderOwner = {
@@ -474,41 +469,14 @@ class OwnedApplication implements Application {
 			});
 
 			services.set(CORE_EXECUTION_OWNERSHIP_TOKEN, markFrameworkAuthority(ownership));
-			// A task needs a journal group only when it acquires a resource or creates
-			// a child. Keep the parent edge even if the child is the only resource owner.
-			let executionResources: ReturnType<ResourceJournal['createExecutionResources']> | undefined;
-
-			const resourcesForExecution = () =>
-				(executionResources ??= this.journal.createExecutionResources(
-					this.definition.services.executionResourceTemplates,
-				));
-
-			let initialization: { readonly ok: true } | { readonly ok: false; readonly error: unknown };
-
-			try {
-				await this.definition.services.startExecution(services, context.signal, owner.check, {
-					acquire: <T>(
-						template: ResourceGroup,
-						spec: ResourceSpec<T>,
-						signal: AbortSignal,
-						validate?: (value: T) => void,
-						check?: () => void,
-					) => resourcesForExecution().acquire(template, spec, signal, validate, check),
-				});
-				owner.check();
-				initialization = { ok: true };
-			} catch (error) {
-				initialization = { ok: false, error };
-			}
+			await this.definition.services.startExecution(services, context.signal, owner.check);
+			owner.check();
 			// A group is registered at the first acquisition at or below its task, so a task that
 			// owns nothing costs the journal nothing.
 			const taskResources = (parent?: () => ResourceGroup): TaskResources => {
 				let current: ResourceGroup | undefined;
 
-				const group = () =>
-					(current ??= parent
-						? this.journal.createTaskGroup(parent())
-						: resourcesForExecution().createRootTaskGroup());
+				const group = () => (current ??= this.journal.createTaskGroup(parent?.()));
 
 				return Object.freeze({
 					acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>) =>
@@ -537,256 +505,172 @@ class OwnedApplication implements Application {
 				});
 			};
 
-			const callbacks: Settlement<T> = initialization.ok
-				? await settleExecutionTasks(
-						(scope) => {
-							if (drainOnStop) {
-								owner.admit(this.cleanupCancellation.signal);
-							}
+			const settled = await settleExecutionTasks(
+				(scope) => {
+					if (drainOnStop) {
+						owner.admit(this.cleanupCancellation.signal);
+					}
 
-							return work(scope);
-						},
-						check,
-						(body, spawn, resources, dispatch) => {
-							const lease = { active: true };
+					return work(scope);
+				},
+				check,
+				(body, resources, dispatch) => {
+					const lease = { active: true };
 
-							const frame: TaskFrame = Object.freeze({
-								caller,
-								application: this,
-								context,
-								committed: committed(),
-								lease,
-								operation: dispatch.operation,
-								joined: dispatch.joined,
-								path: dispatch.path,
-							});
+					const frame: TaskFrame = Object.freeze({
+						caller,
+						application: this,
+						context,
+						committed: committed(),
+						lease,
+						operation: dispatch.operation,
+						joined: dispatch.joined,
+						path: dispatch.path,
+					});
 
-							// A captured scope admits siblings on its own task, outside the
-							// observer join. Never lend them a temporary commit lifetime.
-							const withinScope = <T>(work: () => T) =>
-								frame.committed === committed()
-									? work()
-									: taskStorage.run({ context, committed: frame.committed }, work);
+					const scope = (): CommandScope =>
+						Object.freeze({
+							applicationId: this.id,
+							config: this.definition.config,
+							context,
+							resolve: <T>(token: ServiceToken<T>): T => {
+								if (!lease.active) {
+									throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+								}
 
-							const scope: CommandScope = Object.freeze({
-								applicationId: this.id,
-								config: this.definition.config,
-								context,
-								get signal() {
-									const lifetime = frame.committed ?? owner;
+								return services.resolve(token);
+							},
+						});
 
-									lifetime.refreshDeadline();
+					const requireDirect = (): void => {
+						if (activeFrame() !== frame) {
+							throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+						}
+					};
 
-									return lifetime.context.signal;
-								},
-								resolve: <T>(token: ServiceToken<T>): T => {
-									if (!lease.active) {
+					const boundary = (): OwnedBoundary =>
+						Object.freeze({
+							finalize: (work: () => undefined): Promise<Joined<void>> => {
+								try {
+									// Exact direct admission remains required even after cancellation.
+									if (identityFrame() !== frame) {
 										throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 									}
 
-									return services.resolve(token);
-								},
-								acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
+									return dispatch.finalize(work);
+								} catch (error) {
+									return observed(Promise.reject(error));
+								}
+							},
+							acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
+								try {
+									requireDirect();
+
+									return resources.acquire(spec);
+								} catch (error) {
+									return observed(Promise.reject(error));
+								}
+							},
+							assertWithin: () => {
+								const current = activeFrame();
+
+								// A live descendant remains authorized after this boundary's body lease closes.
+								if (!current.path.includes(dispatch.nodeKey)) {
+									throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+								}
+							},
+							bindNative: <A extends readonly unknown[], R>(work: (...args: A) => Promise<R>) => {
+								requireDirect();
+
+								if (typeof work !== 'function') {
+									throw new TypeError('Native continuation must be a function.');
+								}
+
+								return bindModelScope((...args: A): Promise<R> => {
 									try {
+										// Explicit native delivery restores this exact live owner, even from
+										// an unrelated delivery frame. It never chooses an ambient owner.
 										if (!lease.active) {
 											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 										}
 
-										return withinScope(() => {
+										return taskStorage.run(frame, () => {
 											check();
 
-											return resources.acquire(spec);
+											return observed(work(...args));
 										});
 									} catch (error) {
 										return observed(Promise.reject(error));
 									}
-								},
-								spawn: <T>(childWork: (scope: CommandScope) => T | Promise<T>) => {
-									if (!lease.active) {
-										return observed(
-											Promise.reject(
-												new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id),
-											),
-										);
+								});
+							},
+						});
+
+					const bodyOperation = leasedOperation(
+						() => body(scope, boundary),
+						() => {
+							lease.active = false;
+							resources.seal();
+						},
+					);
+
+					return {
+						promise: bodyOperation.promise,
+						// Include reflection and native thenable assimilation, not only body(scope).
+						invoke: () =>
+							taskStorage.run(dispatch.bookkeeping ? undefined : frame, () => {
+								if (!dispatch.enter) {
+									return bodyOperation.invoke();
+								}
+
+								let started = false;
+
+								let open = true;
+
+								const protocolError = () =>
+									new Error('Owned invocation must run synchronously exactly once.');
+
+								const invoke = () => {
+									if (!open) {
+										throw protocolError();
 									}
 
-									return withinScope(() => spawn(childWork));
-								},
-							});
+									if (started) {
+										const error = protocolError();
 
-							const requireDirect = (): void => {
-								if (activeFrame() !== frame) {
-									throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+										dispatch.entryFailed(error);
+										throw error;
+									}
+
+									started = true;
+
+									return bodyOperation.invoke();
+								};
+
+								try {
+									dispatch.enter(invoke);
+
+									if (!started) {
+										bodyOperation.fail(protocolError());
+									}
+								} catch (error) {
+									if (started) {
+										dispatch.entryFailed(error);
+									} else {
+										bodyOperation.fail(error);
+									}
+								} finally {
+									open = false;
 								}
-							};
-
-							// Only joined tasks expose a boundary. Ordinary request scopes never construct one.
-							const boundary = (): OwnedBoundary =>
-								Object.freeze({
-									finalize: (work: () => undefined): Promise<Joined<void>> => {
-										try {
-											// Exact direct admission remains required even after cancellation.
-											if (identityFrame() !== frame) {
-												throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-											}
-
-											return dispatch.finalize(work);
-										} catch (error) {
-											return observed(Promise.reject(error));
-										}
-									},
-									acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
-										try {
-											requireDirect();
-
-											return resources.acquire(spec);
-										} catch (error) {
-											return observed(Promise.reject(error));
-										}
-									},
-									assertWithin: () => {
-										const current = activeFrame();
-
-										// A live descendant remains authorized after this boundary's body lease closes.
-										if (!current.path.includes(dispatch.nodeKey)) {
-											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-										}
-									},
-									bindNative: <A extends readonly unknown[], R>(
-										work: (...args: A) => Promise<R>,
-									) => {
-										requireDirect();
-
-										if (typeof work !== 'function') {
-											throw new TypeError('Native continuation must be a function.');
-										}
-
-										return bindModelScope((...args: A): Promise<R> => {
-											try {
-												// Explicit native delivery restores this exact live owner, even from
-												// an unrelated delivery frame. It never chooses an ambient owner.
-												if (!lease.active) {
-													throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-												}
-
-												return taskStorage.run(frame, () => {
-													check();
-
-													return observed(work(...args));
-												});
-											} catch (error) {
-												return observed(Promise.reject(error));
-											}
-										});
-									},
-								});
-
-							const bodyOperation = leasedOperation(
-								() => body(scope, boundary),
-								() => {
-									lease.active = false;
-									resources.seal();
-								},
-							);
-
-							return {
-								promise: bodyOperation.promise,
-								// Include reflection and native thenable assimilation, not only body(scope).
-								invoke: () =>
-									taskStorage.run(dispatch.bookkeeping ? undefined : frame, () => {
-										if (!dispatch.enter) {
-											return bodyOperation.invoke();
-										}
-
-										let started = false;
-
-										let open = true;
-
-										const protocolError = () =>
-											new Error('Owned invocation must run synchronously exactly once.');
-
-										const invoke = () => {
-											if (!open) {
-												throw protocolError();
-											}
-
-											if (started) {
-												const error = protocolError();
-
-												dispatch.entryFailed(error);
-												throw error;
-											}
-
-											started = true;
-
-											return bodyOperation.invoke();
-										};
-
-										try {
-											dispatch.enter(invoke);
-
-											if (!started) {
-												bodyOperation.fail(protocolError());
-											}
-										} catch (error) {
-											if (started) {
-												dispatch.entryFailed(error);
-											} else {
-												bodyOperation.fail(error);
-											}
-										} finally {
-											open = false;
-										}
-									}),
-							};
-						},
-						taskResources(),
-						// Retain the lifetime while clearing the parent body authority.
-						(work) => taskStorage.run({ context, committed: committed() }, work),
-					)
-				: {
-						invoked: false,
-						retained: false,
-						body: { ok: false, error: initialization.error },
-						failures: [],
+							}),
 					};
-
-			if (initialization.ok && !executionResources) {
-				return completeExecution(callbacks, context.signal);
-			}
-
-			const bindings = await this.withoutTask(
-				() =>
-					executionResources?.finalize(
-						Object.freeze({
-							signal: this.cleanupCancellation.signal,
-							reason: 'execution-complete',
-						}),
-					) ?? EMPTY_RESOURCE_RESULT,
+				},
+				taskResources(),
+				// Retain the lifetime while clearing the parent body authority.
+				(work) => taskStorage.run({ context, committed: committed() }, work),
 			);
 
-			const failures: unknown[] = [];
-
-			// Initialization is sequential, one acquire per binding, stopping at first failure.
-			// Its propagated acquire rejection is already represented by the binding ledger.
-			// Parallel/recovering initialization would require a new provenance contract.
-			if (!initialization.ok && bindings.acquisitionFailures.length === 0) {
-				failures.push(initialization.error);
-			}
-
-			for (const failure of bindings.acquisitionFailures) {
-				failures.push(failure);
-			}
-
-			for (const failure of callbacks.failures) {
-				failures.push(failure);
-			}
-
-			for (const failure of bindings.cleanupFailures) {
-				failures.push(failure);
-			}
-
-			return completeExecution({ ...callbacks, failures }, context.signal);
+			return completeExecution(settled, context.signal);
 		} finally {
 			owner.dispose();
 		}
@@ -1052,7 +936,7 @@ function createApplication(definition: RuntimeDefinition): Application {
 	return new OwnedApplication(normalize(definition));
 }
 
-export { aliasService, resourceService, service, valueService } from '../contracts/services';
+export { resourceService, service, valueService } from '../contracts/services';
 export type * from '../contracts/application';
 export type * from '../contracts/services';
 export { ApplicationStateError, CORE_EXECUTION_CONTEXT_TOKEN, createApplication };

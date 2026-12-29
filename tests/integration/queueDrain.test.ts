@@ -27,7 +27,7 @@ test('application stop drains queue SQL through a copying runner but cancels ord
 				metadata: { jobName: 'drain' },
 			},
 			async (scope) => {
-				ordinaryEntered.resolve(scope.signal);
+				ordinaryEntered.resolve(scope.context.signal);
 				await release.promise;
 			},
 		);

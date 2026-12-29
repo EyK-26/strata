@@ -153,7 +153,6 @@ describe('createPrivilegedWorkspaceResolver', () => {
 			services,
 			overrides: [
 				resourceService(resource.token as ServiceToken<RawPool>, {
-					lifetime: 'application',
 					dependencies: resource.dependencies,
 					create: () => ({
 						name: 'operations',

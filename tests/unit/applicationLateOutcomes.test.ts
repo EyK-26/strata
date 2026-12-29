@@ -23,12 +23,10 @@ function backed(events: string[], dependent: ResourceSpec<string>) {
 
 	return [
 		resourceService(backing, {
-			lifetime: 'application',
 			dependencies: [],
 			create: () => resource('backing', events),
 		}),
 		resourceService(createServiceToken<string>('dependent'), {
-			lifetime: 'application',
 			dependencies: [backing],
 			create: () => dependent,
 		}),

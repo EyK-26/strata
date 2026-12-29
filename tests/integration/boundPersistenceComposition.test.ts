@@ -208,7 +208,6 @@ test('configured connections cannot alias one physical pool into two persistence
 		],
 		overrides: [
 			resourceService(original.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: original.dependencies,
 				create: (...dependencies) => {
 					const descriptor = original.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
@@ -228,7 +227,6 @@ test('configured connections cannot alias one physical pool into two persistence
 				},
 			}),
 			resourceService(alias.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: [original.token] as const,
 				// Explicit provider alias fault: this declaration borrows the original value and
 				// acquires no second native handle. Its cleanup must never double-close the owner.

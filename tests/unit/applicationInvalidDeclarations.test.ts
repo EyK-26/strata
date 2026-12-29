@@ -32,7 +32,6 @@ test('invalid factory options and graph declarations fail before resources are a
 	let acquired = 0;
 
 	const owned = resourceService(Resource, {
-		lifetime: 'application',
 		dependencies: [],
 		create: () => ({
 			name: 'unopened',
@@ -52,20 +51,19 @@ test('invalid factory options and graph declarations fail before resources are a
 	};
 
 	for (const options of [
-		{ lifetime: 'request', dependencies: [], create },
-		{ lifetime: 'application', dependencies: null, create },
-		{ lifetime: 'application', dependencies: [], create: 1 },
+		{ dependencies: null, create },
+		{ dependencies: [], create: 1 },
 	]) {
 		expect(() => service(Token, options as never)).toThrow(TypeError);
 	}
 
-	const valid = service(Token, { lifetime: 'application', dependencies: [], create });
+	const valid = service(Token, { dependencies: [], create });
 
 	for (const declarations of [
 		[owned, { ...valid, dependencies: null }],
 		[owned, { ...valid, create: null }],
 		[owned, valid, valid],
-		[owned, service(Token, { lifetime: 'application', dependencies: [Missing], create })],
+		[owned, service(Token, { dependencies: [Missing], create })],
 	]) {
 		expect(() => createApplication({ providers: [], services: declarations as never })).toThrow();
 	}

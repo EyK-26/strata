@@ -175,7 +175,6 @@ async function withOutboxes<T>(
 
 		const overrides = resources.map((resource) =>
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: resource.dependencies,
 				create: (...dependencies) => {
 					const descriptor = resource.create(...(dependencies as never[])) as ResourceSpec<RawPool>;

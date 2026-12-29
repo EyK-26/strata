@@ -161,7 +161,6 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 		services: [...bindings, ...createDatabaseReadinessBindings({})],
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: resource.dependencies,
 				create: () => ({
 					name: 'readiness protocol pool',
@@ -234,7 +233,6 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 		services: [...bindings, ...createDatabaseReadinessBindings({})],
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: resource.dependencies,
 				create: () => ({
 					name: 'server version pool',

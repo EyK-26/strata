@@ -43,7 +43,6 @@ const created = createServiceToken<AfterCommitModelListener<NoteRow>>('test.note
 const notes = {
 	services: [
 		service(created, {
-			lifetime: 'application',
 			dependencies: [QUEUE_TOKEN, APPLICATION_WEBHOOKS] as const,
 			create:
 				(queue, webhooks): AfterCommitModelListener<NoteRow> =>

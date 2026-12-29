@@ -80,7 +80,11 @@ export function composeIntegrations(
 			...(webhooks ? WEBHOOK_RUNTIME_GRANTS : {}),
 		},
 		/** The routes of what is on. */
-		routes(dependencies: AppDependencies, kernel: HttpKernel): RouteSource[] {
+		routes(
+			dependencies: AppDependencies,
+			kernel: HttpKernel,
+			env: Readonly<Record<string, string | undefined>>,
+		): RouteSource[] {
 			const logger = () => dependencies.container.resolve(LOGGER_TOKEN);
 
 			return [
@@ -94,7 +98,7 @@ export function composeIntegrations(
 									plans,
 									onEvent,
 									billing: dependencies.container.resolve(BILLING_TOKEN),
-									secret: dependencies.container.resolve(BILLING_TOKEN).stripeSecret,
+									secret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
 									warn: (message) => logger().warn(message),
 								}),
 							},

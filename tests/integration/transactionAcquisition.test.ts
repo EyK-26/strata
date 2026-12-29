@@ -63,7 +63,6 @@ test('an admitted canonical body survives acquisition abort and uses one checkou
 		services,
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: resource.dependencies,
 				create: () => ({
 					name: 'synthetic-native-PG',

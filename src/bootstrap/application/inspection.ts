@@ -77,9 +77,6 @@ export function describeApplication({
 /** The declaration an inspection registers: its token, without ever constructing the service. */
 export function describedOnly(declaration: ServiceDeclaration): ServiceDeclaration {
 	return declaration.kind === 'factory' || declaration.kind === 'resource'
-		? service(eraseServiceToken(declaration.token), {
-				lifetime: declaration.lifetime,
-				create: () => ({}),
-			})
+		? service(eraseServiceToken(declaration.token), { create: () => ({}) })
 		: declaration;
 }

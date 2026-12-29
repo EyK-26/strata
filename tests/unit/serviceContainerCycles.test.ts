@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+	executionService,
 	isServiceDeclaration,
 	resourceService,
 	service,
@@ -25,7 +26,6 @@ test('a cancelled start publishes no service at any admission checkpoint', async
 
 		const graph = compileServiceGraph([
 			service(token, {
-				lifetime: 'application',
 				create: () => {
 					calls++;
 
@@ -75,9 +75,10 @@ test('a factory that is running is awaited before a cancelled or expired start r
 
 		let expired = false;
 
+		const declare = lifetime === 'application' ? service : executionService;
+
 		const graph = compileServiceGraph([
-			service(token, {
-				lifetime,
+			declare(token, {
 				create: () => {
 					// Both admission checks refuse from here on.
 					if (lifetime === 'application') {
@@ -106,16 +107,11 @@ test('a factory that is running is awaited before a cancelled or expired start r
 		const started = (
 			lifetime === 'application'
 				? graph.start(container, cancellation.signal, acquisition)
-				: graph.startExecution(
-						container,
-						cancellation.signal,
-						() => {
-							if (expired) {
-								throw new Error('deadline passed');
-							}
-						},
-						acquisition,
-					)
+				: graph.startExecution(container, cancellation.signal, () => {
+						if (expired) {
+							throw new Error('deadline passed');
+						}
+					})
 		).finally(() => {
 			settled = true;
 		});
@@ -144,16 +140,15 @@ test('the service graph rejects malformed records, unknown overrides and repeate
 	expect(() => compileServiceGraph(null as never)).toThrow(invalid);
 	expect(() => compileServiceGraph([null as never])).toThrow(invalid);
 	expect(() => compileServiceGraph([{ ...original, kind: 'unknown' } as never])).toThrow(invalid);
-	expect(() => compileServiceGraph([{ ...original, lifetime: 'execution' } as never])).toThrow(
-		'SERVICE_GRAPH_INVALID_LIFETIME',
-	);
+	expect(() => compileServiceGraph([{ ...original }])).toThrow(invalid);
+	expect(() => compileServiceGraph([original], [{ ...override }])).toThrow(invalid);
 	expect(() => compileServiceGraph([], [override])).toThrow('SERVICE_GRAPH_UNKNOWN_OVERRIDE');
 	expect(() => compileServiceGraph([original], [override, override])).toThrow(
 		'SERVICE_GRAPH_DUPLICATE_OVERRIDE',
 	);
 });
 
-test('an execution graph observes cancellation before publishing services or acquiring resources', async () => {
+test('a graph observes cancellation before publishing services or acquiring resources', async () => {
 	const reason = new Error('Assembly cancelled');
 
 	const token = createServiceToken<object>('cancelled resource');
@@ -166,21 +161,13 @@ test('an execution graph observes cancellation before publishing services or acq
 
 	alreadyCancelled.abort(reason);
 	await expect(
-		compileServiceGraph().startExecution(
-			new ServiceContainer(),
-			alreadyCancelled.signal,
-			undefined,
-			{
-				acquire: notAcquired,
-			},
-		),
+		compileServiceGraph().startExecution(new ServiceContainer(), alreadyCancelled.signal, () => {}),
 	).rejects.toBe(reason);
 
 	const cancellation = new AbortController();
 
 	const graph = compileServiceGraph([
 		resourceService(token, {
-			lifetime: 'execution',
 			dependencies: [],
 			create() {
 				cancellation.abort(reason);
@@ -193,11 +180,11 @@ test('an execution graph observes cancellation before publishing services or acq
 	const container = new ServiceContainer();
 
 	await expect(
-		graph.startExecution(container, alreadyCancelled.signal, undefined, { acquire: notAcquired }),
+		graph.start(container, alreadyCancelled.signal, { acquire: notAcquired }),
 	).rejects.toBe(reason);
-	await expect(
-		graph.startExecution(container, cancellation.signal, undefined, { acquire: notAcquired }),
-	).rejects.toBe(reason);
+	await expect(graph.start(container, cancellation.signal, { acquire: notAcquired })).rejects.toBe(
+		reason,
+	);
 	expect(container.has(token)).toBe(false);
 });
 
@@ -253,10 +240,7 @@ test('service graph errors name the services and tokens involved', () => {
 
 	const cases: [() => unknown, string][] = [
 		[
-			() =>
-				compileServiceGraph([
-					resourceService(reports, { lifetime: 'application', dependencies: [mailer], create }),
-				]),
+			() => compileServiceGraph([resourceService(reports, { dependencies: [mailer], create })]),
 			'SERVICE_GRAPH_MISSING_DEPENDENCY: reports.service needs mail.transport, which no service registers',
 		],
 		[
@@ -278,16 +262,16 @@ test('service graph errors name the services and tokens involved', () => {
 		[
 			() =>
 				compileServiceGraph([
-					resourceService(cycleA, { lifetime: 'application', dependencies: [cycleB], create }),
-					resourceService(cycleB, { lifetime: 'application', dependencies: [cycleA], create }),
+					resourceService(cycleA, { dependencies: [cycleB], create }),
+					resourceService(cycleB, { dependencies: [cycleA], create }),
 				]),
 			'SERVICE_GRAPH_CYCLE: a dependency cycle blocks cycle.a, cycle.b',
 		],
 		[
 			() =>
 				compileServiceGraph([
-					resourceService(request, { lifetime: 'execution', dependencies: [], create }),
-					resourceService(reports, { lifetime: 'application', dependencies: [request], create }),
+					executionService(request, { create }),
+					resourceService(reports, { dependencies: [request], create }),
 				]),
 			'SERVICE_GRAPH_CAPTIVE_DEPENDENCY: application service reports.service depends on execution service request.scope',
 		],

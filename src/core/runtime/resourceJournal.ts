@@ -39,24 +39,6 @@ export type ResourceGroup = {
 	readonly requires: readonly symbol[];
 };
 
-export type ExecutionResourceTemplate = {
-	readonly key: symbol;
-	readonly name: string;
-	readonly requires: readonly symbol[];
-};
-
-type ExecutionResources = {
-	acquire<T>(
-		template: ExecutionResourceTemplate,
-		spec: ResourceSpec<T>,
-		signal: AbortSignal,
-		validate?: (value: T) => void,
-		check?: () => void,
-	): Promise<T>;
-	createRootTaskGroup(): ResourceGroup;
-	finalize(context: CleanupContext): Promise<TaskResourceResult>;
-};
-
 type TaskResourceResult = {
 	readonly acquisitionFailures: readonly unknown[];
 	readonly cleanupFailures: readonly unknown[];
@@ -65,11 +47,6 @@ type TaskResourceResult = {
 
 type TaskGroup = {
 	sealed: boolean;
-	/** Creation order, which fixes the cleanup order of the group's resources. */
-	readonly order: number;
-	readonly parent: ResourceGroup | undefined;
-	/** Open and never indexed: counted here because no index holds the group. */
-	unindexed: boolean;
 	finalization?: Promise<TaskResourceResult>;
 };
 
@@ -78,7 +55,7 @@ type Observer = {
 	changed(): void;
 };
 
-export const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
+const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
 	acquisitionFailures: Object.freeze([]),
 	cleanupFailures: Object.freeze([]),
 	retained: false,
@@ -88,20 +65,19 @@ export const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
 export class ResourceJournal {
 	private readonly resources = new Map<symbol, Resource>();
 	private readonly definitions = new Map<symbol, ResourceGroup>();
+	/** Creation order of the groups, which fixes the cleanup order of their resources. */
 	private readonly providerOrder = new Map<symbol, number>();
 	private readonly taskGroups = new WeakMap<ResourceGroup, TaskGroup>();
 	/** Dynamic groups by key; pruned together with their definitions. */
 	private readonly taskKeys = new Map<symbol, ResourceGroup>();
-	/** Open task groups that own no resource, directly or below, and so are in no index. */
-	private unindexed = 0;
 	private readonly staticKeys: readonly symbol[];
 	/** Live resources by owning group key; the global map keeps insertion order for sweeps. */
 	private readonly byGroup = new Map<symbol, Map<symbol, Resource>>();
 	/** Registered groups that require each key (the reverse of `requires`). */
 	private readonly dependents = new Map<symbol, Set<symbol>>();
-	/** Dependencies still owned by an execution whose attempted release failed. */
+	/** What the resources of a finalized group that failed to open or to close may still use. */
 	private readonly failedDependencies = new Set<symbol>();
-	/** Keep unresolved names visible without storing failed executions or their handles. */
+	/** The names of those resources, whose handles are not kept. */
 	private readonly unresolvedNames = new Set<string>();
 	private nextResource = 0;
 	private nextGroup = 0;
@@ -114,122 +90,28 @@ export class ResourceJournal {
 	) {
 		this.staticKeys = Object.freeze(groups.map((group) => group.key));
 		for (const group of groups) {
-			this.definitions.set(group.key, group);
-			this.link(group);
-			this.providerOrder.set(group.key, this.nextGroup++);
+			this.register(group);
 		}
 	}
 
 	createTaskGroup(parent?: ResourceGroup): ResourceGroup {
-		// Most tasks never own anything: only an acquisition puts a group into the indexes.
 		const group = Object.freeze({
 			key: Symbol(),
 			name: 'execution task',
 			requires: parent ? Object.freeze([parent.key]) : this.staticKeys,
 		});
 
-		this.taskGroups.set(group, {
-			sealed: false,
-			order: this.nextGroup++,
-			parent,
-			unindexed: true,
-		});
-		this.unindexed++;
-
-		return group;
-	}
-
-	/** Index a task group and its ancestors before it owns a resource. */
-	private index(group: ResourceGroup): void {
-		const state = this.taskGroups.get(group);
-
-		if (!state || this.definitions.has(group.key)) {
-			return;
-		}
-
-		if (state.parent) {
-			this.index(state.parent);
-		}
-
-		this.countIndexed(state);
-		this.definitions.set(group.key, group);
-		this.link(group);
-		this.providerOrder.set(group.key, state.order);
-		this.taskKeys.set(group.key, group);
-	}
-
-	createExecutionResources(templates: readonly ExecutionResourceTemplate[]): ExecutionResources {
-		const keys = new Map(templates.map((template) => [template.key, Symbol()]));
-
-		const groups = new Map<symbol, ResourceGroup>();
-
-		for (const template of templates) {
-			groups.set(
-				template.key,
-				this.registerDynamicGroup(
-					template.name,
-					[...this.staticKeys, ...template.requires.map((key) => keys.get(key) ?? key)],
-					keys.get(template.key),
-				),
-			);
-		}
-
-		let finalization: Promise<TaskResourceResult> | undefined;
-
-		return Object.freeze({
-			acquire: <T>(
-				template: ExecutionResourceTemplate,
-				spec: ResourceSpec<T>,
-				signal: AbortSignal,
-				validate?: (value: T) => void,
-				check?: () => void,
-			) => {
-				const group = groups.get(template.key);
-
-				if (!group) {
-					return observed(Promise.reject<T>(new TypeError('Unknown execution resource template.')));
-				}
-
-				return this.acquire(group, spec, signal, validate, check);
-			},
-			createRootTaskGroup: () => {
-				if (finalization) {
-					throw new Error('Execution resources are no longer admitting tasks.');
-				}
-
-				return this.registerDynamicGroup('execution task', [
-					...this.staticKeys,
-					...[...groups.values()].map((group) => group.key),
-				]);
-			},
-			finalize: (context: CleanupContext) => {
-				finalization ??= this.finalizeGroups([...groups.values()], context, 'execution');
-
-				return finalization;
-			},
-		});
-	}
-
-	private registerDynamicGroup(
-		name: string,
-		requires: readonly symbol[],
-		key = Symbol(),
-	): ResourceGroup {
-		const group = Object.freeze({
-			key,
-			name,
-			requires: Object.freeze([...requires]),
-		});
-
-		const order = this.nextGroup++;
-
-		this.definitions.set(group.key, group);
-		this.link(group);
-		this.providerOrder.set(group.key, order);
-		this.taskGroups.set(group, { sealed: false, order, parent: undefined, unindexed: false });
+		this.register(group);
+		this.taskGroups.set(group, { sealed: false });
 		this.taskKeys.set(group.key, group);
 
 		return group;
+	}
+
+	private register(group: ResourceGroup): void {
+		this.definitions.set(group.key, group);
+		this.link(group);
+		this.providerOrder.set(group.key, this.nextGroup++);
 	}
 
 	private taskState(group: ResourceGroup): TaskGroup {
@@ -242,14 +124,6 @@ export class ResourceJournal {
 		return state;
 	}
 
-	/** Stop counting a group on the side, once. */
-	private countIndexed(state: TaskGroup): void {
-		if (state.unindexed) {
-			state.unindexed = false;
-			this.unindexed--;
-		}
-	}
-
 	sealGroup(group: ResourceGroup): void {
 		this.taskState(group).sealed = true;
 	}
@@ -257,40 +131,24 @@ export class ResourceJournal {
 	finalizeGroup(group: ResourceGroup, context: CleanupContext): Promise<TaskResourceResult> {
 		const state = this.taskState(group);
 
-		if (!state.finalization) {
-			if (this.definitions.has(group.key)) {
-				state.finalization = this.finalizeGroups([group], context, 'task');
-			} else {
-				state.sealed = true;
-				this.countIndexed(state);
-				state.finalization = Promise.resolve().then(() => {
-					this.observer.changed();
-
-					return EMPTY_RESOURCE_RESULT;
-				});
-			}
-		}
+		state.sealed = true;
+		state.finalization ??= this.finalizeOwned(group, context);
 
 		return state.finalization;
 	}
 
-	private finalizeGroups(
-		groups: readonly ResourceGroup[],
+	private finalizeOwned(
+		group: ResourceGroup,
 		context: CleanupContext,
-		scope: 'execution' | 'task',
 	): Promise<TaskResourceResult> {
-		const selected = new Set(groups.map((group) => group.key));
-
-		for (const group of groups) {
-			this.sealGroup(group);
-		}
+		const selected = new Set([group.key]);
 
 		return Promise.resolve().then(async () => {
-			const resources = this.selectedResources(selected).sort(
-				(left, right) => left.order - right.order,
-			);
+			const owned = this.byGroup.get(group.key);
 
-			if (resources.length === 0) {
+			const resources = this.selectedResources(selected);
+
+			if (!owned) {
 				// Sealed groups cannot acquire resources while finalization is in progress.
 				this.pruneGroups(selected);
 				this.observer.changed();
@@ -344,31 +202,27 @@ export class ResourceJournal {
 				retained,
 			});
 
-			// Results and diagnostics preserve failed releases without retaining their handle closures.
-			for (const groupKey of selected) {
-				const owned = this.byGroup.get(groupKey);
+			// A resource that failed to open or to close is remembered by its name and by what it may
+			// still use, without its handle. One that was not closed stays for the stop of the application.
+			for (const [key, resource] of owned) {
+				const unresolved =
+					resource.status === 'unknown' || resource.attempts.get('close')?.result?.ok === false;
 
-				for (const [key, resource] of owned ?? []) {
-					const unresolved =
-						resource.attempts.get('close')?.result?.ok === false ||
-						(scope === 'execution' && resource.status === 'unknown');
-
-					if (unresolved) {
-						this.unresolvedNames.add(resource.name);
-						for (const dependency of resource.group.requires) {
-							this.blockDependencies(dependency, this.failedDependencies);
-						}
-					}
-
-					if (unresolved || resource.status === 'released' || resource.status === 'discharged') {
-						this.resources.delete(key);
-						owned?.delete(key);
+				if (unresolved) {
+					this.unresolvedNames.add(resource.name);
+					for (const dependency of group.requires) {
+						this.blockDependencies(dependency, this.failedDependencies);
 					}
 				}
 
-				if (owned?.size === 0) {
-					this.byGroup.delete(groupKey);
+				if (unresolved || resource.status !== 'acquired') {
+					this.resources.delete(key);
+					owned.delete(key);
 				}
+			}
+
+			if (owned.size === 0) {
+				this.byGroup.delete(group.key);
 			}
 
 			this.pruneGroups(selected);
@@ -389,12 +243,8 @@ export class ResourceJournal {
 
 		let result: Promise<T>;
 
-		// An open task group is admitting before it is indexed.
-		const refuses = () => {
-			const state = this.taskGroups.get(group);
-
-			return state ? state.sealed : this.definitions.get(group.key) !== group;
-		};
+		const refuses = () =>
+			this.definitions.get(group.key) !== group || this.taskGroups.get(group)?.sealed;
 
 		try {
 			if (refuses()) {
@@ -517,8 +367,6 @@ export class ResourceJournal {
 			};
 			const id = Symbol();
 
-			this.index(group);
-
 			let owned = this.byGroup.get(group.key);
 
 			if (!owned) {
@@ -609,8 +457,8 @@ export class ResourceJournal {
 			),
 			unsafe: this.unsafe,
 			resourceCount: resources.length,
-			groupCount: this.definitions.size + this.unindexed,
-			taskGroupCount: this.taskKeys.size + this.unindexed,
+			groupCount: this.definitions.size,
+			taskGroupCount: this.taskKeys.size,
 		});
 	}
 

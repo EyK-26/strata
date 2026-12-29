@@ -137,14 +137,12 @@ for (const driver of ['sync', 'redis'] as const) {
 					await fixture.application.run(
 						{ kind: 'request', signal: client.signal, workspace: { id: 42 } },
 						async (scope) => {
-							const requestSignal = scope.signal;
-
 							const session = scope.resolve(DATABASE_SESSION_TOKEN);
 
 							const disconnected = Promise.withResolvers<void>();
 
 							const sibling = disconnected.promise.then(async () => {
-								expect(scope.signal).toBe(requestSignal);
+								expect(scope.context.signal.reason).toBe(client.signal.reason);
 								await expect(session.execute({ text: 'SELECT 1', params: [] })).rejects.toBe(
 									client.signal.reason,
 								);
@@ -155,18 +153,6 @@ for (const driver of ['sync', 'redis'] as const) {
 									client.abort();
 									disconnected.resolve();
 									await sibling;
-									await expect(scope.spawn(() => events.push('escaped'))).rejects.toBe(
-										client.signal.reason,
-									);
-									await expect(
-										scope.acquire<number>({
-											name: 'request resource',
-											open: () => ({ ok: true, value: events.push('opened') }),
-											close: () => {},
-										}),
-									).rejects.toBe(client.signal.reason);
-									expect(scope.signal).toBe(requestSignal);
-									expect(scope.signal.aborted).toBe(true);
 									expect(scope.context.signal.aborted).toBe(false);
 									expect(scope.context.workspace?.id).toBe(42);
 									events.push('disconnect');
@@ -189,7 +175,7 @@ for (const driver of ['sync', 'redis'] as const) {
 									events.push('complete');
 								});
 							});
-							expect(scope.signal.reason).toBe(client.signal.reason);
+							expect(scope.context.signal.reason).toBe(client.signal.reason);
 						},
 					);
 					expect(events).toEqual(['disconnect', 'nested', 'complete']);

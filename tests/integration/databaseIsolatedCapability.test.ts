@@ -52,7 +52,6 @@ test('isolated sessions keep the declared token and close each owned pool', asyn
 
 		return [
 			resourceService(entry.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: entry.dependencies,
 				create: () => ({
 					name,
@@ -147,7 +146,6 @@ test('the main and the operations database refuse to share one pool', async () =
 		entry.kind === 'resource'
 			? [
 					resourceService(entry.token as ServiceToken<RawPool>, {
-						lifetime: 'application',
 						dependencies: entry.dependencies,
 						create: () => ({
 							name: entry.token.name,

@@ -125,7 +125,6 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 		],
 		overrides: [
 			resourceService(pool.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: pool.dependencies,
 				create: (...dependencies): ResourceSpec<RawPool> => {
 					const specification = originalCreate(...dependencies);
@@ -267,7 +266,6 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 		],
 		overrides: [
 			resourceService(pool.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: pool.dependencies,
 				create: (...dependencies): ResourceSpec<RawPool> => {
 					const specification = originalCreate(...dependencies);

@@ -245,7 +245,6 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 							],
 							services: [
 								service(intent, {
-									lifetime: 'application',
 									dependencies: [binding.token] as const,
 									create: (outbox) => (publication) =>
 										outbox
@@ -258,7 +257,6 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 											.then(() => undefined),
 								}),
 								service(observed, {
-									lifetime: 'application',
 									dependencies: [] as const,
 									create: () => (row) => {
 										seen.push(row.workspace_id);

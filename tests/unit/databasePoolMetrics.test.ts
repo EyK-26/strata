@@ -313,7 +313,6 @@ test('custom pools without observations report unavailable instead of synthetic 
 		services: declarations,
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: resource.dependencies,
 				create: () => ({
 					name: 'custom-unobserved-pool',

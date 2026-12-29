@@ -762,7 +762,7 @@ test('model mutation failure and a real deadline release the latch for same-enti
 		mode = 'deadline';
 		const expired = app
 			.run({ kind: 'command', deadlineAtMs: Date.now() + 500 }, async (scope) => {
-				signal = scope.signal;
+				signal = scope.context.signal;
 				source = scope
 					.resolve(DATABASE_SESSION_TOKEN)
 					.model(definition)

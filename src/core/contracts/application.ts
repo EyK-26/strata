@@ -1,4 +1,4 @@
-import type { NonPromisePayload, ServiceDeclaration } from './services';
+import type { ServiceDeclaration } from './services';
 import type { ServiceResolver, ServiceToken } from './token';
 
 /** Plain configuration data is copied and frozen before any application work begins. */
@@ -36,8 +36,8 @@ interface ApplicationSnapshot {
 	readonly cleanup: CleanupDisposition;
 	readonly pendingAcquisitions: readonly string[];
 	/**
-	 * Names of retained handles and unknown acquisitions. Retired execution failures keep
-	 * one entry per unresolved name. Each failure also remains in errors.
+	 * Names of the resources that are open or whose outcome is unknown. A name that failed in
+	 * several tasks is listed once; each failure also remains in errors.
 	 */
 	readonly retainedResources: readonly string[];
 	readonly errors: readonly ApplicationDiagnostic[];
@@ -166,25 +166,13 @@ type ExecutionContext = ExecutionEnvelope & {
 	readonly deadlineAtMs: number | undefined;
 };
 
-/** A child observation settles after its body, admitted descendants and owned cleanup. */
-type ExecutionTaskOutcome<T> =
-	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
-
 interface CommandScope {
 	/** The active frame's context; during post-commit work this carries the observer lifetime. */
 	readonly context: ExecutionContext;
 	readonly applicationId: string;
 	readonly config: ApplicationConfig;
-	/** Cancellation for this scope's own acquire and spawn operations. */
-	readonly signal: AbortSignal;
-	/** Composition access expires with this callback's body lease; owned resources remain through its joined subtree. */
+	/** Composition access expires with this callback's body lease. */
 	resolve<T>(token: ServiceToken<T>): T;
-	/** Own a resource through this callback's actual subtree and cleanup. */
-	readonly acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>) => Promise<T>;
-	/** Joined work in this execution; observation does not recover failures. */
-	readonly spawn: <T>(
-		work: (scope: CommandScope) => T | Promise<T>,
-	) => Promise<ExecutionTaskOutcome<T>>;
 }
 
 interface Application {
@@ -222,7 +210,6 @@ export type {
 	ExecutionContext,
 	ExecutionEnvelope,
 	ExecutionOptions,
-	ExecutionTaskOutcome,
 	OpenOutcome,
 	ProviderDefinition,
 	ProviderScope,

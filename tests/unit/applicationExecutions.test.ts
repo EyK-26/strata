@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 
 import { CORE_EXECUTION_CONTEXT_TOKEN as Context } from '#core/contracts/executionContext';
-import { aliasService, service, valueService } from '#core/contracts/services';
+import { executionService, resourceService, service, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
 	type CommandScope,
@@ -68,16 +68,10 @@ test('execution children require a sealed parent and inherit typed values withou
 	assert.throws(() => child.set(Token, {}));
 });
 
-test('eager execution factories isolate two runs and two apps while aliases honor final overrides', async () => {
+test('eager execution factories isolate two runs and two apps from the final overrides', async () => {
 	const AppValue = createServiceToken<object>('application');
 
 	const Scoped = createServiceToken<{ parent: object; context: ExecutionContext }>('execution');
-
-	const Alias = createServiceToken<{ parent: object; context: ExecutionContext }>(
-		'execution alias',
-	);
-
-	const ParentAlias = createServiceToken<object>('parent alias');
 
 	let appCalls = 0;
 
@@ -88,22 +82,17 @@ test('eager execution factories isolate two runs and two apps while aliases hono
 			providers: [],
 			services: [
 				service(AppValue, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => ({ app: ++appCalls }),
 				}),
-				aliasService(ParentAlias, AppValue),
-				service(Scoped, {
-					lifetime: 'execution',
+				executionService(Scoped, {
 					dependencies: [AppValue, Context],
 					create: (parent, context) => ({ parent, context }),
 				}),
-				aliasService(Alias, Scoped),
 			],
 			overrides: [
-				service(Scoped, {
-					lifetime: 'execution',
-					dependencies: [ParentAlias, Context],
+				executionService(Scoped, {
+					dependencies: [AppValue, Context],
 					create: async (parent, context) => {
 						runCalls++;
 
@@ -134,12 +123,9 @@ test('eager execution factories isolate two runs and two apps while aliases hono
 				);
 				const value = scope.resolve(Scoped);
 
-				assert.equal(scope.resolve(Alias), value);
 				assert.equal(value.parent, scope.resolve(AppValue));
-				assert.equal(scope.resolve(ParentAlias), value.parent);
 				assert.equal(value.context, scope.context);
 				assert.equal(scope.resolve(Context), scope.context);
-				assert.equal(scope.signal, scope.context.signal);
 				assert.equal(scope.context.applicationId, app.id);
 				assert.equal(scope.context.kind, 'command');
 				assert.equal(Object.isFrozen(scope.context), true);
@@ -164,9 +150,7 @@ test('eager execution factories isolate two runs and two apps while aliases hono
 	}
 });
 
-test('context is reserved by identity and application factories cannot capture transitive aliases', async () => {
-	const Alias = createServiceToken<ExecutionContext>('context alias');
-
+test('context is reserved by identity and application factories cannot capture it', async () => {
 	const Outer = createServiceToken<ExecutionContext>('outer');
 
 	const sameLabel = createServiceToken<number>('CORE_EXECUTION_CONTEXT_TOKEN');
@@ -190,10 +174,8 @@ test('context is reserved by identity and application factories cannot capture t
 			createApplication({
 				providers: [],
 				services: [
-					aliasService(Alias, Context),
 					service(Outer, {
-						lifetime: 'application',
-						dependencies: [Alias],
+						dependencies: [Context],
 						create: (context) => context,
 					}),
 				],
@@ -205,13 +187,12 @@ test('context is reserved by identity and application factories cannot capture t
 		},
 	);
 	const app = createApplication({
-		services: [aliasService(Alias, Context), valueService(sameLabel, 4)],
+		services: [valueService(sameLabel, 4)],
 		providers: [
 			{
 				name: 'provider',
 				setup(scope) {
 					assert.throws(() => scope.resolve(Context));
-					assert.throws(() => scope.resolve(Alias));
 				},
 			},
 		],
@@ -220,7 +201,7 @@ test('context is reserved by identity and application factories cannot capture t
 	await app.start();
 	try {
 		await app.run((scope) => {
-			assert.equal(scope.resolve(Alias), scope.context);
+			assert.equal(scope.resolve(Context), scope.context);
 			assert.equal(scope.resolve(sameLabel), 4);
 		});
 	} finally {
@@ -282,9 +263,7 @@ test('malformed envelopes and callbacks reject before effects without changing r
 
 	const app = createApplication({
 		providers: [],
-		services: [
-			service(Token, { lifetime: 'execution', dependencies: [], create: () => ++effects }),
-		],
+		services: [executionService(Token, { dependencies: [], create: () => ++effects })],
 	});
 
 	await app.start();
@@ -387,9 +366,7 @@ test('normalization reentrancy rechecks ready admission before invoking factorie
 
 	const app = createApplication({
 		providers: [],
-		services: [
-			service(Token, { lifetime: 'execution', dependencies: [], create: () => ++effects }),
-		],
+		services: [executionService(Token, { dependencies: [], create: () => ++effects })],
 	});
 
 	await app.start();
@@ -423,9 +400,7 @@ test('pre-abort wins expired deadline and cancellation between run and factory p
 
 	const app = createApplication({
 		providers: [],
-		services: [
-			service(Token, { lifetime: 'execution', dependencies: [], create: () => ++effects }),
-		],
+		services: [executionService(Token, { dependencies: [], create: () => ++effects })],
 	});
 
 	await app.start();
@@ -470,6 +445,71 @@ test('pre-abort wins expired deadline and cancellation between run and factory p
 	}
 });
 
+test('a failed execution factory runs no later factory and no body, and the next run starts afresh', async () => {
+	const failure = Symbol('factory');
+
+	const Value = createServiceToken<number>('value');
+
+	const Later = createServiceToken<number>('later');
+
+	let fails = true;
+
+	let effects = 0;
+
+	const app = createApplication({
+		providers: [],
+		services: [
+			executionService(Value, {
+				dependencies: [],
+				create: () => {
+					if (fails) {
+						throw failure;
+					}
+
+					return 7;
+				},
+			}),
+			executionService(Later, { dependencies: [], create: () => ++effects }),
+		],
+	});
+
+	await app.start();
+	try {
+		assert.equal(await rejected(app.run(() => ++effects)), failure);
+		assert.equal(effects, 0);
+		assert.equal(app.state.phase, 'ready');
+		assert.deepEqual(app.state.errors, []);
+		fails = false;
+		assert.equal(await app.run((scope) => scope.resolve(Value)), 7);
+	} finally {
+		assert.equal((await app.stop()).successful, true);
+	}
+});
+
+test('an execution service put in place of an application service is refused to the services that hold it', () => {
+	const Scoped = createServiceToken<string>('scoped');
+
+	const Pure = createServiceToken<string>('pure');
+
+	const App = createServiceToken<string>('application');
+
+	const effect = () => assert.fail('a refused graph creates nothing');
+
+	assert.throws(
+		() =>
+			createApplication({
+				providers: [{ name: 'provider', setup: effect }],
+				services: [
+					valueService(Scoped, 'original application value'),
+					service(Pure, { dependencies: [Scoped], create: effect }),
+					resourceService(App, { dependencies: [Pure], create: effect }),
+				],
+				overrides: [executionService(Scoped, { dependencies: [], create: effect })],
+			}),
+		(error) => Reflect.get(error as object, 'code') === 'SERVICE_GRAPH_CAPTIVE_DEPENDENCY',
+	);
+});
+
 for (const outcome of ['success', 'failure'] as const) {
 	test(`cancelled initialization owns actual late ${outcome} and holds backing infrastructure`, async () => {
 		const entered = deferred();
@@ -489,8 +529,7 @@ for (const outcome of ['success', 'failure'] as const) {
 		const app = createApplication({
 			shutdownTimeoutMs: 20,
 			services: [
-				service(Token, {
-					lifetime: 'execution',
+				executionService(Token, {
 					dependencies: [],
 					create: () => {
 						entered.resolve();
@@ -498,7 +537,7 @@ for (const outcome of ['success', 'failure'] as const) {
 						return gate.promise;
 					},
 				}),
-				service(Later, { lifetime: 'execution', dependencies: [Token], create: () => ++later }),
+				executionService(Later, { dependencies: [Token], create: () => ++later }),
 			],
 			providers: [
 				{
@@ -599,7 +638,7 @@ for (const outcome of ['success', 'failure'] as const) {
 		try {
 			await bounded(entered.promise);
 			external.abort(false);
-			assert.equal(saved?.signal.reason, false);
+			assert.equal(saved?.context.signal.reason, false);
 			assert.equal(saved?.resolve(Token), 7);
 			await pending(result);
 			gate.resolve(1);
@@ -642,7 +681,7 @@ test('deadline cancellation waits for callback settlement and the first signal r
 		},
 		async (scope) => {
 			context = scope.context;
-			scope.signal.addEventListener('abort', () => cancelled.resolve(), { once: true });
+			context.signal.addEventListener('abort', () => cancelled.resolve(), { once: true });
 			await gate.promise;
 
 			return 4;
@@ -691,7 +730,7 @@ test('native signal intrinsics ignore shadow getters and listener methods and de
 			{ kind: 'command', signal: external.signal, deadlineAtMs: Number.MAX_SAFE_INTEGER },
 			(scope) => {
 				context = scope.context;
-				assert.equal(scope.signal.aborted, false);
+				assert.equal(context.signal.aborted, false);
 			},
 		);
 		assert.equal(shadowReads, 0);
@@ -733,8 +772,7 @@ test('execution deadlines clear owned timers on all settlements and omit absent 
 	const app = createApplication({
 		providers: [],
 		services: [
-			service(Token, {
-				lifetime: 'execution',
+			executionService(Token, {
 				dependencies: [],
 				create() {
 					if (fail) {
@@ -841,9 +879,7 @@ test('deadline setup failure preserves opaque identity and detaches already regi
 				},
 			},
 		],
-		services: [
-			service(Token, { lifetime: 'execution', dependencies: [], create: () => ++effects }),
-		],
+		services: [executionService(Token, { dependencies: [], create: () => ++effects })],
 	});
 
 	await app.start();
@@ -899,9 +935,7 @@ test('deadline setup reentrant stop rechecks admission while retaining whole att
 
 	const app = createApplication({
 		providers: [],
-		services: [
-			service(Token, { lifetime: 'execution', dependencies: [], create: () => ++effects }),
-		],
+		services: [executionService(Token, { dependencies: [], create: () => ++effects })],
 	});
 
 	await app.start();
@@ -953,8 +987,7 @@ for (const scenario of ['factory-success', 'factory-rejection', 'empty-graph'] a
 			scenario === 'empty-graph'
 				? []
 				: [
-						service(First, {
-							lifetime: 'execution',
+						executionService(First, {
 							dependencies: [],
 							create() {
 								factoryCalls++;
@@ -967,8 +1000,7 @@ for (const scenario of ['factory-success', 'factory-rejection', 'empty-graph'] a
 								return 1;
 							},
 						}),
-						service(Later, {
-							lifetime: 'execution',
+						executionService(Later, {
 							dependencies: [First],
 							create() {
 								laterEffects++;

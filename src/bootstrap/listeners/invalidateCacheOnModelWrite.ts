@@ -130,16 +130,12 @@ export function createModelCacheInvalidationEffects<
 				const listener =
 					createServiceToken<AfterCommitModelRegistration<ForceDeletedRow<object, never>>>(name);
 
-				services.push(
-					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
-				);
+				services.push(service(listener, { dependencies, create: invalidate }));
 				effect = { action, afterCommit: listener };
 			} else {
 				const listener = createServiceToken<AfterCommitModelRegistration<object>>(name);
 
-				services.push(
-					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
-				);
+				services.push(service(listener, { dependencies, create: invalidate }));
 				effect = { action, afterCommit: listener };
 			}
 

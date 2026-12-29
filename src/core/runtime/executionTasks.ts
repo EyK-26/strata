@@ -1,4 +1,4 @@
-import type { CommandScope, ExecutionTaskOutcome } from '../contracts/application';
+import type { CommandScope } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 import type {
 	Joined,
@@ -9,17 +9,17 @@ import type {
 
 type Work<T> = (scope: CommandScope) => T | Promise<T>;
 
-type NodeWork<T> = Work<T> | (() => T | Promise<T>) | ((task: OwnedBoundary) => T | Promise<T>);
+type NodeWork<T> = (() => T | Promise<T>) | ((task: OwnedBoundary) => T | Promise<T>);
 
-/** Each launch adapts its callback to this uniform shape, passing exactly the arguments it takes. */
-type Runner<T> = (scope: CommandScope, task: () => OwnedBoundary) => T | Promise<T>;
+/** Each launch adapts its callback to this uniform shape and makes only the argument it takes. */
+type Runner<T> = (scope: () => CommandScope, task: () => OwnedBoundary) => T | Promise<T>;
 
 type Mode = 'strict' | 'operation' | 'joined' | 'bookkeeping';
 
 type Operation<T> = { readonly promise: Promise<T>; invoke(): void };
 
 type TaskResources = {
-	readonly acquire: CommandScope['acquire'];
+	readonly acquire: OwnedBoundary['acquire'];
 	child(): TaskResources;
 	seal(): void;
 	finalize():
@@ -34,7 +34,6 @@ type TaskResources = {
 /** The application supplies its existing body lease and the execution's resolver. */
 type OperationFactory = <T>(
 	work: Runner<T>,
-	spawn: CommandScope['spawn'],
 	resources: TaskResources,
 	dispatch: TaskDispatch,
 ) => Operation<T>;
@@ -84,14 +83,6 @@ function summary(failures: readonly unknown[]): unknown {
 	Object.freeze(error.errors);
 
 	return Object.freeze(error);
-}
-
-function outcome<T>(result: Settlement<T>): ExecutionTaskOutcome<T> {
-	if (result.body.ok && result.failures.length === 0) {
-		return Object.freeze(result.body);
-	}
-
-	return Object.freeze({ ok: false, error: summary(result.failures) });
 }
 
 function rejected<T>(error: unknown): Promise<T> {
@@ -159,14 +150,6 @@ function settleExecutionTasks<T>(
 			});
 		};
 
-		const spawn: CommandScope['spawn'] = <T>(childWork: Work<T>) => {
-			try {
-				return launch<T>(childWork, 'strict', (scope) => childWork(scope)).settlement.then(outcome);
-			} catch (error) {
-				return rejected<ExecutionTaskOutcome<T>>(error);
-			}
-		};
-
 		const operation: ExecutionOperations['operation'] = <T>(work: () => T | Promise<T>) => {
 			try {
 				// The actual body promise is already observed by the private tagged own outcome.
@@ -212,7 +195,6 @@ function settleExecutionTasks<T>(
 
 				return run(scope, task);
 			},
-			spawn,
 			resources,
 			{
 				operation,
@@ -297,7 +279,7 @@ function settleExecutionTasks<T>(
 	};
 
 	return blank(() => {
-		const root = node((scope) => work(scope), resources, 'strict', []);
+		const root = node((scope) => work(scope()), resources, 'strict', []);
 
 		root.invoke();
 
@@ -316,13 +298,11 @@ function completeExecution<T>(result: Settlement<T>, signal: AbortSignal): T {
 		throw signal.reason;
 	}
 
-	const observed = outcome(result);
-
-	if (observed.ok) {
-		return observed.value;
+	if (result.body.ok && !result.failures.length) {
+		return result.body.value;
 	}
 
-	throw observed.error;
+	throw summary(result.failures);
 }
 
 export type { Settlement, TaskResources };

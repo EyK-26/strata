@@ -32,7 +32,6 @@ async function createNativePersistenceApplication(
 					}
 
 					return resourceService(item.token as ServiceToken<RawPool>, {
-						lifetime: 'application',
 						dependencies: item.dependencies,
 						create: (...dependencies) => {
 							const descriptor = item.create(...(dependencies as never[])) as ResourceSpec<RawPool>;

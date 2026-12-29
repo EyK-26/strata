@@ -5,7 +5,8 @@ import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
 	type ExecutionOperations,
 } from '#core/contracts/executionOperations';
-import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { executionService, service, valueService } from '#core/contracts/services';
 import { createServiceToken, serviceTokenName } from '#core/contracts/token';
 import { type CommandScope, createApplication } from '#core/runtime/application';
 
@@ -40,9 +41,7 @@ function turn(): Promise<void> {
 	return new Promise((resolve) => setImmediate(resolve));
 }
 
-test('operations token is canonical reserved execution authority with final captive and alias checks', async () => {
-	const Alias = createServiceToken<ExecutionOperations>('operations alias');
-
+test('operations token is canonical reserved execution authority that no application service captures', async () => {
 	const App = createServiceToken<ExecutionOperations>('application capture');
 
 	const fake: ExecutionOperations = { assertActive() {}, operation: async (work) => work() };
@@ -89,10 +88,8 @@ test('operations token is canonical reserved execution authority with final capt
 					},
 				],
 				services: [
-					aliasService(Alias, CORE_EXECUTION_OPERATIONS_TOKEN),
 					service(App, {
-						lifetime: 'application',
-						dependencies: [Alias],
+						dependencies: [CORE_EXECUTION_OPERATIONS_TOKEN],
 						create(value) {
 							effects++;
 
@@ -106,15 +103,14 @@ test('operations token is canonical reserved execution authority with final capt
 	assert.equal(effects, 0);
 	const app = createApplication({
 		providers: [],
-		services: [valueService(SameLabel, fake), aliasService(Alias, CORE_EXECUTION_OPERATIONS_TOKEN)],
+		services: [valueService(SameLabel, fake)],
 	});
 
 	await app.start();
 	let bound!: ExecutionOperations;
 
 	await app.run((scope) => {
-		bound = scope.resolve(Alias);
-		assert.equal(scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN), bound);
+		bound = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 		assert.equal(scope.resolve(SameLabel), fake);
 	});
 	assert.notEqual(bound, fake, 'equal token labels never substitute reserved operations identity');
@@ -188,7 +184,7 @@ test('invoked operation errors are recoverable while actual returned body values
 	assert.equal((await app.stop()).successful, true);
 });
 
-for (const kind of ['acquisition', 'cleanup', 'spawn'] as const) {
+for (const kind of ['acquisition', 'cleanup'] as const) {
 	test(`operation recovery does not suppress strict ${kind} failures`, async () => {
 		const marker = Symbol(kind);
 
@@ -201,32 +197,26 @@ for (const kind of ['acquisition', 'cleanup', 'spawn'] as const) {
 			app.run(async (scope) => {
 				const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
+				const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
 				waiter = await operations.operation(async () => {
-					if (kind === 'acquisition') {
-						await scope
-							.acquire({
-								name: 'failed',
-								open: () => ({ ok: false, error: marker, disposition: 'not-acquired' }),
-								close() {},
-							})
-							.catch(() => {});
-					}
-
-					if (kind === 'cleanup') {
-						await scope.acquire({
-							name: 'owned',
-							open: () => ({ ok: true, value: 1 }),
-							close() {
-								throw marker;
-							},
-						});
-					}
-
-					if (kind === 'spawn') {
-						await scope.spawn(() => {
-							throw marker;
-						});
-					}
+					await joined((task) =>
+						kind === 'acquisition'
+							? task
+									.acquire({
+										name: 'failed',
+										open: () => ({ ok: false, error: marker, disposition: 'not-acquired' }),
+										close() {},
+									})
+									.catch(() => {})
+							: task.acquire({
+									name: 'owned',
+									open: () => ({ ok: true, value: undefined }),
+									close() {
+										throw marker;
+									},
+								}),
+					);
 
 					return 7;
 				});
@@ -239,7 +229,7 @@ for (const kind of ['acquisition', 'cleanup', 'spawn'] as const) {
 		assert.equal(
 			failure,
 			marker,
-			'ordinary operation success never recovers admitted acquisition cleanup or strict spawn occurrence',
+			'ordinary operation success never recovers an admitted acquisition or cleanup failure',
 		);
 		assert.equal((await app.stop()).successful, kind !== 'cleanup');
 	});
@@ -292,25 +282,14 @@ test('reserved skipped operation settles its waiter and remains strict when caug
 	assert.equal((await app.stop()).successful, true);
 });
 
-test('operation body observation settles before its actual nested subtree and execution cleanup', async () => {
-	const Value = createServiceToken<string>('execution backing');
-
+test('operation body observation settles before its actual nested subtree and the cleanup around it', async () => {
 	const events: string[] = [];
 
 	const entered = deferred();
 
 	const release = deferred();
 
-	const app = createApplication({
-		providers: [],
-		services: [
-			resourceService(Value, {
-				lifetime: 'execution',
-				dependencies: [],
-				create: () => resource('execution', events),
-			}),
-		],
-	});
+	const app = createApplication({ providers: [] });
 
 	await app.start();
 	let observed: unknown;
@@ -321,19 +300,17 @@ test('operation body observation settles before its actual nested subtree and ex
 		saved = scope;
 		const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
-		const waiter = operations.operation(() => {
-			void operations.operation(async () => {
-				entered.resolve();
-				await release.promise;
+		void scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) => {
+			await task.acquire(resource('backing', events));
+			observed = await operations.operation(() => {
+				void operations.operation(async () => {
+					entered.resolve();
+					await release.promise;
+				});
+
+				return 7;
 			});
-
-			return 7;
 		});
-
-		void waiter.then((value) => {
-			observed = value;
-		});
-		await waiter;
 
 		return 9;
 	});
@@ -348,12 +325,12 @@ test('operation body observation settles before its actual nested subtree and ex
 		);
 		await pending(run);
 		assert.equal(
-			events.includes('execution.close'),
+			events.includes('backing.close'),
 			false,
-			'actual operation subtree retains execution resource after waiter settles',
+			'actual operation subtree retains the resource around it after the waiter settles',
 		);
 		assert.throws(
-			() => saved.resolve(Value),
+			() => saved.resolve(CORE_EXECUTION_OPERATIONS_TOKEN),
 			(error: unknown) => {
 				expired(error);
 
@@ -362,7 +339,7 @@ test('operation body observation settles before its actual nested subtree and ex
 		);
 		release.resolve();
 		assert.equal(await bounded(run), 9);
-		assert.equal(events.filter((event) => event === 'execution.close').length, 1);
+		assert.equal(events.filter((event) => event === 'backing.close').length, 1);
 	} finally {
 		release.resolve();
 		await app.stop();
@@ -389,7 +366,7 @@ test('live child operation authority survives root return while detached inherit
 		root = scope;
 		const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
-		void scope.spawn(async () => {
+		void scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async () => {
 			entered.resolve();
 			await childRelease.promise;
 			childValue = await operations.operation(() => 9);
@@ -621,21 +598,18 @@ test('an expired current or intermediate application callback cannot reenter an 
 test('same-app nested initializers and cleanup run blank instead of inheriting live outer authority', async () => {
 	const Value = createServiceToken<number>('initializer');
 
-	const Owned = createServiceToken<number>('cleanup');
-
 	let outer: ExecutionOperations | undefined;
 
 	const initial: ReturnType<typeof attempt>[] = [];
 
-	const cleanup: Array<{ ok: boolean; error?: unknown }> = [];
+	const cleanup: Array<{ ok: boolean; error?: unknown } | undefined> = [];
 
 	let effects = 0;
 
 	const app = createApplication({
 		providers: [],
 		services: [
-			service(Value, {
-				lifetime: 'execution',
+			executionService(Value, {
 				dependencies: [],
 				create() {
 					if (outer) {
@@ -645,35 +619,32 @@ test('same-app nested initializers and cleanup run blank instead of inheriting l
 					return 1;
 				},
 			}),
-			resourceService(Owned, {
-				lifetime: 'execution',
-				dependencies: [],
-				create: () => ({
-					name: 'owned',
-					open: () => ({ ok: true, value: 1 }),
-					async close() {
-						if (outer) {
-							cleanup.push(
-								await outer
-									.operation(() => {
-										effects++;
-									})
-									.then(
-										() => ({ ok: true }),
-										(error: unknown) => ({ ok: false, error }),
-									),
-							);
-						}
-					},
-				}),
-			}),
 		],
 	});
 
 	await app.start();
 	await app.run(async (scope) => {
 		outer = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-		await app.run(() => 7);
+		await app.run((nested) =>
+			nested.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+				task.acquire({
+					name: 'owned',
+					open: () => ({ ok: true, value: 1 }),
+					async close() {
+						cleanup.push(
+							await outer
+								?.operation(() => {
+									effects++;
+								})
+								.then(
+									() => ({ ok: true }),
+									(error: unknown) => ({ ok: false, error }),
+								),
+						);
+					},
+				}),
+			),
+		);
 	});
 	assert.equal(initial.length, 1);
 	assert.equal(
@@ -686,15 +657,13 @@ test('same-app nested initializers and cleanup run blank instead of inheriting l
 		expired(initial[0].error);
 	}
 
-	assert.equal(cleanup.length, 2);
-	cleanup.forEach((result) => {
-		assert.equal(
-			result.ok,
-			false,
-			'cleanup cannot admit operations through live same-app parent frame',
-		);
-		expired(result.error);
-	});
+	assert.equal(cleanup.length, 1);
+	assert.equal(
+		cleanup[0]?.ok,
+		false,
+		'cleanup cannot admit operations through live same-app parent frame',
+	);
+	expired(cleanup[0]?.error);
 	assert.equal(effects, 0);
 	assert.equal((await app.stop()).successful, true);
 });
@@ -830,8 +799,8 @@ test('task resource cleanup cannot inherit still-active parent operation authori
 	const result = await app.run(async (root) => {
 		const saved = root.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
-		const child = await root.spawn(async (scope) => {
-			await scope.acquire({
+		const child = await root.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+			task.acquire({
 				name: 'child-owned',
 				open: () => ({ ok: true, value: 1 }),
 				async close() {
@@ -845,10 +814,10 @@ test('task resource cleanup cannot inherit still-active parent operation authori
 							(error: unknown) => ({ ok: false, error }),
 						);
 				},
-			});
-		});
+			}),
+		);
 
-		childSucceeded = child.ok;
+		childSucceeded = child.body.ok && !child.strictFailed;
 
 		return 7;
 	});

@@ -3,7 +3,7 @@ import { afterEach, expect } from 'bun:test';
 import { RedisClient } from 'bun';
 
 import { defineJob } from '#bootstrap/jobs';
-import { aliasService, resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import { executionService, type ServiceDeclaration } from '#core/contracts/services';
 /**
  * The contract for application services in jobs, run over every queue driver: a job's factory
  * and its `context.services` read the application container inside the attempt's workspace
@@ -156,29 +156,15 @@ for (const kind of drivers) {
 
 			const token = createServiceToken<{ id: number }>('fixture.execution-mailer');
 
-			const databaseAlias = createServiceToken<import('#core/database/session').DatabaseSession>(
-				'fixture.unsafe-database-alias',
-			);
-
 			const seen: Array<[number, number | null, string]> = [];
 
-			const closed: number[] = [];
-
-			let opened = 0;
+			let created = 0;
 
 			const { queue, services, work } = await driver(kind, registry, [
-				resourceService(token, {
-					lifetime: 'execution',
+				executionService(token, {
 					dependencies: [],
-					create: () => ({
-						name: 'fixture.execution-mailer',
-						open: () => ({ ok: true, value: { id: ++opened } }),
-						close: ({ id }) => {
-							closed.push(id);
-						},
-					}),
+					create: () => ({ id: ++created }),
 				}),
-				aliasService(databaseAlias, DATABASE_SESSION_TOKEN),
 			]);
 
 			const notify = defineJob({
@@ -197,7 +183,7 @@ for (const kind of drivers) {
 			const invalid = defineJob({
 				name: 'services.invalid-authority',
 				handle(_payload: object, _context, services) {
-					services.resolve(databaseAlias);
+					services.resolve(DATABASE_SESSION_TOKEN);
 					throw new Error('Framework authority reached a handler.');
 				},
 			});
@@ -214,7 +200,6 @@ for (const kind of drivers) {
 				[null, 'system'],
 			]);
 			expect(seen[0]?.[0]).not.toBe(seen[1]?.[0]);
-			expect(closed).toEqual(expect.arrayContaining(seen.map(([id]) => id)));
 			expect((await services.listRecent()).map((record) => record.exception)).toEqual([
 				expect.stringContaining('is only available as a framework capability'),
 			]);

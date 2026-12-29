@@ -112,7 +112,6 @@ app = createApplication({
 	],
 	overrides: pools.map((pool) =>
 		resourceService(pool.token as ServiceToken<RawPool>, {
-			lifetime: 'application',
 			dependencies: pool.dependencies,
 			create: (...dependencies) => {
 				const resource = pool.create(...(dependencies as never[])) as ResourceSpec<RawPool>;

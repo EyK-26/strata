@@ -1,6 +1,7 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import type { CleanupContext, ResourceSpec } from '#core/runtime/application';
 
 import { createApplication } from '../../src/core/runtime/application';
@@ -228,18 +229,15 @@ test('journal retires clean task history but preserves retained empty ancestor c
 
 	const retained = journal.createTaskGroup(empty);
 
-	const marker = Symbol('unknown');
-
-	await rejected(
-		journal.acquire(
-			retained,
-			{
-				name: 'retained',
-				open: () => ({ ok: false, error: marker, disposition: 'unknown' }),
-				close() {},
+	await journal.acquire(
+		retained,
+		resource('retained', [], {
+			stop() {
+				throw new Error('still running');
 			},
-			signal,
-		),
+			close: () => assert.fail('a producer that did not stop is not closed'),
+		}),
+		signal,
 	);
 	for (const group of [retained, empty, root]) {
 		journal.sealGroup(group);
@@ -428,35 +426,21 @@ test('journal rejects unregistered sealed and reflection-sealed owners before re
 	}
 });
 
-test('execution journal materializes fresh binding sets before effects and finalizes phases across the selection', async () => {
+test('journal finishes each phase for every resource of a group before the next phase starts', async () => {
 	const { journal, signal, task } = fixture();
 
-	const baseline = journal.view();
-
-	const A = { key: Symbol('A template'), name: 'same', requires: [] };
-
-	const B = { key: Symbol('B template'), name: 'same', requires: [A.key] };
-
-	const execution = journal.createExecutionResources([A, B]);
-
-	assert.equal(Object.isFrozen(execution), true);
-	assert.equal(
-		journal.view().groupCount,
-		baseline.groupCount + 2,
-		'all concrete execution binding owners exist before descriptor or open effects',
-	);
-	assert.equal(journal.view().resourceCount, baseline.resourceCount);
 	const events: string[] = [];
 
 	const stopEntered = deferred();
 
 	const stopRelease = deferred();
 
-	await execution.acquire(A, resource('A', events, { name: 'same' }), signal);
-	await execution.acquire(
-		B,
+	const group = journal.createTaskGroup();
+
+	await journal.acquire(group, resource('A', events), signal);
+	await journal.acquire(
+		group,
 		resource('B', events, {
-			name: 'same',
 			async stop() {
 				events.push('B.stop');
 				stopEntered.resolve();
@@ -465,152 +449,42 @@ test('execution journal materializes fresh binding sets before effects and final
 		}),
 		signal,
 	);
-	const root = execution.createRootTaskGroup();
+	const finalization = journal.finalizeGroup(group, task);
 
-	journal.sealGroup(root);
-	await journal.finalizeGroup(root, task);
-	const context = Object.freeze({ signal, reason: 'execution-complete' });
-
-	const finalization = execution.finalize(context);
-
-	assert.equal(
-		execution.finalize(context),
-		finalization,
-		'execution binding set caches one actual finalization promise',
-	);
-	assert.throws(() => execution.createRootTaskGroup(), /no longer admitting tasks/);
-	let extraOpens = 0;
-
-	await rejected(
-		execution.acquire(
-			A,
-			{
-				name: 'after seal',
-				open() {
-					extraOpens++;
-
-					return { ok: true, value: 'late' };
-				},
-				close() {},
-			},
-			signal,
-		),
-	);
+	assert.equal(journal.finalizeGroup(group, task), finalization);
+	await rejected(journal.acquire(group, resource('late', events), signal));
 	try {
 		await bounded(stopEntered.promise);
 		await pending(finalization);
-		assert.equal(
-			events.some((event) => /\.(drain|flush|close)$/.test(event)),
-			false,
-			'execution selection cannot advance while any stop is actually pending',
-		);
+		assert.deepEqual(events, ['A.open', 'B.open', 'B.stop']);
 	} finally {
 		stopRelease.resolve();
 	}
-	const result = await bounded(finalization);
-
-	assert.equal(
-		extraOpens,
-		0,
-		'execution selection seals admission synchronously before cleanup hooks',
-	);
-	assert.deepEqual(result.acquisitionFailures, []);
-	assert.deepEqual(result.cleanupFailures, []);
-	assert.equal(result.retained, false);
-	assert.deepEqual(
-		events,
-		[
-			'A.open',
-			'B.open',
-			'B.stop',
-			'A.stop',
-			'B.drain',
-			'A.drain',
-			'B.flush',
-			'A.flush',
-			'B.close',
-			'A.close',
-		],
-		'execution set finalization runs whole-selection phases instead of per-binding lifecycles',
-	);
-	assert.equal(journal.view().groupCount, baseline.groupCount);
-	assert.equal(journal.view().resourceCount, baseline.resourceCount);
+	assert.deepEqual(await bounded(finalization), {
+		acquisitionFailures: [],
+		cleanupFailures: [],
+		retained: false,
+	});
+	assert.deepEqual(events.slice(3), [
+		'A.stop',
+		'B.drain',
+		'A.drain',
+		'B.flush',
+		'A.flush',
+		'B.close',
+		'A.close',
+	]);
+	assert.equal(journal.view().groupCount, 0);
+	assert.equal(journal.view().resourceCount, 0);
 });
 
-test('execution journal prunes clean binding metadata and discharged initialization diagnostics', async () => {
-	const { journal, diagnostics, signal, task } = fixture();
-
-	const baseline = journal.view();
-
-	const template = { key: Symbol('stable template'), name: 'same', requires: [] };
-
-	const context = Object.freeze({ signal, reason: 'execution-complete' });
-
-	for (let index = 0; index < 32; index++) {
-		const execution = journal.createExecutionResources([template]);
-
-		await execution.acquire(template, resource('same', []), signal);
-		const root = execution.createRootTaskGroup();
-
-		journal.sealGroup(root);
-		await journal.finalizeGroup(root, task);
-		await execution.finalize(context);
-	}
-
-	assert.equal(
-		journal.view().groupCount,
-		baseline.groupCount,
-		'successful runs retire execution template instantiations to static baseline',
-	);
-	assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
-	assert.equal(journal.view().resourceCount, baseline.resourceCount);
-	const failed = journal.createExecutionResources([template]);
-
-	assert.equal(
-		await rejected(
-			failed.acquire(
-				template,
-				{
-					name: 'failed',
-					open: () => ({ ok: false, error: undefined, disposition: 'not-acquired' }),
-					close() {},
-				},
-				signal,
-			),
-		),
-		undefined,
-	);
-	const result = await failed.finalize(context);
-
-	assert.deepEqual(result.acquisitionFailures, [undefined]);
-	assert.deepEqual(result.cleanupFailures, []);
-	assert.deepEqual(
-		diagnostics,
-		[],
-		'discharged execution initialization errors do not accumulate application history',
-	);
-	assert.equal(journal.view().groupCount, baseline.groupCount);
-	assert.equal(journal.view().resourceCount, baseline.resourceCount);
-});
-
-test('journal rejects owners it never registered with the same TypeError a missing record raised', async () => {
-	const { journal, signal, task } = fixture();
+test('journal rejects owners it never registered', () => {
+	const { journal, task } = fixture();
 
 	const foreign = Object.freeze({ key: Symbol(), name: 'foreign', requires: Object.freeze([]) });
 
 	assert.throws(() => journal.sealGroup(foreign), TypeError);
 	assert.throws(() => journal.finalizeGroup(foreign, task), TypeError);
-
-	const resources = journal.createExecutionResources([]);
-
-	await assert.rejects(
-		resources.acquire(
-			foreign,
-			{ name: 'foreign', open: () => ({ ok: true, value: 1 }), close() {} },
-			signal,
-		),
-		new TypeError('Unknown execution resource template.'),
-	);
 });
 
 test('selected journal work does not iterate unrelated resource and group histories', async () => {
@@ -693,10 +567,8 @@ test('selected journal work does not iterate unrelated resource and group histor
 	assert.equal(journal.view().taskGroupCount, 0);
 });
 
-test('execution close failures retire handle records while keeping their errors and finalization', async () => {
+test('close failures retire handle records while keeping their errors and finalization', async () => {
 	const { journal, diagnostics, signal, task } = fixture();
-
-	const template = { key: Symbol('template'), name: 'client', requires: [] };
 
 	const baseline = journal.view();
 
@@ -705,13 +577,13 @@ test('execution close failures retire handle records while keeping their errors 
 	let closes = 0;
 
 	for (let index = 0; index < 24; index++) {
-		const execution = journal.createExecutionResources([template]);
+		const group = journal.createTaskGroup();
 
 		const marker = Symbol(`release ${index}`);
 
 		failures.push(marker);
-		await execution.acquire(
-			template,
+		await journal.acquire(
+			group,
 			{
 				name: 'client',
 				open: () => ({ ok: true, value: {} }),
@@ -722,15 +594,12 @@ test('execution close failures retire handle records while keeping their errors 
 			},
 			signal,
 		);
-		const finalization = execution.finalize(task);
-
-		const result = await finalization;
+		const result = await journal.finalizeGroup(group, task);
 
 		assert.deepEqual(result.acquisitionFailures, []);
 		assert.deepEqual(result.cleanupFailures, [marker]);
-		assert.equal(result.retained, true, 'failed release remains observable to its execution');
-		assert.equal(execution.finalize(task), finalization);
-		assert.equal(await execution.finalize(task), result);
+		assert.equal(result.retained, true, 'failed release remains observable to its task');
+		assert.equal(await journal.finalizeGroup(group, task), result);
 		assert.equal(journal.view().resourceCount, baseline.resourceCount);
 		assert.equal(journal.view().groupCount, baseline.groupCount);
 		assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
@@ -740,11 +609,11 @@ test('execution close failures retire handle records while keeping their errors 
 	await journal.drain(task);
 	await journal.flushAndClose(task);
 	assert.deepEqual(journal.view().retainedResources, ['client']);
-	assert.equal(closes, failures.length, 'shutdown cannot retry retired execution releases');
+	assert.equal(closes, failures.length, 'shutdown cannot retry retired releases');
 	assert.deepEqual(diagnostics, failures, 'release failures remain observable in invocation order');
 });
 
-test('retiring a failed execution release preserves dependency blocking across a global sweep', async () => {
+test('retiring a failed release preserves dependency blocking across a global sweep', async () => {
 	const dependency = { key: Symbol('dependency'), name: 'dependency', requires: [] };
 
 	const diagnostics: unknown[] = [];
@@ -758,14 +627,12 @@ test('retiring a failed execution release preserves dependency blocking across a
 
 	const signal = new AbortController().signal;
 
-	const context = Object.freeze({ signal, reason: 'execution-complete' });
+	const context = Object.freeze({ signal, reason: 'task-complete' });
 
 	const events: string[] = [];
 
 	await journal.acquire(dependency, resource('dependency', events), signal);
 	const baseline = journal.view();
-
-	const template = { key: Symbol('template'), name: 'client', requires: [] };
 
 	const marker = Symbol('release');
 
@@ -775,10 +642,10 @@ test('retiring a failed execution release preserves dependency blocking across a
 
 	let closes = 0;
 
-	const execution = journal.createExecutionResources([template]);
+	const group = journal.createTaskGroup();
 
-	await execution.acquire(
-		template,
+	await journal.acquire(
+		group,
 		{
 			name: 'client',
 			open: () => ({ ok: true, value: {} }),
@@ -791,7 +658,7 @@ test('retiring a failed execution release preserves dependency blocking across a
 		},
 		signal,
 	);
-	const selected = execution.finalize(context);
+	const selected = journal.finalizeGroup(group, context);
 
 	await bounded(entered.promise);
 	const sweep = journal.flushAndClose(context);
@@ -812,10 +679,10 @@ test('retiring a failed execution release preserves dependency blocking across a
 	assert.deepEqual(events, ['dependency.open', 'dependency.flush']);
 
 	for (let index = 0; index < 16; index++) {
-		const failed = journal.createExecutionResources([template]);
+		const failed = journal.createTaskGroup();
 
-		await failed.acquire(
-			template,
+		await journal.acquire(
+			failed,
 			{
 				name: 'client',
 				open: () => ({ ok: true, value: {} }),
@@ -825,7 +692,7 @@ test('retiring a failed execution release preserves dependency blocking across a
 			},
 			signal,
 		);
-		await failed.finalize(context);
+		await journal.finalizeGroup(failed, context);
 		assert.equal(journal.view().resourceCount, baseline.resourceCount);
 		assert.equal(journal.view().groupCount, baseline.groupCount);
 	}
@@ -871,24 +738,22 @@ test('application resource snapshots are built once per observed state', async (
 	}
 });
 
-test('a failed execution open retains its obligation without accumulating handle records', async () => {
+test('an acquisition of unknown outcome stays an obligation without accumulating records', async () => {
 	const { journal, diagnostics, signal, task } = fixture();
-
-	const template = { key: Symbol('template'), name: 'session', requires: [] };
 
 	const baseline = journal.view();
 
 	const failures: unknown[] = [];
 
 	for (let index = 0; index < 24; index++) {
-		const execution = journal.createExecutionResources([template]);
+		const group = journal.createTaskGroup();
 
 		const failure = Symbol('open');
 
 		failures.push(failure);
 		await rejected(
-			execution.acquire(
-				template,
+			journal.acquire(
+				group,
 				{
 					name: 'session',
 					open() {
@@ -901,7 +766,7 @@ test('a failed execution open retains its obligation without accumulating handle
 				signal,
 			),
 		);
-		const result = await execution.finalize(task);
+		const result = await journal.finalizeGroup(group, task);
 
 		assert.equal(result.retained, true);
 		assert.deepEqual(result.acquisitionFailures, [failure]);
@@ -945,32 +810,6 @@ function journalOverProvider() {
 
 	return { journal, provider, signal: new AbortController().signal };
 }
-
-test('journal keeps a task group that owns nothing out of its indexes', async () => {
-	const { journal, signal } = journalOverProvider();
-
-	const context: CleanupContext = Object.freeze({ signal, reason: 'task-complete' });
-
-	const added = spyOn(Set.prototype, 'add');
-
-	try {
-		const root = journal.createTaskGroup();
-
-		const child = journal.createTaskGroup(root);
-
-		assert.equal(journal.view().taskGroupCount, 2, 'open groups stay countable');
-		journal.sealGroup(child);
-		await journal.finalizeGroup(child, context);
-		journal.sealGroup(root);
-		await journal.finalizeGroup(root, context);
-		assert.equal(added.mock.calls.length, 0);
-	} finally {
-		added.mockRestore();
-	}
-
-	assert.equal(journal.view().taskGroupCount, 0);
-	assert.equal(journal.view().groupCount, 1);
-});
 
 test('journal closes task resources in reverse group creation order, not acquisition order', async () => {
 	const { journal, signal } = journalOverProvider();
@@ -1084,8 +923,10 @@ test('tasks that outlive their parents leave no task group counted', async () =>
 	const released = Promise.withResolvers<void>();
 
 	const run = app.run({ kind: 'command' }, (scope) => {
-		void scope.spawn((task) => {
-			void task.spawn(async (child) => {
+		const { joined } = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+		void joined(() => {
+			void joined(async (child) => {
 				await released.promise;
 				await child.acquire(resource('outlived', events));
 			});

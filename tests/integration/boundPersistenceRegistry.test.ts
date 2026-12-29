@@ -223,7 +223,6 @@ function countingPoolOpens(
 		item.kind === 'resource'
 			? [
 					resourceService(item.token as ServiceToken<RawPool>, {
-						lifetime: 'application',
 						dependencies: item.dependencies,
 						create: (...dependencies) => {
 							const descriptor = item.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
@@ -249,7 +248,7 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import { service } from '#core/contracts/services';
+import { executionService } from '#core/contracts/services';
 import type {
 	AfterCommitModelListener,
 	TransactionalModelListener,
@@ -302,8 +301,7 @@ test('BP1 catalog listeners validate registered classes and dependency lifetime 
 
 			const dependency =
 				listener === 'transactional'
-					? service(Tx, {
-							lifetime: 'execution',
+					? executionService(Tx, {
 							dependencies: [],
 							create: () => {
 								callbacks++;
@@ -311,8 +309,7 @@ test('BP1 catalog listeners validate registered classes and dependency lifetime 
 								return () => undefined;
 							},
 						})
-					: service(After, {
-							lifetime: 'execution',
+					: executionService(After, {
 							dependencies: [],
 							create: () => {
 								callbacks++;

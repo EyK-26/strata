@@ -68,7 +68,6 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 				main: options,
 			}),
 			resourceService(Sentinel, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'observation.close.sentinel',

@@ -70,7 +70,7 @@ test.each([false, true])(
 				SIGNED_URL_SECRET: 'integration-tokens-signing-secret-of-sufficient-length',
 				TOKEN_HASH_PEPPER: 'integration-tokens-pepper-of-sufficient-length',
 				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-				STRIPE_WEBHOOK_SECRET: stripeSecret,
+				STRIPE_WEBHOOK_SECRET: ` ${stripeSecret} `,
 				WEBHOOK_ALLOW_PRIVATE: 'true',
 			};
 

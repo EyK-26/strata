@@ -6,7 +6,6 @@ import type { Policy } from '#core/auth/policy';
 import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { createCacheStore } from '#core/cache/createCacheStore';
 import { CacheRepository } from '#core/cache/repository';
-import { resolveEnv } from '#core/config/envSchema';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_HTTP_METRICS_TOKEN,
@@ -72,7 +71,7 @@ import type { ApplicationServiceConfig } from './configure';
 export { APPLICATION_WEBHOOKS } from '../webhooks';
 
 import type { loadApplicationConfig } from './config';
-import { type createApplicationLogging, loggingEnvSchema } from './logging';
+import type { createApplicationLogging } from './logging';
 import { createPolicyServices } from './policy';
 import type { BootDefinition } from './resolvedDefinition';
 import { throttleStoreService } from './throttleStore';
@@ -223,16 +222,12 @@ export function createApplicationServices(
 
 	const driver = retryPolicy.driver;
 
-	resolveEnv(loggingEnvSchema, env);
-
 	return Object.freeze([
 		service(CORE_HTTP_METRICS_TOKEN, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => new PrometheusRegistry(),
 		}),
 		resourceService(LOGGER_TOKEN, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => {
 				const { logging } = options;
@@ -252,12 +247,10 @@ export function createApplicationServices(
 		...createEventBindings(),
 		service(QUEUE_JOB_REGISTRY_TOKEN, { create: () => jobRegistry(options) }),
 		service(QUEUE_TOKEN, {
-			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
 			create: (queue) => Object.freeze({ dispatch: queue.dispatch.bind(queue) }),
 		}),
 		service(STORAGE_TOKEN, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () =>
 				new StorageManager(options.storage ?? createStorageDriver(storageConfig), {
@@ -266,24 +259,18 @@ export function createApplicationServices(
 		}),
 		valueService(
 			BILLING_TOKEN,
-			Object.freeze({
-				...createBillingService({
-					enabled: options.billing === true,
-					workspaces,
-					plans: options.plans,
-					invoke,
-				}),
+			createBillingService({
 				enabled: options.billing === true,
-				stripeSecret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
+				workspaces,
+				plans: options.plans,
+				invoke,
 			}),
 		),
 		service(APPLICATION_AUDIT_EXPORT, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => createApplicationAuditExporter(env, operations),
 		}),
 		service(APPLICATION_QUEUE_SERVICES, {
-			lifetime: 'application',
 			dependencies: [CACHE_TOKEN] as const,
 			create: (cache) =>
 				createApplicationQueueServices(invokeJob, {
@@ -302,7 +289,6 @@ export function createApplicationServices(
 			create: (cache) => cache,
 		}),
 		resourceService(APPLICATION_CACHE, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => ({
 				name: 'application.cache',
@@ -311,7 +297,6 @@ export function createApplicationServices(
 			}),
 		}),
 		resourceService(JOB_LOCK_TOKEN, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => ({
 				name: 'application.job-lock',
@@ -327,7 +312,6 @@ export function createApplicationServices(
 			}),
 		}),
 		resourceService(APPLICATION_QUEUE, {
-			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE_SERVICES, QUEUE_JOB_REGISTRY_TOKEN] as const,
 			create: (services, registry) => ({
 				name: 'application.queue',

@@ -18,7 +18,7 @@ import type { Application } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { CORE_WORKSPACE_SELECTION_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import {
-	aliasService,
+	executionService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
@@ -1126,8 +1126,6 @@ test('a declared service that fails to start is cleaned up before route assembly
 test('a consuming service shares the instance routes read and closes before it', async () => {
 	const token = createServiceToken<Readonly<{ label: string }>>('fixture.canonical');
 
-	const exposed = createServiceToken<Readonly<{ label: string }>>('fixture.exposed');
-
 	const opened: string[] = [];
 
 	const closed: string[] = [];
@@ -1138,7 +1136,7 @@ test('a consuming service shares the instance routes read and closes before it',
 		private readonly resource: Readonly<{ label: string }>;
 
 		constructor(services: ModuleServices) {
-			this.resource = services.resolve(exposed);
+			this.resource = services.resolve(token);
 			expect(consumed.has(this.resource)).toBe(true);
 		}
 
@@ -1169,9 +1167,8 @@ test('a consuming service shares the instance routes read and closes before it',
 						},
 					}),
 				}),
-				aliasService(exposed, token),
 				resourceService(createServiceToken<boolean>('fixture.consumer'), {
-					dependencies: [exposed, ENVIRONMENT_TOKEN],
+					dependencies: [token, ENVIRONMENT_TOKEN],
 					create: (resource, environment) => ({
 						name: 'fixture.consumer',
 						open() {
@@ -1226,10 +1223,10 @@ test('a consuming service shares the instance routes read and closes before it',
 	expect(closed).toEqual(['first', 'second']);
 });
 
-test('a boot takes only application-lifetime service declarations', async () => {
+test('a boot takes only the service declarations that the helpers make', async () => {
 	const { definition, root } = await fixture();
 
-	const token = createServiceToken<string>('fixture.execution');
+	const token = createServiceToken<string>('fixture.forged');
 
 	const boot = (providers: readonly ServiceDeclaration[]) =>
 		composeApplication(
@@ -1240,9 +1237,6 @@ test('a boot takes only application-lifetime service declarations', async () => 
 			{ root },
 		).boot();
 
-	await expect(
-		boot([service(token, { lifetime: 'execution', create: () => 'execution' })]),
-	).rejects.toThrow('application service "fixture.execution" must have application lifetime.');
 	await expect(boot([{ kind: 'value', token, value: 'forged' } as never])).rejects.toThrow(
 		'application providers are made by',
 	);
@@ -3211,8 +3205,7 @@ test('an application that cannot be handed over after its start is stopped', asy
 			environment: testDatabaseEnvironment(database),
 			testing: {
 				services: [
-					service(URL_TOKEN, {
-						lifetime: 'execution',
+					executionService(URL_TOKEN, {
 						create: () => () => 'https://example.test/',
 					}),
 				],

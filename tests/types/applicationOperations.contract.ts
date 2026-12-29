@@ -6,10 +6,10 @@ import {
 	type ExecutionOperations,
 	type ExecutionOperations as RootCapability,
 } from '#core/contracts/executionOperations';
-import { service } from '#core/contracts/services';
+import { executionService } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { conditionalJsonResponse, type JsonResponsePolicy } from '#core/http/conditionalResponse';
-import type { CommandScope, ExecutionTaskOutcome } from '#core/runtime/application';
+import type { CommandScope } from '#core/runtime/application';
 
 export function operationContracts(scope: CommandScope, policy: JsonResponsePolicy) {
 	const operations: ExecutionOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
@@ -40,10 +40,6 @@ export function operationContracts(scope: CommandScope, policy: JsonResponsePoli
 	operations.operation((child: CommandScope) => child);
 	// @ts-expect-error Explicit body payload must match the callback result.
 	operations.operation<string>(() => 7);
-	// @ts-expect-error Operation observes own body value; it is not a spawn subtree outcome.
-	const outcome: Promise<ExecutionTaskOutcome<number>> = operations.operation(() => 7);
-
-	void outcome;
 	// @ts-expect-error There is no operation timeout/detached/options overload.
 	operations.operation(() => 7, { detached: true });
 	// @ts-expect-error Capability does not expose universal resolution.
@@ -56,8 +52,7 @@ export function operationContracts(scope: CommandScope, policy: JsonResponsePoli
 	void widened;
 	const Dependency = createServiceToken<ExecutionOperations>('operations dependency');
 
-	service(Dependency, {
-		lifetime: 'execution',
+	executionService(Dependency, {
 		dependencies: [CORE_EXECUTION_OPERATIONS_TOKEN],
 		create: (capability) => capability,
 	});

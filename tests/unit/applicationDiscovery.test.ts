@@ -352,23 +352,11 @@ const PROVIDERS = `import { service } from ${source('core/contracts/services.ts'
 import { createServiceToken } from ${source('core/contracts/token.ts')};
 export default [service(createServiceToken('clock'), { create: () => 1 })];`;
 
-test('providers are service declarations, one or a list, with application lifetime', async () => {
+test('providers are service declarations, one or a list', async () => {
 	const root = await application({ 'src/providers/clock.ts': PROVIDERS });
 
 	expect(await values('providers', root)).toHaveLength(1);
 
-	const { service } = await import('#core/contracts/services');
-
-	const { createServiceToken } = await import('#core/contracts/token');
-
-	const scoped = service(createServiceToken<number>('per.execution'), {
-		lifetime: 'execution',
-		create: () => 1,
-	});
-
-	await expect(discover('providers', root, { register: { providers: [scoped] } })).rejects.toThrow(
-		'register.providers[0]: application service "per.execution" must have application lifetime.',
-	);
 	await expect(
 		discover('providers', root, { register: { providers: [{} as never] } }),
 	).rejects.toThrow('register.providers[0]: application providers are made by');

@@ -28,8 +28,6 @@ type NonPromisePayload<T> = unknown extends T
 		: never;
 
 interface ServiceOptions<T, D extends readonly AnyServiceToken[]> {
-	/** 'application' when omitted. */
-	readonly lifetime?: ServiceLifetime;
 	/** None when omitted. */
 	readonly dependencies?: D;
 	/** Async initialization yields T; PromiseLike<T> is not itself a service payload. */
@@ -39,6 +37,7 @@ interface ServiceOptions<T, D extends readonly AnyServiceToken[]> {
 interface FactoryServiceDeclaration extends DeclarationBrand {
 	readonly kind: 'factory';
 	readonly token: AnyServiceToken;
+	/** The database makes its sessions once for each execution; every other service is made once. */
 	readonly lifetime: ServiceLifetime;
 	readonly dependencies: readonly AnyServiceToken[];
 	/** Erased assembly signature; callers use the typed service helper. */
@@ -46,8 +45,6 @@ interface FactoryServiceDeclaration extends DeclarationBrand {
 }
 
 interface ResourceServiceOptions<T, D extends readonly AnyServiceToken[]> {
-	/** 'application' when omitted. */
-	readonly lifetime?: ServiceLifetime;
 	/** None when omitted. */
 	readonly dependencies?: D;
 	/** Assemble a resource-free descriptor; acquisition belongs in ResourceSpec.open. */
@@ -57,7 +54,6 @@ interface ResourceServiceOptions<T, D extends readonly AnyServiceToken[]> {
 interface ResourceServiceDeclaration extends DeclarationBrand {
 	readonly kind: 'resource';
 	readonly token: AnyServiceToken;
-	readonly lifetime: ServiceLifetime;
 	readonly dependencies: readonly AnyServiceToken[];
 	/** Erased assembly signature; callers use the typed resourceService helper. */
 	readonly create: (...dependencies: never[]) => unknown;
@@ -66,22 +62,12 @@ interface ResourceServiceDeclaration extends DeclarationBrand {
 interface ValueServiceDeclaration extends DeclarationBrand {
 	readonly kind: 'value';
 	readonly token: AnyServiceToken;
-	readonly lifetime: 'application';
 	/** Caller-owned service values are neither copied nor deep-frozen. */
 	readonly value: unknown;
 }
 
-interface AliasServiceDeclaration extends DeclarationBrand {
-	readonly kind: 'alias';
-	readonly token: AnyServiceToken;
-	readonly target: AnyServiceToken;
-}
-
 type ServiceDeclaration =
-	| FactoryServiceDeclaration
-	| ResourceServiceDeclaration
-	| ValueServiceDeclaration
-	| AliasServiceDeclaration;
+	FactoryServiceDeclaration | ResourceServiceDeclaration | ValueServiceDeclaration;
 
 /** Authenticate original helper output; copied/spread fields cannot forge this identity. */
 function isServiceDeclaration(value: unknown): value is ServiceDeclaration {
@@ -138,19 +124,14 @@ function assertServicePayload(value: unknown): void {
 	}
 }
 
-function service<T, const D extends readonly AnyServiceToken[] = readonly []>(
-	token: ServiceToken<T> & NonPromisePayload<T>,
-	options: ServiceOptions<T, D>,
-): FactoryServiceDeclaration {
-	assertServiceToken(token);
+/** The frozen dependency tuple of a declaration, checked together with its factory. */
+function declaredDependencies(options: {
+	readonly dependencies?: readonly AnyServiceToken[];
+	readonly create: unknown;
+}): readonly AnyServiceToken[] {
+	const { dependencies = [], create } = options;
 
-	const { lifetime = 'application', dependencies = [] } = options;
-
-	if (lifetime !== 'application' && lifetime !== 'execution') {
-		throw new TypeError('Unsupported service lifetime declaration.');
-	}
-
-	if (!Array.isArray(dependencies) || typeof options.create !== 'function') {
+	if (!Array.isArray(dependencies) || typeof create !== 'function') {
 		throw new TypeError('Services must declare a dependency tuple and factory.');
 	}
 
@@ -158,13 +139,31 @@ function service<T, const D extends readonly AnyServiceToken[] = readonly []>(
 		assertServiceToken(dependency);
 	}
 
+	return Object.freeze([...dependencies]);
+}
+
+/** A service made once, when the application starts. */
+function service<T, const D extends readonly AnyServiceToken[] = readonly []>(
+	token: ServiceToken<T> & NonPromisePayload<T>,
+	options: ServiceOptions<T, D>,
+): FactoryServiceDeclaration {
+	assertServiceToken(token);
+
 	return declaration({
 		kind: 'factory',
 		token,
-		lifetime,
-		dependencies: Object.freeze([...dependencies]),
+		lifetime: 'application',
+		dependencies: declaredDependencies(options),
 		create: options.create,
 	});
+}
+
+/** Internal: a service made again for each execution, before its body runs. */
+function executionService<T, const D extends readonly AnyServiceToken[] = readonly []>(
+	token: ServiceToken<T> & NonPromisePayload<T>,
+	options: ServiceOptions<T, D>,
+): FactoryServiceDeclaration {
+	return declaration({ ...service(token, options), lifetime: 'execution' });
 }
 
 function valueService<T>(
@@ -177,7 +176,6 @@ function valueService<T>(
 	return declaration({
 		kind: 'value',
 		token,
-		lifetime: 'application',
 		value,
 	});
 }
@@ -188,45 +186,15 @@ function resourceService<T, const D extends readonly AnyServiceToken[] = readonl
 ): ResourceServiceDeclaration {
 	assertServiceToken(token);
 
-	const { lifetime = 'application', dependencies = [] } = options;
-
-	if (lifetime !== 'application' && lifetime !== 'execution') {
-		throw new TypeError('Unsupported resource service lifetime declaration.');
-	}
-
-	if (!Array.isArray(dependencies) || typeof options.create !== 'function') {
-		throw new TypeError('Resource services must declare a dependency tuple and factory.');
-	}
-
-	for (const dependency of dependencies) {
-		assertServiceToken(dependency);
-	}
-
 	return declaration({
 		kind: 'resource',
 		token,
-		lifetime,
-		dependencies: Object.freeze([...dependencies]),
+		dependencies: declaredDependencies(options),
 		create: options.create,
 	});
 }
 
-function aliasService<T>(
-	aliasToken: ServiceToken<T> & NonPromisePayload<T>,
-	targetToken: ServiceToken<NoInfer<T>>,
-): AliasServiceDeclaration {
-	assertServiceToken(aliasToken);
-	assertServiceToken(targetToken);
-
-	return declaration({
-		kind: 'alias',
-		token: aliasToken,
-		target: targetToken,
-	});
-}
-
 export type {
-	AliasServiceDeclaration,
 	DependencyValues,
 	FactoryServiceDeclaration,
 	NonPromisePayload,
@@ -238,8 +206,8 @@ export type {
 	ValueServiceDeclaration,
 };
 export {
-	aliasService,
 	assertServicePayload,
+	executionService,
 	isServiceDeclaration,
 	resourceService,
 	service,

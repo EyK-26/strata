@@ -34,7 +34,6 @@ export async function withPolicyPersistence<T>(
 		services: declarations,
 		overrides: [
 			resourceService(pool.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: pool.dependencies,
 				create: () => ({
 					name: 'policy-sql-fixture',

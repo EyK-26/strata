@@ -73,7 +73,6 @@ async function withCacheOutbox<T>(
 					],
 					services: [
 						service(intent, {
-							lifetime: 'application',
 							dependencies: [binding.token] as const,
 							create: (outbox) => async (publication) => {
 								if (options.reject?.(publication.row)) {
@@ -89,7 +88,6 @@ async function withCacheOutbox<T>(
 							},
 						}),
 						service(observed, {
-							lifetime: 'application',
 							dependencies: [] as const,
 							create: () => () => {
 								options.hooks?.();

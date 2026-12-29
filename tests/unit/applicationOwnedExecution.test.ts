@@ -10,7 +10,7 @@ import {
 	type OwnedExecution,
 	type OwnedInvocation,
 } from '#core/contracts/executionOwnership';
-import { aliasService, service, valueService } from '#core/contracts/services';
+import { service, valueService } from '#core/contracts/services';
 import { createServiceToken, eraseServiceToken, serviceTokenName } from '#core/contracts/token';
 import { createApplication } from '#core/runtime/application';
 
@@ -53,9 +53,7 @@ function failures(error: unknown, expected: readonly unknown[]) {
 	});
 }
 
-test('owned execution token is reserved and aliases preserve exact implicit execution identity', async () => {
-	const Alias = createServiceToken<OwnedExecution>('owned alias');
-
+test('owned execution token is reserved, belongs to one run and is captured by no application service', async () => {
 	const Captive = createServiceToken<OwnedExecution>('captive owned');
 
 	const SameLabel = createServiceToken<OwnedExecution>(
@@ -91,10 +89,8 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 				},
 			],
 			services: [
-				aliasService(Alias, CORE_EXECUTION_OWNERSHIP_TOKEN),
 				service(Captive, {
-					lifetime: 'application',
-					dependencies: [Alias],
+					dependencies: [CORE_EXECUTION_OWNERSHIP_TOKEN],
 					create(value) {
 						effects++;
 
@@ -106,11 +102,7 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 	]) {
 		const result = attempt(() => createApplication(definition));
 
-		assert.equal(
-			result.ok,
-			false,
-			'reserved owned authority and captive aliases fail before effects',
-		);
+		assert.equal(result.ok, false, 'reserved owned authority and its capture fail before effects');
 
 		if (!result.ok) {
 			code(
@@ -132,28 +124,20 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 	assert.equal(effects, 0);
 	const app = createApplication({
 		providers: [],
-		services: [aliasService(Alias, CORE_EXECUTION_OWNERSHIP_TOKEN), valueService(SameLabel, fake)],
+		services: [valueService(SameLabel, fake)],
 	});
 
 	await app.start();
 	const resolved: OwnedExecution[] = [];
 
-	const aliases: boolean[] = [];
-
 	try {
 		for (let index = 0; index < 2; index++) {
 			await app.run((scope) => {
-				const value = scope.resolve(Alias);
-
-				resolved.push(value);
-				aliases.push(
-					value === scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN) &&
-						scope.resolve(SameLabel) === fake,
-				);
+				resolved.push(scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN));
+				assert.equal(scope.resolve(SameLabel), fake);
 			});
 		}
 
-		assert.deepEqual(aliases, [true, true]);
 		assert.notEqual(
 			resolved[0],
 			resolved[1],
@@ -730,7 +714,7 @@ test('ignored owned acquisition remains joined and retained descendant ownership
 	}
 });
 
-test('owned membership follows actual active descendants and rejects captured outer branches and other runs', async () => {
+test('owned membership follows actual active descendants and rejects siblings and other runs', async () => {
 	const entered = deferred();
 
 	const release = deferred();
@@ -788,15 +772,16 @@ test('owned membership follows actual active descendants and rejects captured ou
 				await release.promise;
 				descendant = attempt(task.assertWithin);
 			});
-			void root.spawn(async () => {
-				await release.promise;
-				unrelated = attempt(task.assertWithin);
-			});
 			entered.resolve();
 			await releaseBoundary.promise;
 			boundaryBodyEnded.resolve();
 
 			return 7;
+		});
+
+		void operations.operation(async () => {
+			await release.promise;
+			unrelated = attempt(boundary.assertWithin);
 		});
 
 		return joined;
@@ -870,11 +855,7 @@ test('owned membership follows actual active descendants and rejects captured ou
 			true,
 			'live descendant remains inside boundary after boundary callback body returns',
 		);
-		assert.equal(
-			unrelated?.ok,
-			false,
-			'captured outer spawn is not adopted into the owned boundary',
-		);
+		assert.equal(unrelated?.ok, false, 'a sibling task is not adopted into the owned boundary');
 		assert.equal(crossRun?.ok, false);
 
 		if (unrelated && !unrelated.ok) {

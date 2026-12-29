@@ -67,7 +67,6 @@ export function createDatabaseReadinessBindings(
 
 	return Object.freeze([
 		resourceService(ready, {
-			lifetime: 'application',
 			dependencies: [DATABASE_MANAGER_TOKEN] as const,
 			create: (manager) => ({
 				name: 'database.readiness',

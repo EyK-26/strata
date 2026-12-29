@@ -162,7 +162,6 @@ function fixture(
 		services: bindings,
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'synthetic ORM native protocol',

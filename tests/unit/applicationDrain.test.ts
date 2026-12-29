@@ -1,7 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { service } from '#core/contracts/services';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { executionService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createApplication } from '#core/runtime/application';
 
@@ -30,19 +32,12 @@ test('normal stop closes new admission but admitted requests and their joined ch
 		entered.resolve();
 		await release.promise;
 		assert.equal(
-			scope.signal.aborted,
+			scope.context.signal.aborted,
 			false,
 			'normal producer stop must not cancel admitted bookkeeping',
 		);
-		const child = await scope.spawn((nested) => {
-			assert.equal(nested.signal, scope.signal);
 
-			return 42;
-		});
-
-		assert.deepEqual(child, { ok: true, value: 42 });
-
-		return child;
+		return scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN).operation(() => 42);
 	});
 
 	void work.catch(() => {});
@@ -62,7 +57,7 @@ test('normal stop closes new admission but admitted requests and their joined ch
 		assert.equal(Reflect.get(admissionError, 'code'), 'APPLICATION_NOT_READY');
 		await pending(stop);
 		release.resolve();
-		assert.deepEqual(await bounded(work, 'admitted drain'), { ok: true, value: 42 });
+		assert.equal(await bounded(work, 'admitted drain'), 42);
 		assert.equal((await bounded(stop, 'normal shutdown')).successful, true);
 	} finally {
 		release.resolve();
@@ -97,7 +92,7 @@ test('a request that runs while the application stops may start work the stop th
 			async (scope) => {
 				started.resolve();
 				await release.promise;
-				assert.equal(scope.signal.aborted, false);
+				assert.equal(scope.context.signal.aborted, false);
 
 				return 42;
 			},
@@ -162,8 +157,7 @@ test('stop before the actual body still cancels an unfinished execution initiali
 	const app = createApplication({
 		providers: [],
 		services: [
-			service(Token, {
-				lifetime: 'execution',
+			executionService(Token, {
 				dependencies: [],
 				create: async () => {
 					entered.resolve();
@@ -210,7 +204,7 @@ test('the hard cleanup deadline still cancels an admitted execution', async () =
 
 	await app.start();
 	const work = app.run({ kind: 'request' }, async (scope) => {
-		signal = scope.signal;
+		signal = scope.context.signal;
 		entered.resolve();
 		await release.promise;
 	});
@@ -241,24 +235,21 @@ test('external cancellation during normal drain retains its exact reason and blo
 
 	const reason = new Error('client cancelled during drain');
 
-	let childEntered = false;
-
 	const app = createApplication({ providers: [] });
 
 	await app.start();
 	const work = app.run({ kind: 'request', signal: external.signal }, async (scope) => {
 		entered.resolve();
 		await release.promise;
-		assert.equal(scope.signal.reason, reason);
-		const child = await scope.spawn(() => {
-			childEntered = true;
-		});
-
-		assert.equal(child.ok, false);
-
-		if (!child.ok) {
-			assert.equal(child.error, reason);
-		}
+		assert.equal(scope.context.signal.reason, reason);
+		assert.equal(
+			await rejected(
+				scope
+					.resolve(CORE_EXECUTION_OPERATIONS_TOKEN)
+					.operation(() => assert.fail('child entered')),
+			),
+			reason,
+		);
 	});
 
 	void work.catch(() => {});
@@ -268,8 +259,7 @@ test('external cancellation during normal drain retains its exact reason and blo
 
 		external.abort(reason);
 		release.resolve();
-		await work.catch((error) => assert.equal(error, reason));
-		assert.equal(childEntered, false);
+		await work;
 		assert.equal((await bounded(stop, 'cancelled drain')).successful, true);
 	} finally {
 		release.resolve();
@@ -299,8 +289,8 @@ test('an explicitly supplied producer signal remains an independent caller cance
 	const work = app.run({ kind: 'request', signal: producerSignal }, async (scope) => {
 		entered.resolve();
 		await release.promise;
-		assert.equal(scope.signal.aborted, true);
-		assert.equal(scope.signal.reason, producerSignal.reason);
+		assert.equal(scope.context.signal.aborted, true);
+		assert.equal(scope.context.signal.reason, producerSignal.reason);
 	});
 
 	void work.catch(() => {});
@@ -315,5 +305,99 @@ test('an explicitly supplied producer signal remains an independent caller cance
 		release.resolve();
 		await work.catch(() => {});
 		await app.stop();
+	}
+});
+
+for (const kind of ['request', 'command'] as const) {
+	test(`work after the commit of a ${kind} ${kind === 'request' ? 'keeps its time while the application stops' : 'is told that the application stops'}`, async () => {
+		const committed = deferred();
+
+		const release = deferred();
+
+		const app = createApplication({
+			providers: [],
+			shutdownTimeoutMs: 200,
+			postCommitTimeoutMs: 60_000,
+		});
+
+		let signal!: AbortSignal;
+
+		await app.start();
+		const work = app.run({ kind }, (scope) =>
+			scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(async () => {
+				signal = scope.context.signal;
+				committed.resolve();
+				await release.promise;
+				assert.equal(
+					await scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN).operation(() => 7),
+					7,
+					'work after a commit starts tasks while the application stops',
+				);
+			}),
+		);
+
+		void work.catch(() => {});
+		try {
+			await bounded(committed.promise);
+			const stop = app.stop();
+
+			assert.equal(signal.aborted, kind === 'command');
+			await pending(work);
+			await pending(stop);
+
+			if (kind === 'request') {
+				release.resolve();
+				await bounded(work);
+				assert.equal((await bounded(stop)).successful, true);
+
+				return;
+			}
+
+			const reason = signal.reason;
+
+			release.resolve();
+			assert.equal(await rejected(work), reason);
+			assert.equal((await bounded(stop)).successful, true);
+		} finally {
+			release.resolve();
+			await work.catch(() => {});
+			await app.stop();
+		}
+	});
+}
+
+test('the cleanup deadline of a stop ends the time of work after a commit', async () => {
+	const committed = deferred();
+
+	const release = deferred();
+
+	const app = createApplication({
+		providers: [],
+		shutdownTimeoutMs: 20,
+		postCommitTimeoutMs: 60_000,
+	});
+
+	let signal!: AbortSignal;
+
+	await app.start();
+	const work = app.run({ kind: 'request' }, (scope) =>
+		scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(async () => {
+			signal = scope.context.signal;
+			committed.resolve();
+			await release.promise;
+		}),
+	);
+
+	try {
+		await bounded(committed.promise);
+		assert.equal((await bounded(app.stop())).timedOut, true);
+		assert.equal(Reflect.get(signal.reason, 'code'), 'APPLICATION_CLEANUP_DEADLINE');
+		await pending(work);
+		release.resolve();
+		await bounded(work);
+		assert.equal((await bounded(app.completion)).successful, true);
+	} finally {
+		release.resolve();
+		await bounded(app.completion);
 	}
 });

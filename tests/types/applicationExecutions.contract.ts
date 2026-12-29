@@ -3,15 +3,14 @@ import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
 	type ExecutionContext,
 } from '#core/contracts/executionContext';
-import { service } from '#core/contracts/services';
+import { executionService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import type { Application, CommandScope, ExecutionEnvelope } from '#core/runtime/application';
 
 export function executionContracts(app: Application, scope: CommandScope) {
 	const Count = createServiceToken<number>('execution value');
 
-	service(Count, {
-		lifetime: 'execution',
+	executionService(Count, {
 		dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
 		create: (context) => context.executionId.length,
 	});
@@ -56,8 +55,7 @@ export function executionContracts(app: Application, scope: CommandScope) {
 	const wrong: number = scope.resolve(CORE_EXECUTION_CONTEXT_TOKEN);
 
 	void wrong;
-	service(Count, {
-		lifetime: 'execution',
+	executionService(Count, {
 		dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
 		// @ts-expect-error Explicit dependencies retain the context argument type.
 		create: (value: number) => value,

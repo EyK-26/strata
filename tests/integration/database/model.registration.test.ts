@@ -77,7 +77,6 @@ describe('model registration and observer contracts', () => {
 		) => [
 			valueService(Before, { creating: () => hooks.push('before-prepared') }),
 			service(Prepared, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => {
 					const attempt = ++attempts;

@@ -21,8 +21,5 @@ export const WORKSPACES_TOKEN = createServiceToken<WorkspaceService>('applicatio
 export const ENVIRONMENT_TOKEN =
 	createServiceToken<Readonly<Record<string, string | undefined>>>('application.environment');
 
-/** `services.billing`, with whether it is on and the webhook secret. */
-export const BILLING_TOKEN =
-	createServiceToken<Readonly<BillingService & { enabled: boolean; stripeSecret: string }>>(
-		'application.billing',
-	);
+/** `services.billing`. */
+export const BILLING_TOKEN = createServiceToken<BillingService>('application.billing');

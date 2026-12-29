@@ -255,17 +255,14 @@ test('unconfirmed dependent close retains its backing provider while unrelated c
 		providers: [],
 		services: [
 			resourceService(createServiceToken<string>('C'), {
-				lifetime: 'application',
 				dependencies: [],
 				create: held('C'),
 			}),
 			resourceService(backing, {
-				lifetime: 'application',
 				dependencies: [],
 				create: held('B'),
 			}),
 			resourceService(createServiceToken<string>('A'), {
-				lifetime: 'application',
 				dependencies: [backing],
 				create: held('A', {
 					close() {

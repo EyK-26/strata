@@ -147,7 +147,6 @@ async function withBoundDatabase<T>(
 			fixture.connection || fixture.observe
 				? [
 						resourceService(resource.token as ServiceToken<RawPool>, {
-							lifetime: 'application',
 							dependencies: resource.dependencies,
 							create: (...dependencies) => {
 								const connection = fixture.connection;

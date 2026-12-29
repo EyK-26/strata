@@ -198,7 +198,6 @@ test('noncallable declared effect services reject before native pools or model c
 				item.kind === 'resource'
 					? [
 							resourceService(item.token as ServiceToken<RawPool>, {
-								lifetime: 'application',
 								dependencies: item.dependencies,
 								create: (...dependencies) => {
 									const descriptor = item.create(

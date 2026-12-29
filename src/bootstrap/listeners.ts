@@ -106,7 +106,6 @@ export function defineModelListener<R extends object, K extends keyof R & string
 		const token = createServiceToken<typeof handler>(name);
 
 		declaration = service(token, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => handler,
 		});
@@ -117,7 +116,6 @@ export function defineModelListener<R extends object, K extends keyof R & string
 		const token = createServiceToken<typeof handler>(name);
 
 		declaration = service(token, {
-			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => handler,
 		});
@@ -185,7 +183,6 @@ export function defineObserver<C extends AnyModelClass>(
 		modelEffects: Object.freeze([modelObserverEffects(model, token)]),
 		services: Object.freeze([
 			service(token, {
-				lifetime: 'application',
 				dependencies: [LISTENER_SERVICES_TOKEN] as const,
 				create: (services) => observing(observer, services),
 			}),
@@ -224,7 +221,6 @@ export function defineEventListener(
 		modelEffects: Object.freeze([]),
 		services: Object.freeze([
 			resourceService(token, {
-				lifetime: 'application',
 				dependencies: [LISTENABLE_EVENT_BUS_TOKEN, LISTENER_SERVICES_TOKEN] as const,
 				create: (bus, services) => {
 					const active = new Set<Promise<void>>();

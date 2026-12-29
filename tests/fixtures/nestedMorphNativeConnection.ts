@@ -59,7 +59,6 @@ export async function withIsolatedBoundDatabase<T>(
 		.map((item) => {
 			if (item.kind !== 'resource') throw Error('Expected a canonical pool resource');
 			return resourceService(item.token as ServiceToken<NativePool>, {
-				lifetime: 'application',
 				dependencies: item.dependencies,
 				create: (...dependencies) => {
 					const descriptor = item.create(...(dependencies as never[])) as ResourceSpec<NativePool>;

@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import { resourceService, service, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createApplication, type OpenOutcome, type ProviderScope } from '#core/runtime/application';
 
@@ -13,14 +13,12 @@ import {
 	resource,
 } from '../fixtures/applicationOwnershipSupport';
 
-test('managed services initialize once before providers and share aliases and execution values', async () => {
+test('managed services initialize once before providers and share their value with executions', async () => {
 	const events: string[] = [];
 
 	const A = createServiceToken<string>('A');
 
 	const B = createServiceToken<string>('B');
-
-	const Alias = createServiceToken<string>('alias');
 
 	const Empty = createServiceToken<undefined>('empty');
 
@@ -29,12 +27,10 @@ test('managed services initialize once before providers and share aliases and ex
 	const app = createApplication({
 		services: [
 			resourceService(A, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => resource('A', events),
 			}),
 			resourceService(B, {
-				lifetime: 'application',
 				dependencies: [A],
 				create(a) {
 					assert.equal(a, 'A');
@@ -42,9 +38,7 @@ test('managed services initialize once before providers and share aliases and ex
 					return resource('B', events);
 				},
 			}),
-			aliasService(Alias, B),
 			resourceService(Empty, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'empty',
@@ -56,7 +50,6 @@ test('managed services initialize once before providers and share aliases and ex
 				}),
 			}),
 			service(Caller, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					close() {
@@ -69,7 +62,7 @@ test('managed services initialize once before providers and share aliases and ex
 			{
 				name: 'provider',
 				async setup(scope) {
-					assert.equal(scope.resolve(Alias), 'B');
+					assert.equal(scope.resolve(B), 'B');
 					assert.equal(scope.resolve(Empty), undefined);
 					assert.deepEqual(
 						events,
@@ -84,7 +77,7 @@ test('managed services initialize once before providers and share aliases and ex
 
 	await app.start();
 	await app.run((scope) => {
-		assert.equal(scope.resolve(B), scope.resolve(Alias));
+		assert.equal(scope.resolve(B), 'B');
 		assert.equal(scope.resolve(Empty), undefined);
 		assert.equal(typeof scope.resolve(Caller).close, 'function');
 	});
@@ -92,7 +85,7 @@ test('managed services initialize once before providers and share aliases and ex
 	assert.equal(
 		events.filter((event) => event === 'B.open').length,
 		1,
-		'alias does not reacquire managed resource',
+		'an execution does not reacquire a managed resource',
 	);
 	assert.deepEqual(
 		events.filter((event) => event.endsWith('.close')),
@@ -101,16 +94,12 @@ test('managed services initialize once before providers and share aliases and ex
 	);
 });
 
-test('final managed overrides and alias overrides determine acquisition and retention', async () => {
+test('final managed overrides determine acquisition and retention', async () => {
 	const events: string[] = [];
 
 	const A = createServiceToken<string>('A');
 
 	const B = createServiceToken<string>('B');
-
-	const First = createServiceToken<string>('first alias');
-
-	const Second = createServiceToken<string>('second alias');
 
 	const Dependent = createServiceToken<string>('dependent');
 
@@ -120,18 +109,14 @@ test('final managed overrides and alias overrides determine acquisition and rete
 		providers: [],
 		services: [
 			resourceService(A, {
-				lifetime: 'application',
 				dependencies: [],
 				create() {
 					assert.fail('replaced descriptor must never construct');
 				},
 			}),
 			valueService(B, 'old B'),
-			aliasService(First, A),
-			aliasService(Second, A),
 			resourceService(Dependent, {
-				lifetime: 'application',
-				dependencies: [First],
+				dependencies: [B],
 				create(value) {
 					assert.equal(value, 'B');
 
@@ -147,22 +132,16 @@ test('final managed overrides and alias overrides determine acquisition and rete
 		overrides: [
 			valueService(A, 'replacement A'),
 			resourceService(B, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => resource('B', events),
 			}),
-			aliasService(First, B),
 		],
 	});
 
 	await app.start();
 	await app.run((scope) => {
-		assert.equal(scope.resolve(First), 'B');
-		assert.equal(
-			scope.resolve(Second),
-			'replacement A',
-			'alias override changes only its final node',
-		);
+		assert.equal(scope.resolve(B), 'B');
+		assert.equal(scope.resolve(A), 'replacement A');
 	});
 	const done = await bounded(app.stop());
 
@@ -170,97 +149,14 @@ test('final managed overrides and alias overrides determine acquisition and rete
 	assert.equal(
 		events.includes('B.close'),
 		false,
-		'final alias override retains its managed target',
+		'a dependent that did not close retains the override it uses',
 	);
 	assert.deepEqual([...done.snapshot.retainedResources].sort(), ['B', 'dependent']);
 	assert.ok(done.snapshot.errors.some((entry) => entry.error === marker));
 });
 
-test('managed graphs reject final captive alias paths and unsupported lifetimes before effects', () => {
-	let effects = 0;
-
-	const A = createServiceToken<string>('A');
-
-	const Alias = createServiceToken<string>('alias');
-
-	const Pure = createServiceToken<string>('pure');
-
-	const Managed = createServiceToken<string>('managed');
-
-	assert.throws(
-		() =>
-			createApplication({
-				providers: [
-					{
-						name: 'provider',
-						setup() {
-							effects++;
-						},
-					},
-				],
-				services: [
-					valueService(A, 'original'),
-					aliasService(Alias, A),
-					service(Pure, {
-						lifetime: 'application',
-						dependencies: [Alias],
-						create(value) {
-							effects++;
-
-							return value;
-						},
-					}),
-					resourceService(Managed, {
-						lifetime: 'application',
-						dependencies: [Pure],
-						create() {
-							effects++;
-
-							return resource('managed', []);
-						},
-					}),
-				],
-				overrides: [
-					service(A, {
-						lifetime: 'execution',
-						dependencies: [],
-						create() {
-							effects++;
-
-							return 'execution';
-						},
-					}),
-				],
-			}),
-		(error: unknown) => {
-			assert.ok(error instanceof Error);
-			assert.equal(
-				Reflect.get(error, 'code'),
-				'SERVICE_GRAPH_CAPTIVE_DEPENDENCY',
-				'final managed captive diagnostic',
-			);
-
-			return true;
-		},
-	);
-	assert.throws(
-		() =>
-			resourceService(A, {
-				lifetime: 'task' as never,
-				dependencies: [],
-				create() {
-					effects++;
-
-					return resource('A', []);
-				},
-			}),
-		/Unsupported resource service lifetime declaration/,
-	);
-	assert.equal(effects, 0, 'managed graph failures happen before every effect');
-});
-
 for (const mode of ['unknown-open', 'failed-close'] as const) {
-	test(`managed ${mode} retains backing through pure factories and aliases while independent resources close`, async () => {
+	test(`managed ${mode} retains backing through pure factories while independent resources close`, async () => {
 		const events: string[] = [];
 
 		const marker = Symbol(mode);
@@ -268,8 +164,6 @@ for (const mode of ['unknown-open', 'failed-close'] as const) {
 		const A = createServiceToken<string>('A');
 
 		const Pure = createServiceToken<string>('pure');
-
-		const Alias = createServiceToken<string>('alias');
 
 		const B = createServiceToken<string>('B');
 
@@ -279,20 +173,16 @@ for (const mode of ['unknown-open', 'failed-close'] as const) {
 			providers: [],
 			services: [
 				resourceService(A, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('A', events),
 				}),
-				service(Pure, { lifetime: 'application', dependencies: [A], create: (a) => a }),
-				aliasService(Alias, Pure),
+				service(Pure, { dependencies: [A], create: (a) => a }),
 				resourceService(C, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('C', events),
 				}),
 				resourceService(B, {
-					lifetime: 'application',
-					dependencies: [Alias],
+					dependencies: [Pure],
 					create: () =>
 						resource(
 							'B',
@@ -376,12 +266,10 @@ for (const owner of ['provider', 'transport'] as const) {
 			transports: owner === 'transport' ? [definition] : [],
 			services: [
 				resourceService(A, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('A', events),
 				}),
 				resourceService(Unresolved, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('unresolved', events),
 				}),
@@ -417,7 +305,6 @@ test('managed identity survives equal token provider and resource labels across 
 		createApplication({
 			services: [A, B].map((token, index) =>
 				resourceService(token, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => ({
 						name: 'same',
@@ -524,7 +411,6 @@ test('managed pending cancellation retains actual open and converges on a late p
 		shutdownTimeoutMs: 15,
 		services: [
 			resourceService(A, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () =>
 					resource('A', events, {
@@ -536,7 +422,6 @@ test('managed pending cancellation retains actual open and converges on a late p
 					}),
 			}),
 			resourceService(B, {
-				lifetime: 'application',
 				dependencies: [A],
 				create: () =>
 					resource('B', events, {
@@ -642,12 +527,10 @@ for (const mode of ['not-acquired', 'cleaned', 'unknown', 'raw', 'malformed'] as
 			providers: [],
 			services: [
 				resourceService(A, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('backing', events),
 				}),
 				resourceService(B, {
-					lifetime: 'application',
 					dependencies: [A],
 					create: () => ({
 						name: 'dependent',
@@ -729,12 +612,10 @@ for (const mode of ['throws', 'invalid-spec', 'cancels', 'reflection-cancels'] a
 			providers: [],
 			services: [
 				resourceService(A, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('backing', events),
 				}),
 				resourceService(B, {
-					lifetime: 'application',
 					dependencies: [A],
 					create() {
 						if (mode === 'throws') {
@@ -827,12 +708,10 @@ test('managed payload rejection captures original handle before Promise assimila
 	const app = createApplication({
 		services: [
 			resourceService(A, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => resource('backing', events),
 			}),
 			resourceService(B, {
-				lifetime: 'application',
 				dependencies: [A],
 				create: () => ({
 					name: 'hostile',
@@ -894,12 +773,10 @@ for (const failedClose of [false, true]) {
 			providers: [],
 			services: [
 				resourceService(A, {
-					lifetime: 'application',
 					dependencies: [],
 					create: () => resource('backing', events),
 				}),
 				resourceService(B, {
-					lifetime: 'application',
 					dependencies: [A],
 					create: () =>
 						resource('dependent', events, {
@@ -966,29 +843,21 @@ test('managed helper authenticity and malformed graphs reject before descriptor 
 	};
 
 	for (const options of [
-		{ lifetime: 'application', dependencies: {}, create },
-		{ lifetime: 'application', dependencies: [], create: null },
-		{ lifetime: 'application', dependencies: [{}], create },
+		{ dependencies: {}, create },
+		{ dependencies: [], create: null },
+		{ dependencies: [{}], create },
 	]) {
 		assert.throws(() => resourceService(A, options as never), TypeError);
 	}
 
-	const declaration = resourceService(A, { lifetime: 'application', dependencies: [], create });
+	const declaration = resourceService(A, { dependencies: [], create });
 
 	assert.equal(Object.isFrozen(declaration), true);
 	assert.equal(Object.isFrozen(declaration.dependencies), true);
 	for (const [declarations, code] of [
 		[[{ ...declaration }], 'SERVICE_GRAPH_INVALID_DECLARATION'],
-		[[{ ...declaration, lifetime: 'task' }], 'SERVICE_GRAPH_INVALID_LIFETIME'],
-		[[{ ...declaration, lifetime: 'execution' }], 'SERVICE_GRAPH_INVALID_DECLARATION'],
-		[
-			[resourceService(A, { lifetime: 'application', dependencies: [Missing], create })],
-			'SERVICE_GRAPH_MISSING_DEPENDENCY',
-		],
-		[
-			[resourceService(A, { lifetime: 'application', dependencies: [A], create })],
-			'SERVICE_GRAPH_CYCLE',
-		],
+		[[resourceService(A, { dependencies: [Missing], create })], 'SERVICE_GRAPH_MISSING_DEPENDENCY'],
+		[[resourceService(A, { dependencies: [A], create })], 'SERVICE_GRAPH_CYCLE'],
 	] as const) {
 		assert.throws(
 			() =>
@@ -1044,7 +913,6 @@ test('managed payload reflection cancellation preserves captured handle without 
 	app = createApplication({
 		services: [
 			resourceService(Token, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'reflection',

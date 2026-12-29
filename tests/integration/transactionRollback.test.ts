@@ -120,7 +120,6 @@ async function fixture(
 		services,
 		overrides: [
 			resourceService(declaration.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: declaration.dependencies,
 				create: () => ({
 					name: 'rollback-sql-fixture',

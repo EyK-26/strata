@@ -223,7 +223,7 @@ test('model listeners attach to model writes after commit', async () => {
 
 	const { withBoundDatabase } = await import('../helpers/boundTableHarness');
 
-	const { service } = await import('#core/contracts/services');
+	const { executionService } = await import('#core/contracts/services');
 
 	const { createServiceToken } = await import('#core/contracts/token');
 
@@ -287,8 +287,7 @@ test('model listeners attach to model writes after commit', async () => {
 					modelEffects: listeners.flatMap((listener) => listener.modelEffects),
 				},
 				services: [
-					service(executionId, {
-						lifetime: 'execution',
+					executionService(executionId, {
 						dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
 						create: (context) => context.executionId,
 					}),

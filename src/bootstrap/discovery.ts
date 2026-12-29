@@ -10,7 +10,6 @@ import { pathToFileURL } from 'node:url';
 import { isPolicyClass, type PolicyClass, policyResourceName } from '#core/auth/policy';
 import { isServiceDeclaration, type ServiceDeclaration } from '#core/contracts/services';
 import type { ServiceResolver } from '#core/contracts/token';
-import { serviceTokenName } from '#core/contracts/token';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { isModelClass } from '#core/database/modelAuthoring';
 import type { DurableListener } from '#core/events/outbox/index';
@@ -153,19 +152,11 @@ function isObject<T>(value: unknown): value is T {
 
 /** One entry of `src/providers` or of a module's `providers`. */
 function applicationService(value: unknown): ServiceDeclaration {
-	const declaration = accepted(
+	return accepted(
 		value,
 		isServiceDeclaration,
 		'application providers are made by service, resourceService or valueService.',
 	);
-
-	if ('lifetime' in declaration && declaration.lifetime === 'execution') {
-		throw new TypeError(
-			`application service "${serviceTokenName(declaration.token)}" must have application lifetime.`,
-		);
-	}
-
-	return declaration;
 }
 
 /** Module exports are external data: each field is read as `unknown` before it is checked. */

@@ -101,7 +101,6 @@ test('failed setup skips all boot hooks and cleans graph-owned resources', async
 				name: 'owner',
 				services: [
 					resourceService(token, {
-						lifetime: 'application',
 						dependencies: [],
 						create: () => ({
 							name: 'resource',

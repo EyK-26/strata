@@ -5,7 +5,7 @@ import { SQL } from 'bun';
 
 import { defineDurableListener } from '#bootstrap/listeners';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
-import { service } from '#core/contracts/services';
+import { executionService, service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { modelEffects, type TransactionalModelListener } from '#core/database/definitions';
@@ -106,13 +106,11 @@ test('BP outbox automatic transactional publication is acyclic and idle worker s
 			providers: [],
 			services: [
 				...bindings.services,
-				service(ownerKind, {
-					lifetime: 'execution',
+				executionService(ownerKind, {
 					dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
 					create: (context) => context.kind,
 				}),
 				service(listenerToken, {
-					lifetime: 'application',
 					dependencies: [bindings.token] as const,
 					create: (outbox) => async (publication) => {
 						await outbox.publish(publication.session, 'notes.created', publication.row, {
@@ -570,7 +568,6 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 			],
 			overrides: resources.map((resource) =>
 				resourceService(resource.token as ServiceToken<RawPool>, {
-					lifetime: 'application',
 					dependencies: resource.dependencies,
 					create: (...dependencies) => {
 						const original = resource.create(...(dependencies as never[])) as ResourceSpec<RawPool>;

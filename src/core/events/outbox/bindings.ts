@@ -25,7 +25,6 @@ function createSqlOutboxBindings({
 	const token = createServiceToken<SqlOutbox>('core.outbox.coordinator');
 
 	const declaration = service(token, {
-		lifetime: 'application',
 		dependencies: [DATABASE_OWNERSHIP_TOKEN] as const,
 		create: (ownership) => {
 			const ownerOf = (name: string, run: PersistenceInvocation) => {

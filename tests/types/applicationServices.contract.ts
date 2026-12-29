@@ -1,7 +1,6 @@
 /** Compiled by the type check; never executed. */
 
 import {
-	aliasService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
@@ -28,8 +27,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	const Settings = createServiceToken<typeof settings>('settings');
 
-	const A = createServiceToken<number>('alias');
-
 	const managedSpec: ResourceSpec<number> = {
 		name: 'typed managed',
 		open(signal): OpenOutcome<number> {
@@ -53,7 +50,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	};
 
 	const managed = resourceService(N, {
-		lifetime: 'application',
 		dependencies: [S, Settings],
 		create(text, config) {
 			const typed: string = text;
@@ -70,8 +66,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 		valueService(Settings, settings),
 		valueService(N, 1),
 		valueService(S, 's'),
-		service(A, {
-			lifetime: 'application',
+		service(N, {
 			dependencies: [N, S, Settings],
 			create: async (n, s, config) => n + s.length + config.port,
 		}),
@@ -87,11 +82,9 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	const text: string = scope.resolve(rootToken<string>('bootstrap'));
 
-	void [app, count, text, managed, aliasService(A, N)];
+	void [app, count, text, managed];
 	// @ts-expect-error Typed values cannot be widened to satisfy a wrong payload.
 	valueService(N, 'wrong');
-	// @ts-expect-error Alias targets must have the same invariant service type.
-	aliasService(N, S);
 	// @ts-expect-error Application callbacks have no string resolver.
 	scope.resolve<number>('by-name');
 	// @ts-expect-error Explicit generics cannot bypass an invariant token.
@@ -101,38 +94,16 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	void widened;
 	resourceService(N, {
-		lifetime: 'execution',
-		dependencies: [S, Settings],
-		create(text, config) {
-			const typed: string = text;
-
-			const port: number = config.port;
-
-			void [typed, port];
-
-			return managedSpec;
-		},
-	});
-	resourceService(N, {
-		// @ts-expect-error Resource lifetimes remain limited to application and execution.
-		lifetime: 'task',
-		dependencies: [],
-		create: () => managedSpec,
-	});
-	resourceService(N, {
-		lifetime: 'application',
 		dependencies: [],
 		// @ts-expect-error Descriptor construction is synchronous; open owns async work.
 		create: async () => managedSpec,
 	});
 	resourceService(N, {
-		lifetime: 'application',
 		dependencies: [],
 		// @ts-expect-error Managed open outcomes must match the invariant token payload.
 		create: () => ({ name: 'wrong', open: () => ({ ok: true, value: 'wrong' }), close() {} }),
 	});
 	resourceService(N, {
-		lifetime: 'application',
 		dependencies: [S],
 		// @ts-expect-error Managed descriptor factories receive their declared dependency tuple.
 		create: (value: number) => {
@@ -145,7 +116,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	const rawResource: ServiceDeclaration = {
 		kind: 'resource',
 		token: N,
-		lifetime: 'application',
 		dependencies: [],
 		create: () => managedSpec,
 	};
@@ -155,7 +125,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	// @ts-expect-error Managed resources cannot publish Promise payloads.
 	resourceService(promise, {
-		lifetime: 'application',
 		dependencies: [],
 		create: () => ({
 			name: 'forbidden payload',
@@ -166,12 +135,11 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	// @ts-expect-error A Promise is not a supported service payload.
 	valueService(promise, Promise.resolve(1));
 	// @ts-expect-error Async initialization must produce a non-Promise payload T.
-	service(promise, { lifetime: 'application', dependencies: [], create: () => Promise.resolve(1) });
+	service(promise, { dependencies: [], create: () => Promise.resolve(1) });
 	const union = createServiceToken<number | Promise<number>>('union');
 
 	// @ts-expect-error Managed resources also reject union payloads concealing Promises.
 	resourceService(union, {
-		lifetime: 'application',
 		dependencies: [],
 		create: () => ({
 			name: 'forbidden payload',
@@ -192,7 +160,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	});
 	// @ts-expect-error Managed payloads cannot introduce callable-then assimilation.
 	resourceService(callable, {
-		lifetime: 'application',
 		dependencies: [],
 		create: () => ({
 			name: 'forbidden payload',
@@ -200,8 +167,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 			close() {},
 		}),
 	});
-	// @ts-expect-error Callable-then tokens cannot enter through alias helpers either.
-	aliasService(callable, callable);
 	const optionalThen = createServiceToken<{ then?: (resolve: (n: number) => void) => void }>(
 		'optional then',
 	);
@@ -209,9 +174,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	// @ts-expect-error Optional callable then still permits native assimilation.
 	valueService(optionalThen, {});
 	// @ts-expect-error Optional-then payload types are not application value factory payloads.
-	service(optionalThen, { lifetime: 'application', dependencies: [], create: () => ({}) });
-	// @ts-expect-error Aliasing cannot reintroduce optional callable-then payloads.
-	aliasService(optionalThen, optionalThen);
+	service(optionalThen, { dependencies: [], create: () => ({}) });
 	const unionThen = createServiceToken<{ then: string | ((resolve: (n: number) => void) => void) }>(
 		'union then',
 	);
@@ -223,24 +186,19 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	valueService(unionThen, ordinary);
 	// @ts-expect-error Factory token payload cannot conceal callable-then union members.
 	service(unionThen, {
-		lifetime: 'application',
 		dependencies: [],
 		create: () => ordinary,
 	});
-	// @ts-expect-error Aliases retain the callable-then union restriction.
-	aliasService(unionThen, unionThen);
 	const textThen = createServiceToken<{ then: string }>('data then');
 
 	valueService(textThen, ordinary);
-	service(textThen, { lifetime: 'application', dependencies: [], create: () => ordinary });
+	service(textThen, { dependencies: [], create: () => ordinary });
 	service(N, {
-		lifetime: 'application',
 		dependencies: [],
 		// @ts-expect-error Factory output is checked against the token's service type.
 		create: () => 'bad',
 	});
 	service(N, {
-		lifetime: 'application',
 		dependencies: [S],
 		// @ts-expect-error Dependency arguments come from the declared tuple, not user annotations.
 		create: (value: number) => value,
@@ -249,7 +207,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	const rawValue: ServiceDeclaration = {
 		kind: 'value',
 		token: N,
-		lifetime: 'application',
 		value: 'wrong',
 	};
 
@@ -262,15 +219,12 @@ export function applicationServiceContracts(scope: CommandScope): void {
 		create: () => 'wrong',
 	};
 
-	// @ts-expect-error Raw aliases cannot connect invariant number/string tokens.
-	const rawAlias: ServiceDeclaration = { kind: 'alias', token: N, target: S };
-
-	void [rawValue, rawFactory, rawAlias];
+	void [rawValue, rawFactory];
 	createApplication({
 		providers: [],
 		services: [
 			// @ts-expect-error Application services accept helper-issued declarations, not unbranded raw records.
-			{ kind: 'value', token: N, lifetime: 'application', value: 'wrong' },
+			{ kind: 'value', token: N, value: 'wrong' },
 		],
 	});
 }

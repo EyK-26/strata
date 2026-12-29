@@ -125,7 +125,6 @@ test('database bindings isolate pools between applications', async () => {
 	const pools = bindings.filter((item) => item.kind === 'resource');
 
 	assert.equal(pools.length, 1, 'the configured pool is journal-owned');
-	assert.ok(pools.every((item) => item.lifetime === 'application'));
 	const first = createApplication({
 		providers: databases.map(isolatedPostgresProvider),
 		services: bindings,
@@ -478,7 +477,6 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 		shutdownTimeoutMs: 20,
 		overrides: [
 			resourceService(resource.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'synthetic database protocol pool',
@@ -804,7 +802,7 @@ for (const disposal of ['discard-ack', 'release-failure'] as const) {
 	});
 }
 
-test('captured outer spawn is not transaction J and live legitimate descendants retain branch authority', async () => {
+test('a sibling task has no transaction authority and live legitimate descendants retain it', async () => {
 	const isolated = await isolatedBindings();
 
 	const app = createApplication({ providers: isolated.providers, services: isolated.services });
@@ -819,10 +817,17 @@ test('captured outer spawn is not transaction J and live legitimate descendants 
 			const outcomes: boolean[] = [];
 
 			await db.execute(sql('CREATE TABLE items (id INTEGER)'));
+			const opened = Promise.withResolvers<TransactionSession>();
+
+			const sibling = operations.operation(async () => {
+				const tx = await opened.promise;
+
+				outcomes.push((await attempt(() => tx.execute(sql('INSERT INTO items VALUES (90)')))).ok);
+			});
+
 			await db.transaction(async (tx) => {
-				await outer.spawn(async () => {
-					outcomes.push((await attempt(() => tx.execute(sql('INSERT INTO items VALUES (90)')))).ok);
-				});
+				opened.resolve(tx);
+				await sibling;
 				await operations.operation(async () => {
 					outcomes.push((await attempt(() => tx.execute(sql('INSERT INTO items VALUES (1)')))).ok);
 				});
@@ -1020,7 +1025,6 @@ test('synthetic partial named-pool startup failure closes each actually acquired
 		services: bindings,
 		overrides: resources.map((declaration, index) =>
 			resourceService(declaration.token as ServiceToken<RawPool>, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: `synthetic startup pool ${index}`,
@@ -1445,7 +1449,7 @@ test('shutdown before observer admission reports every unattempted position afte
 				return 31;
 			}),
 		);
-		marker = scope.signal.reason;
+		marker = scope.context.signal.reason;
 	});
 
 	try {
@@ -1510,23 +1514,12 @@ test('caller cancellation during release does not skip the first committed obser
 
 			const result = await scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
 				tx.afterCommit(async () => {
-					assert.equal(scope.signal.reason, external.signal.reason);
+					assert.equal(external.signal.aborted, true);
 					assert.equal(captured.signal.aborted, false);
 					assert.ok(captured.deadlineAtMs && captured.deadlineAtMs >= start + 30_000);
 					assert.ok('deadlineAtMs' in captured);
 					assert.ok(Object.keys(captured).includes('deadlineAtMs'));
 					assert.equal(scope.context.deadlineAtMs, captured.deadlineAtMs);
-					assert.equal(await rejected(scope.spawn(() => assert.fail())), scope.signal.reason);
-					assert.equal(
-						await rejected(
-							scope.acquire({
-								name: 'cancelled caller resource',
-								open: () => assert.fail(),
-								close: () => {},
-							}),
-						),
-						scope.signal.reason,
-					);
 					observers++;
 				});
 
@@ -1535,7 +1528,7 @@ test('caller cancellation during release does not skip the first committed obser
 
 			assert.equal(result, 31);
 			assert.equal(captured.deadlineAtMs, undefined);
-			assert.equal(scope.signal.reason, external.signal.reason);
+			assert.equal(scope.context.signal.reason, external.signal.reason);
 		});
 		assert.equal(observers, 1);
 	} finally {
@@ -1569,7 +1562,6 @@ test('a draining request gets one post-commit deadline even if its own deadline 
 			const error = await rejected(
 				scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
 					tx.afterCommit(() => {
-						assert.equal(scope.signal.aborted, true);
 						assert.equal(scope.context.signal.aborted, false);
 						assert.equal(scope.context.deadlineAtMs, 32_000);
 						attempts.push(1);

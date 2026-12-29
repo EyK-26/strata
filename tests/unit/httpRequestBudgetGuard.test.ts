@@ -13,12 +13,12 @@ const FLAGS = { BUN_JSC_useJIT: '0', BUN_JSC_useGC: '0' };
  * change in either direction is recorded here in the commit that causes it.
  */
 const EXPECTED = {
-	business: { functions: 134, objects: 98, promises: 23, storeRuns: 16 },
-	signedIn: { functions: 226, objects: 189, promises: 32, storeRuns: 22 },
-	echo: { functions: 158, objects: 113, promises: 33, storeRuns: 16 },
-	declared: { functions: 135, objects: 100, promises: 24, storeRuns: 16 },
-	validated: { functions: 161, objects: 115, promises: 35, storeRuns: 16 },
-	declaredInput: { functions: 161, objects: 117, promises: 35, storeRuns: 16 },
+	business: { functions: 128, objects: 96, promises: 23, storeRuns: 16 },
+	signedIn: { functions: 214, objects: 185, promises: 32, storeRuns: 22 },
+	echo: { functions: 152, objects: 111, promises: 33, storeRuns: 16 },
+	declared: { functions: 129, objects: 98, promises: 24, storeRuns: 16 },
+	validated: { functions: 155, objects: 113, promises: 35, storeRuns: 16 },
+	declaredInput: { functions: 155, objects: 115, promises: 35, storeRuns: 16 },
 };
 
 test('a request keeps its recorded allocations and opens no database connection', async () => {

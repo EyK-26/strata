@@ -425,7 +425,6 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 			],
 			overrides: [
 				resourceService(pool.token as import('#core/contracts/token').ServiceToken<RawPool>, {
-					lifetime: 'application',
 					dependencies: pool.dependencies,
 					create: (...dependencies) => {
 						const specification = originalCreate(...dependencies);

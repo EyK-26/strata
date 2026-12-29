@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
 	type ExecutionOperations,
 } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import {
@@ -22,7 +22,6 @@ const BACKEND_TOKEN = createServiceToken<CacheRepository>('handoff backend');
 
 const cacheBindings = () => [
 	resourceService(BACKEND_TOKEN, {
-		lifetime: 'application',
 		dependencies: [] as const,
 		create: () => ({
 			name: 'handoff.backend',
@@ -46,11 +45,33 @@ function errorCode(error: unknown, expected: string) {
 	assert.equal(Reflect.get(error, 'code'), expected);
 }
 
-test('explicit job handoff owns fresh capabilities and outlives its originating request', async () => {
-	const Resource = createServiceToken<{ context: ExecutionContext; live: boolean }>(
-		'handoff resource',
+type Handle = { readonly context: ExecutionContext; live: boolean };
+
+/** Runs `work` with a handle that a task of this execution opens and closes. */
+async function withHandle<T>(
+	scope: CommandScope,
+	events: string[],
+	work: (handle: Handle) => Promise<T>,
+): Promise<T> {
+	const { body } = await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined(async (task) =>
+		work(
+			await task.acquire<Handle>({
+				name: 'handoff resource',
+				open: () => ({ ok: true, value: { context: scope.context, live: true } }),
+				close(handle) {
+					handle.live = false;
+					events.push(`${scope.context.kind}.close`);
+				},
+			}),
+		),
 	);
 
+	assert.ok(body.ok);
+
+	return body.value;
+}
+
+test('explicit job handoff owns fresh capabilities and outlives its originating request', async () => {
 	const closes: string[] = [];
 
 	const sourceRelease = deferred();
@@ -65,9 +86,9 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 
 	let sourceScope!: CommandScope;
 
-	let sourceHandle!: { context: ExecutionContext; live: boolean };
+	let sourceHandle!: Handle;
 
-	let targetHandle!: typeof sourceHandle;
+	let targetHandle!: Handle;
 
 	let sourceOperations!: ExecutionOperations;
 
@@ -81,28 +102,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 
 	let jobOutcome: ReturnType<typeof observe<number>> | undefined;
 
-	const app = createApplication({
-		providers: [],
-		services: [
-			...cacheBindings(),
-			resourceService(Resource, {
-				lifetime: 'execution',
-				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
-				create(context) {
-					const value = { context, live: true };
-
-					return {
-						name: 'handoff resource',
-						open: () => ({ ok: true, value }),
-						close(handle) {
-							handle.live = false;
-							closes.push(`${context.kind}.close`);
-						},
-					};
-				},
-			}),
-		],
-	});
+	const app = createApplication({ providers: [], services: cacheBindings() });
 
 	await app.start();
 	const request = app.run(
@@ -111,32 +111,32 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			actor: { kind: 'principal', claims: { sub: 'request-user' } },
 			workspace: { id: 11 },
 		},
-		async (scope) => {
-			sourceScope = scope;
-			sourceHandle = scope.resolve(Resource);
-			sourceOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-			job = app.run(
-				{ kind: 'job', actor: chosenActor, workspace: chosenWorkspace },
-				async (target) => {
-					targetHandle = target.resolve(Resource);
-					targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-					try {
-						sourceOperations.assertActive();
-					} catch (error) {
-						wrongOperation = error;
-					}
-					targetEntered.resolve();
-					await targetRelease.promise;
-					targetLiveAfterRelease = targetHandle.live;
+		(scope) =>
+			withHandle(scope, closes, async (source) => {
+				sourceScope = scope;
+				sourceHandle = source;
+				sourceOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+				job = app.run({ kind: 'job', actor: chosenActor, workspace: chosenWorkspace }, (target) =>
+					withHandle(target, closes, async (handle) => {
+						targetHandle = handle;
+						targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+						try {
+							sourceOperations.assertActive();
+						} catch (error) {
+							wrongOperation = error;
+						}
+						targetEntered.resolve();
+						await targetRelease.promise;
+						targetLiveAfterRelease = targetHandle.live;
 
-					return 42;
-				},
-			);
-			jobOutcome = observe(job);
-			await sourceRelease.promise;
+						return 42;
+					}),
+				);
+				jobOutcome = observe(job);
+				await sourceRelease.promise;
 
-			return 'request-result';
-		},
+				return 'request-result';
+			}),
 	);
 
 	const requestOutcome = observe(request);
@@ -154,7 +154,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 		);
 		errorCode(wrongOperation, 'APPLICATION_SCOPE_EXPIRED');
 		assert.notEqual(targetOperations, sourceOperations);
-		assert.notEqual(targetHandle, sourceHandle, 'explicit job obtains a fresh execution resource');
+
 		assert.notEqual(targetHandle.context, sourceHandle.context);
 		assert.notEqual(targetHandle.context.executionId, sourceHandle.context.executionId);
 		assert.equal(targetHandle.context.applicationId, app.id);
@@ -186,7 +186,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 		let expired: unknown;
 
 		try {
-			sourceScope.resolve(Resource);
+			sourceScope.resolve(BACKEND_TOKEN);
 		} catch (error) {
 			expired = error;
 		}
@@ -249,7 +249,9 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 			},
 			async (scope) => {
 				source = scope;
-				scope.signal.addEventListener('abort', () => sourceAborted.resolve(), { once: true });
+				scope.context.signal.addEventListener('abort', () => sourceAborted.resolve(), {
+					once: true,
+				});
 				job = app.run({ kind: 'job', actor: chosenActor }, async (target) => {
 					unlinked = target.context;
 					unlinkedEntered.resolve();
@@ -258,7 +260,7 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 					return 'independent actual success';
 				});
 				linkedJob = app.run(
-					{ kind: 'job', actor: chosenActor, signal: scope.signal },
+					{ kind: 'job', actor: chosenActor, signal: scope.context.signal },
 					async (target) => {
 						linked = target.context;
 						linkedEntered.resolve();
@@ -287,12 +289,12 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 			}
 
 			await bounded(sourceAborted.promise, 'explicit source cancellation', 4000);
-			assert.equal(source.signal.aborted, true);
+			assert.equal(source.context.signal.aborted, true);
 
 			if (variant === 'abort') {
-				assert.equal(source.signal.reason, reason);
+				assert.equal(source.context.signal.reason, reason);
 			} else {
-				errorCode(source.signal.reason, 'EXECUTION_DEADLINE');
+				errorCode(source.context.signal.reason, 'EXECUTION_DEADLINE');
 			}
 
 			assert.equal(
@@ -310,7 +312,7 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 			assert.equal(linked.signal.aborted, true);
 			assert.equal(
 				linked.signal.reason,
-				source.signal.reason,
+				source.context.signal.reason,
 				'explicit source signal linkage preserves exact cancellation reason',
 			);
 			assert.ok(job);
@@ -335,8 +337,6 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 });
 
 test('application stop joins handed-off jobs and strict descendants before closing backing resources', async () => {
-	const Resource = createServiceToken<{ live: boolean }>('target resource');
-
 	const targetEntered = deferred();
 
 	const childEntered = deferred();
@@ -349,11 +349,9 @@ test('application stop joins handed-off jobs and strict descendants before closi
 
 	const events: string[] = [];
 
-	let creates = 0;
-
 	let lateBodies = 0;
 
-	let targetHandle!: { live: boolean };
+	let targetHandle!: Handle;
 
 	let childHandleLive = false;
 
@@ -364,32 +362,9 @@ test('application stop joins handed-off jobs and strict descendants before closi
 	const app = createApplication({
 		shutdownTimeoutMs: 10,
 		providers: [],
-		services: [
-			...cacheBindings(),
-			resourceService(Resource, {
-				lifetime: 'execution',
-				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
-				create(context) {
-					creates++;
-					const value = { live: true };
-
-					return {
-						name: 'target resource',
-						open: () => ({ ok: true, value }),
-						close(handle) {
-							handle.live = false;
-
-							if (context.kind === 'job') {
-								events.push('target.resource.close');
-							}
-						},
-					};
-				},
-			}),
-		],
+		services: cacheBindings(),
 		overrides: [
 			resourceService(BACKEND_TOKEN, {
-				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
 					name: 'backend',
@@ -411,19 +386,14 @@ test('application stop joins handed-off jobs and strict descendants before closi
 	});
 
 	const request = app.run({ kind: 'request' }, () => {
-		job = app.run(
-			{ kind: 'job', actor: { kind: 'system', policy: 'drain-job' } },
-			async (target) => {
-				targetHandle = target.resolve(Resource);
-				void target.spawn(async (child) => {
-					const handle = child.resolve(Resource);
-
+		job = app.run({ kind: 'job', actor: { kind: 'system', policy: 'drain-job' } }, (target) =>
+			withHandle(target, events, async (handle) => {
+				targetHandle = handle;
+				void target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN).operation(async () => {
 					childEntered.resolve();
 					await childRelease.promise;
 					childHandleLive = handle.live;
 					events.push('child.body.end');
-
-					return 8;
 				});
 				targetEntered.resolve();
 				await bodyRelease.promise;
@@ -431,7 +401,7 @@ test('application stop joins handed-off jobs and strict descendants before closi
 				bodyEnded.resolve();
 
 				return 7;
-			},
+			}),
 		);
 		void observe(job);
 
@@ -455,7 +425,6 @@ test('application stop joins handed-off jobs and strict descendants before closi
 			[],
 			'handoff stop cannot close target resource or backend before actual work settles',
 		);
-		const beforeLate = creates;
 
 		late = app.run({ kind: 'job', actor: { kind: 'system', policy: 'too-late' } }, () => {
 			lateBodies++;
@@ -468,7 +437,6 @@ test('application stop joins handed-off jobs and strict descendants before closi
 			errorCode(denied.error, 'APPLICATION_NOT_READY');
 		}
 
-		assert.equal(creates, beforeLate, 'late job performs no execution resource factory effects');
 		assert.equal(lateBodies, 0);
 		bodyRelease.resolve();
 		await bounded(bodyEnded.promise);
@@ -477,12 +445,12 @@ test('application stop joins handed-off jobs and strict descendants before closi
 		assert.equal(
 			targetHandle.live,
 			true,
-			'strict descendant retains target execution resource after target body returns',
+			'a descendant retains the resource of the target after the target body returned',
 		);
 		assert.deepEqual(
 			events,
 			['target.body.end'],
-			'strict child blocks resource and backend close after target body settlement',
+			'a child blocks resource and backend close after target body settlement',
 		);
 		childRelease.resolve();
 		assert.deepEqual(await bounded(observe(job)), { ok: true, value: 7 });
@@ -490,7 +458,7 @@ test('application stop joins handed-off jobs and strict descendants before closi
 		assert.equal((await bounded(completion)).successful, true);
 		assert.deepEqual(
 			events,
-			['target.body.end', 'child.body.end', 'target.resource.close', 'backend.close', 'completion'],
+			['target.body.end', 'child.body.end', 'job.close', 'backend.close', 'completion'],
 			'actual handoff descendants and resource cleanup precede app completion in order',
 		);
 	} finally {
@@ -510,42 +478,31 @@ test('request success stays independent of observed target body and cleanup fail
 
 		const closed: string[] = [];
 
-		const Resource = createServiceToken<object>('observed job resource');
-
 		let job: Promise<never> | undefined;
 
 		let jobOutcome: ReturnType<typeof observe<never>> | undefined;
 
-		const app = createApplication({
-			providers: [],
-			services: [
-				...cacheBindings(),
-				resourceService(Resource, {
-					lifetime: 'execution',
-					dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
-					create(context) {
-						return {
-							name: 'observed job resource',
-							open: () => ({ ok: true, value: {} }),
-							flush() {
-								if (context.kind === 'job' && cleanupFails) {
-									throw flushError;
-								}
-							},
-							close() {
-								closed.push(context.kind);
-							},
-						};
-					},
-				}),
-			],
-		});
+		const app = createApplication({ providers: [], services: cacheBindings() });
 
 		await app.start();
 		const request = app.run({ kind: 'request' }, () => {
 			job = app.run(
 				{ kind: 'job', actor: { kind: 'system', policy: 'observable-failure' } },
-				() => {
+				async (target) => {
+					await target.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).joined((task) =>
+						task.acquire({
+							name: 'observed job resource',
+							open: () => ({ ok: true, value: {} }),
+							flush() {
+								if (cleanupFails) {
+									throw flushError;
+								}
+							},
+							close() {
+								closed.push('job');
+							},
+						}),
+					);
 					throw bodyError;
 				},
 			);
@@ -585,11 +542,7 @@ test('request success stays independent of observed target body and cleanup fail
 				}
 			}
 
-			assert.equal(
-				closed.filter((kind) => kind === 'job').length,
-				1,
-				'job resource closes exactly once even after failed flush',
-			);
+			assert.deepEqual(closed, ['job'], 'job resource closes exactly once even after failed flush');
 			const stopped = await app.stop();
 
 			assert.equal(

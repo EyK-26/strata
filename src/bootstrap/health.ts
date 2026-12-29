@@ -298,7 +298,6 @@ function createHealthProbeBindings(
 
 	return Object.freeze([
 		resourceService(HEALTH_PROBES_TOKEN, {
-			lifetime: 'application',
 			dependencies: [DATABASE_MANAGER_TOKEN] as const,
 			create: () => ({
 				name: 'http.health.probes',
