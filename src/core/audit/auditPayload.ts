@@ -1,3 +1,5 @@
+import { storableText } from '../database/storableText';
+
 const SENSITIVE_KEY = /password|secret|token|authorization|cookie|credential|private.?key/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -17,7 +19,11 @@ function redactAuditPayload(
 			throw new TypeError('Audit payload contains too many values.');
 		}
 
-		if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+		if (typeof value === 'string') {
+			return storableText(value);
+		}
+
+		if (value === null || typeof value === 'boolean') {
 			return value;
 		}
 
@@ -55,7 +61,7 @@ function redactAuditPayload(
 				}
 
 				entries.push([
-					key,
+					storableText(key),
 					SENSITIVE_KEY.test(key) ? '[REDACTED]' : copy(descriptor.value, depth + 1),
 				]);
 			}

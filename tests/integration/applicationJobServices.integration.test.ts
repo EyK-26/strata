@@ -20,6 +20,7 @@ import { streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import type { BootMode, BootOptionsFor } from '../../src/bootstrap/application/boot';
 import { composeApplication } from '../../src/bootstrap/application/compose';
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { redisReachable } from '../helpers/infrastructure';
 import {
 	createIsolatedPostgres,
@@ -118,10 +119,7 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 
 	await withAdminConnection(isolatedConnection(database), database.url, async (db) => {
 		await createOutboxMigration('test', { rls: false }).up(db);
-		// The shape of the failed_job migrations; the Redis worker checks it before polling.
-		await db.unsafe(
-			'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-		);
+		await db.unsafe(FAILED_JOB_STATEMENT);
 	});
 	const sent: string[] = [];
 

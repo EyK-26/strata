@@ -4,6 +4,7 @@ import { workspaceQueueIdentity } from '../../src/bootstrap/application/services
 import { activeWorkspaceMember } from '../../src/bootstrap/membershipService';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../../src/core/database/bindings';
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { runQueueAttempt } from '../../src/core/queue/jobRunner';
@@ -23,7 +24,7 @@ postgresAdminTest(
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
-				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); ${FAILED_JOB_STATEMENT}`,
 			);
 			await fixture.admin.unsafe(
 				`CREATE TABLE users(id INTEGER PRIMARY KEY,is_active BOOLEAN NOT NULL); CREATE TABLE workspace_memberships(workspace_id INTEGER NOT NULL,user_id INTEGER NOT NULL,role TEXT NOT NULL,status TEXT NOT NULL); INSERT INTO users VALUES(10,true),(11,true); INSERT INTO workspace_memberships VALUES(1,10,'member','active'),(2,11,'member','active')`,
@@ -158,9 +159,7 @@ postgresAdminTest(
 				try {
 					const job = registry.track('increment', new Increment());
 
-					await runWithWorkspace({ id: 2, slug: 'workspace-2' }, () =>
-						queue.capabilities.dispatcher.dispatch(job, {}),
-					);
+					await runWithWorkspace({ id: 2, slug: 'workspace-2' }, () => queue.dispatch(job, {}));
 					expect(seen.at(-1)).toEqual({ visible: 1, hasRootDatabase: false });
 					const updated = await fixture.admin.unsafe(
 						'SELECT value FROM scoped_entries ORDER BY id',

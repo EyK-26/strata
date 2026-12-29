@@ -20,7 +20,7 @@ afterEach(async () => {
 
 const drivers = ['sync', 'redis'] as const;
 
-/** Each driver's capabilities, and where a replayed job's logical ID can be read back. */
+/** Each driver's queue, and where a replayed job's logical ID can be read back. */
 async function driver(kind: (typeof drivers)[number], registry: JobRegistry, seen: string[]) {
 	const fixture = await createQueuePersistenceFixture();
 
@@ -36,7 +36,7 @@ async function driver(kind: (typeof drivers)[number], registry: JobRegistry, see
 
 	const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
 
-	const prefix = `capabilities-${crypto.randomUUID()}`;
+	const prefix = `failed-job-replay-${crypto.randomUUID()}`;
 
 	const keys = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`] as const;
 
@@ -81,7 +81,7 @@ for (const kind of drivers) {
 			const seen: string[] = [];
 
 			class Recorded extends Job {
-				static override readonly jobName = 'capabilities.recorded';
+				static override readonly jobName = 'replay.recorded';
 
 				async handle(_payload: object, context?: JobContext) {
 					seen.push(context?.jobId ?? 'none');
@@ -89,7 +89,7 @@ for (const kind of drivers) {
 			}
 
 			class Other extends Job {
-				static override readonly jobName = 'capabilities.other';
+				static override readonly jobName = 'replay.other';
 
 				async handle() {}
 			}
@@ -100,12 +100,7 @@ for (const kind of drivers) {
 			registry.register(Other.jobName, () => new Other());
 			const { queue, fixture, identity, admitted } = await driver(kind, registry, seen);
 
-			expect(queue.capabilities.driver).toBe(kind);
-			const replayer = queue.capabilities.failedJobs;
-
-			if (!replayer) {
-				throw new Error(`The ${kind} driver must replay failed jobs.`);
-			}
+			expect(queue.driver).toBe(kind);
 
 			const record = await fixture.services.recordFailure({
 				jobName: Recorded.jobName,
@@ -115,12 +110,12 @@ for (const kind of drivers) {
 			});
 
 			await expect(
-				replayer.retryFailedJob(registry.track(Other.jobName, new Other()), record),
+				queue.retryFailedJob(registry.track(Other.jobName, new Other()), record),
 			).rejects.toThrow('Replay job does not match the failed-job record.');
 			expect(await admitted()).toEqual([]);
 
 			expect(
-				await replayer.retryFailedJob(registry.track(Recorded.jobName, new Recorded()), record),
+				await queue.retryFailedJob(registry.track(Recorded.jobName, new Recorded()), record),
 			).toBe(true);
 			expect(await admitted()).toEqual([identity]);
 		},

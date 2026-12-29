@@ -24,6 +24,18 @@ describe('audit JSON redaction', () => {
 		expect(redactAuditPayload()).toEqual({});
 	});
 
+	test('keeps text that PostgreSQL can store, in values and in keys', () => {
+		expect(
+			redactAuditPayload({
+				'na\0me': 'a\0b',
+				names: ['a\ud800b', { 'half\udc00': 'whole \u{1F600}' }],
+			}),
+		).toEqual({
+			'na\uFFFDme': 'a\uFFFDb',
+			names: ['a\uFFFDb', { 'half\uFFFD': 'whole \u{1F600}' }],
+		});
+	});
+
 	test('rejects non-JSON values, cycles, sparse arrays and accessors without invoking them', () => {
 		let invoked = false;
 

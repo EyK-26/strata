@@ -9,17 +9,14 @@ import { CacheRepository } from '#core/cache/repository';
 import { resolveEnv } from '#core/config/envSchema';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
-	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-	FAILED_JOB_SERVICE_TOKEN,
 	LOGGER_TOKEN,
 	type SharedThrottleStore,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
 import {
-	aliasService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
@@ -257,7 +254,7 @@ export function createApplicationServices(
 		service(QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
-			create: (queue) => queue.capabilities.dispatcher,
+			create: (queue) => Object.freeze({ dispatch: queue.dispatch.bind(queue) }),
 		}),
 		service(STORAGE_TOKEN, {
 			lifetime: 'application',
@@ -406,11 +403,6 @@ export function createFrameworkServices({
 		service(eraseServiceToken(definition.accounts.token), { create: () => auth }),
 		valueService(CORE_AUTH_TOKEN, establishedAuthReader),
 		valueService(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker),
-		aliasService(FAILED_JOB_SERVICE_TOKEN, APPLICATION_QUEUE_SERVICES),
-		service(CORE_FAILED_JOB_REPLAYER_TOKEN, {
-			dependencies: [APPLICATION_QUEUE],
-			create: (queue) => queue.capabilities.failedJobs,
-		}),
 		throttleStoreService,
 		service(JOB_THROTTLE_TOKEN, {
 			dependencies: [CORE_HTTP_THROTTLE_STORE_TOKEN],

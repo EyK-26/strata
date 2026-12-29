@@ -121,7 +121,7 @@ class SmtpMailDriver implements MailDriver {
 	}
 
 	send(message: MailMessage): Promise<void> {
-		return this.transport(snapshotSmtpConfig(this.config), message);
+		return this.transport(this.config, message);
 	}
 }
 

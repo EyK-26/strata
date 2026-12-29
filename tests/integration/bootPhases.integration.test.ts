@@ -6,9 +6,8 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { resourceService, service, valueService } from '#core/contracts/services';
+import { resourceService, service } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import type { ApplicationQueue } from '#core/queue/index';
 
 import type { BootMode, BootstrapOptions } from '../../src/bootstrap/application/boot';
 import { composeApplication } from '../../src/bootstrap/application/compose';
@@ -314,30 +313,6 @@ test('whichever phase fails, all that the boot had opened is closed and its log 
 		await writeFile(join(root, 'src/db/migrations/0001_account_schema.ts'), accountSchema(true));
 		await application.migrations.migrate(environment);
 
-		const dispatcher = {
-			dispatch: async () => {
-				throw new Error('Nothing is dispatched.');
-			},
-		};
-
-		const queue: ApplicationQueue = {
-			...dispatcher,
-			capabilities: failingAt('driver', {
-				driver: 'sync',
-				dispatcher,
-				failedJobs: { retryFailedJob: dispatcher.dispatch },
-			}),
-			close: () => {},
-		};
-
-		/** What a boot of tests runs against. */
-		const testDatabase = {
-			APP_ENV: 'test',
-			APP_DATABASE_URL: environment.DATABASE_URL ?? '',
-			TEST_DATABASE_URL: environment.DATABASE_URL ?? '',
-			TEST_MIGRATION_DATABASE_URL: environment.MIGRATION_DATABASE_URL ?? '',
-		};
-
 		const failures: ReadonlyArray<{
 			message: string;
 			options: (base: BootstrapOptions) => BootstrapOptions;
@@ -385,11 +360,17 @@ test('whichever phase fails, all that the boot had opened is closed and its log 
 				opened: true,
 			},
 			{
-				message: 'No driver.',
+				message: 'No service opens.',
 				options: (base) => ({
 					...base,
-					environment: { ...base.environment, ...testDatabase },
-					testing: { services: [valueService(APPLICATION_QUEUE, queue)] },
+					services: [
+						service(createServiceToken('fixture.last'), {
+							dependencies: [APPLICATION_QUEUE],
+							create() {
+								throw new Error('No service opens.');
+							},
+						}),
+					],
 				}),
 				opened: true,
 			},

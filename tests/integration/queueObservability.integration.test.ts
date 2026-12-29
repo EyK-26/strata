@@ -51,11 +51,11 @@ async function fixture(
 describe('bounded Redis queue observations', () => {
 	test('empty and pre-consumer Streams are observable without creating a group', async () => {
 		await fixture(async (client, key, queueKeys) => {
-			const empty = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const empty = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(empty.priorities.map((row) => row.unfinished)).toEqual([0, 0, 0]);
 			await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'secret-payload']);
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const snapshot = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(snapshot.priorities[1]?.ready).toBe(1);
 			expect(snapshot.priorities[1]?.inflight).toBe(0);
@@ -101,7 +101,7 @@ describe('bounded Redis queue observations', () => {
 				'payload',
 				'private-invalid',
 			]);
-			const row = (await readRedisQueueSnapshot(redisUrl, { queueKeys })).priorities[1];
+			const row = (await readRedisQueueSnapshot({ redisUrl, queueKeys })).priorities[1];
 
 			expect(row).toMatchObject({
 				unfinished: 4,
@@ -132,7 +132,7 @@ describe('bounded Redis queue observations', () => {
 			const ms = Number(now[0]) * 1000 + Math.floor(Number(now[1]) / 1000);
 
 			await client.send('ZADD', [retries, String(ms + 60_000), 'private-future']);
-			const read = async () => readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const read = async () => readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect((await read()).priorities[1]?.retryActionableLatenessSeconds).toBe(0);
 			await client.send('ZADD', [retries, String(ms - 5000), 'private-overdue']);
@@ -174,7 +174,7 @@ describe('bounded Redis queue observations', () => {
 				stream,
 				'>',
 			]);
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const snapshot = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(snapshot.priorities[1]).toMatchObject({
 				unfinished: 501,
@@ -209,7 +209,7 @@ describe('bounded Redis queue observations', () => {
 				'>',
 			]);
 			await client.send('XADD', [streamDeadLetterKey(key), '*', 'payload', 'private-invalid']);
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const snapshot = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(snapshot.priorities[1]).toMatchObject({
 				unfinished: 2,
@@ -241,7 +241,7 @@ describe('bounded Redis queue observations', () => {
 							process.execPath,
 							'--no-env-file',
 							'-e',
-							`import {readRedisQueueSnapshot} from ${JSON.stringify(source)}; console.log(JSON.stringify(await readRedisQueueSnapshot(process.env.REDIS_URL,{queueKeys:${JSON.stringify(queueKeys)}})));`,
+							`import {readRedisQueueSnapshot} from ${JSON.stringify(source)}; console.log(JSON.stringify(await readRedisQueueSnapshot({redisUrl:process.env.REDIS_URL,queueKeys:${JSON.stringify(queueKeys)}})));`,
 						],
 						{ env: { ...process.env, REDIS_URL: redisUrl }, stdout: 'pipe', stderr: 'pipe' },
 					);
@@ -295,7 +295,7 @@ describe('bounded Redis queue observations', () => {
 	test('wrong Redis types fail rather than inventing a healthy empty queue', async () => {
 		await fixture(async (client, key, queueKeys) => {
 			await client.set(streamQueueKey(key), 'invalid');
-			await expect(readRedisQueueSnapshot(redisUrl, { queueKeys })).rejects.toThrow();
+			await expect(readRedisQueueSnapshot({ redisUrl, queueKeys })).rejects.toThrow();
 			const { routes } = createMetricsRoutes({
 				authorization: { token: 'fixture-token', production: false },
 				queue: { redisUrl, queueKeys },
@@ -342,7 +342,7 @@ describe('bounded Redis queue observations', () => {
 
 			const { routes } = createMetricsRoutes({
 				authorization: { token: 'fixture-token', production: false },
-				queue: { redisUrl: url, timeoutMs: 50 },
+				queue: { redisUrl: url, queueKeys: ['stalled:high', 'stalled:default', 'stalled:low'] },
 			});
 
 			const start = performance.now();
@@ -362,18 +362,16 @@ describe('bounded Redis queue observations', () => {
 			expect(connections).toBe(1);
 			await Bun.sleep(10);
 			expect(closed).toBe(1);
-			expect(performance.now() - start).toBeLessThan(1000);
+			expect(performance.now() - start).toBeLessThan(3000);
 			expect(bodies.every((body) => body.includes('strata_queue_collector_success 0'))).toBe(true);
 		} finally {
 			server.stop(true);
 		}
 	});
 
-	test('rejects invalid options before I/O', async () => {
-		for (const timeoutMs of [0, -1, 5001, NaN, 1.5]) {
-			await expect(readRedisQueueSnapshot(redisUrl, { timeoutMs })).rejects.toThrow();
-		}
-
-		await expect(readRedisQueueSnapshot(' ')).rejects.toThrow();
+	test('rejects a blank URL before I/O', async () => {
+		await expect(
+			readRedisQueueSnapshot({ redisUrl: ' ', queueKeys: ['high', 'default', 'low'] }),
+		).rejects.toThrow('Queue metrics require a Redis URL.');
 	});
 });

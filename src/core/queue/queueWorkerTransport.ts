@@ -2,15 +2,7 @@ import type { TransportDefinition } from '../contracts/application';
 import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 
 import type { JobRegistry } from './jobRegistry';
-import {
-	DEFAULT_QUEUE_RETRY_POLICY,
-	DEFAULT_QUEUE_RUNTIME_CONFIG,
-	type QueueRetryPolicy,
-	type QueueRuntimeConfig,
-	snapshotQueueConcurrency,
-	snapshotQueueRetryPolicy,
-	snapshotQueueRuntimeConfig,
-} from './queueConfig';
+import type { QueueRetryPolicy, QueueRuntimeConfig } from './queueConfig';
 import { createQueueWorker } from './queueFactory';
 import type { StreamWorkerServices } from './redisStreamsWorker';
 
@@ -53,29 +45,20 @@ function createQueueWorkerTransport(options: {
 	readonly name?: string;
 	readonly runtime?: QueueRuntimeConfig;
 	readonly retryPolicy?: QueueRetryPolicy;
-	readonly concurrency?: number;
 	readonly createWorker?: (
 		redisUrl: string,
 		services: StreamWorkerServices,
 		registry: JobRegistry,
 	) => QueueWorkerAdapter;
 }): QueueWorkerTransport {
-	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
-
-	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
-
-	const concurrency = snapshotQueueConcurrency(
-		options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
-	);
-
-	const { redisUrl, queueServices } = options;
+	const { redisUrl, queueServices, runtime, retryPolicy } = options;
 
 	const registrySource = options.registry;
 
 	const createWorker =
 		options.createWorker ??
 		((url, services, registry) =>
-			createQueueWorker(url, services, registry, { runtime, retryPolicy, concurrency }));
+			createQueueWorker(url, services, registry, { runtime, retryPolicy }));
 
 	const name = options.name ?? 'queue.worker';
 

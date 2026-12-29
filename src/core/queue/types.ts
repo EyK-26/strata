@@ -1,8 +1,5 @@
-/** PostgreSQL INT4 identities are numbers; INT8 identities remain lossless decimal text. */
-type FailedJobId = number | string;
-
 interface FailedJobRecord {
-	id: FailedJobId;
+	id: number;
 	job_name: string;
 	job_id: string;
 	handoff?: string | null;
@@ -12,4 +9,4 @@ interface FailedJobRecord {
 	failed_at: Date;
 }
 
-export type { FailedJobId, FailedJobRecord };
+export type { FailedJobRecord };

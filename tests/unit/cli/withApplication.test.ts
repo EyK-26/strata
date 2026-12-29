@@ -102,7 +102,9 @@ test('the failed-job commands keep a failed boot, and refuse a wrong line before
 	await expect(run('queue:flush-failed')).rejects.toThrow('--force');
 	await expect(run('queue:flush-failed', '--force')).rejects.toThrow('boot failed');
 	await expect(run('queue:retry', '1')).rejects.toThrow('boot failed');
-	await expect(run('queue:retry', 'invalid')).rejects.toThrow('positive integer');
+	await expect(run('queue:retry', 'invalid')).rejects.toThrow(
+		'queue:retry takes the id of a failed job, from 1 to 2147483647, or all.',
+	);
 	expect(boots).toBe(3);
 });
 

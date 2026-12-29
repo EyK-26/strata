@@ -660,3 +660,38 @@ for (const workspaces of [false, true]) {
 		},
 	);
 }
+
+postgresAdminTest('an event is written whatever text its payloads hold', async () => {
+	const database = await createIsolatedPostgres('audit_text');
+
+	const native = await createNativePersistenceApplication({ main: { url: database.url } });
+
+	try {
+		await native.run(async (selected) => {
+			for (const text of auditLogStatements()) {
+				await selected.execute({ text, params: [] });
+			}
+
+			await writeAuditEvent(selected, {
+				action: 'task.renamed',
+				subjectType: 'task',
+				payload: { name: 'new\0name' },
+				previousPayload: { 'old\ud800key': ['old\ud800name'] },
+			});
+			expect(
+				await selected.execute({
+					text: 'SELECT payload, previous_payload FROM audit_log',
+					params: [],
+				}),
+			).toEqual([
+				{
+					payload: { name: 'new\uFFFDname' },
+					previous_payload: { 'old\uFFFDkey': ['old\uFFFDname'] },
+				},
+			]);
+		});
+	} finally {
+		await native.close();
+		await database.drop();
+	}
+});

@@ -33,18 +33,16 @@ export default defineApplication({ name: 'shop', metrics: true });
 
 `GET /metrics` then serves Prometheus text with `http_requests_total` and `http_request_duration_ms`. Set `METRICS_TOKEN` and send `Authorization: Bearer <token>`. Without the token, development is open and production refuses every scrape. A refused scrape gets 404. Counts are per process.
 
-To add queue and outbox numbers, give `metrics` options instead of `true`:
+To add queue and outbox numbers, give `metrics` options instead of `true`. `queue` reports the application's Redis queue; with `QUEUE_DRIVER=sync` there is none.
 
 ```ts
 // src/app.ts
 import { defineApplication } from '@getstrata/framework/application';
 
-const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
-
 export default defineApplication({
 	name: 'shop',
 	metrics: {
-		queue: { redisUrl, timeoutMs: 1000 },
+		queue: true,
 		outbox: { sampleLimit: 500, timeoutMs: 1000 },
 		failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
 	},
@@ -59,7 +57,7 @@ export default defineApplication({
 | `strata_queue_failed_jobs_sample`        | Rows in `failed_job`.                            |
 | `..._collector_success`                  | 0 when that data could not be read. Alert on it. |
 
-A value with `capped` set to 1 is a lower bound. Queue and table numbers are shared: take `max` over your copies, not the sum. The outbox metrics need the outbox tables; the failed-job metrics need a `failed_job` table without row-level security.
+A value with `capped` set to 1 is a lower bound. Queue and table numbers are shared: take `max` over your copies, not the sum. The failed-job metrics count the rows their login sees: the operations login with workspaces, otherwise the application's.
 
 Two Prometheus alert rules to start from:
 

@@ -12,10 +12,7 @@ import {
 } from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
-import {
-	createFailedJobMetricsCollector,
-	type FailedJobMetricsCollector,
-} from '#core/queue/failedJobMetrics';
+import { createFailedJobMetricsCollector } from '#core/queue/failedJobMetrics';
 import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -92,7 +89,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 
 	let collected: ReturnType<typeof observe> | undefined;
 
-	let collector: FailedJobMetricsCollector | undefined;
+	let collector: ReturnType<typeof createFailedJobMetricsCollector> | undefined;
 
 	let closing: Promise<void> | undefined;
 
@@ -109,13 +106,13 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 		collector = createFailedJobMetricsCollector({
 			timeoutMs: 1500,
 			observeReadOnly: (timeout, work) =>
-				collect(timeout, async (database, remaining) => {
+				collect(timeout, async (database) => {
 					assert.deepEqual(
 						await rowsOf(database.execute({ text: 'SELECT id FROM failed_job', params: [] })),
 						[{ id: 37 }],
 					);
 					assert.deepEqual(await readOnlyState(database), [{ state: 'on' }]);
-					const snapshot = await work(database, remaining);
+					const snapshot = await work(database);
 
 					entered.resolve();
 					await release.promise;
@@ -379,15 +376,19 @@ test('read-only observation validates public admission and expires its real isol
 			WRITE_REFUSED,
 		);
 		assert.ok(captured);
-		await read(1000, async (_database, remaining) => {
-			const elapsed = spyOn(performance, 'now').mockReturnValue(Number.MAX_SAFE_INTEGER);
+		let elapsed: ReturnType<typeof spyOn> | undefined;
 
-			try {
-				assert.throws(remaining, /SQL observation timed out/);
-			} finally {
-				elapsed.mockRestore();
-			}
-		});
+		// Work that ends past the deadline fails, though the timer has not fired yet.
+		try {
+			await assert.rejects(
+				read(1000, async () => {
+					elapsed = spyOn(performance, 'now').mockReturnValue(Number.MAX_SAFE_INTEGER);
+				}),
+				/SQL observation timed out/,
+			);
+		} finally {
+			elapsed?.mockRestore();
+		}
 
 		let getterEffects = 0;
 

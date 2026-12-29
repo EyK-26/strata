@@ -15,6 +15,7 @@ import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { streamDeadLetterKey, streamRetryKey } from '#core/queue/redisStreamsProtocol';
 import { createApplication } from '#core/runtime/application';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -86,9 +87,7 @@ const workers: Record<string, (database: Database, sql: SQL) => Promise<Running>
 		return { stop: () => app.stop(), worked: worker.start(), close: async () => {} };
 	},
 	async queue(database, sql) {
-		await sql.unsafe(
-			'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name TEXT,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB,exception TEXT,failed_at TIMESTAMPTZ DEFAULT NOW())',
-		);
+		await sql.unsafe(FAILED_JOB_STATEMENT);
 		await sql.unsafe('CREATE TABLE held (id INTEGER)');
 		let app: ReturnType<typeof createApplication>;
 

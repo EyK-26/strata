@@ -8,6 +8,8 @@ import { runQueueAttempt } from '#core/queue/jobRunner';
 import type { QueueServices } from '#core/queue/queueServices';
 import { ResilientQueue } from '#core/queue/resilientQueue';
 
+import { failedJobRecord } from '../helpers/failedJobRecord';
+
 const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure' | 'recordRetryFailure'> = {
 	runAttempt: (_envelope, context, work) => work(context),
 	recordFailure: async () => {
@@ -128,7 +130,7 @@ test('validation never invokes factories; admitted execution creates exactly onc
 	expect([created, handled]).toEqual([1, 1]);
 });
 
-test('queue retry defaults belong to the assembled queue despite environment and input mutation', async () => {
+test('a queue tries a job as often as it was told to, whatever the process environment says', async () => {
 	const registry = new JobRegistry();
 
 	let attempts = 0;
@@ -145,11 +147,8 @@ test('queue retry defaults belong to the assembled queue despite environment and
 	}
 
 	registry.register(Retry.jobName, () => new Retry());
-	const policy = { maxAttempts: 3, backoffMs: 0 };
+	const queue = new ResilientQueue(admitted, registry, { maxAttempts: 3, backoffMs: 0 });
 
-	const queue = new ResilientQueue(admitted, registry, policy);
-
-	policy.maxAttempts = 1;
 	const previous = process.env.QUEUE_MAX_ATTEMPTS;
 
 	process.env.QUEUE_MAX_ATTEMPTS = '1';
@@ -208,17 +207,20 @@ test('dispatch and replay refuse unregistered jobs and missing replay identities
 		await expect(queue.dispatch(new Unregistered(), {})).rejects.toThrow(
 			'Job is not registered with the queue worker registry.',
 		);
-		await expect(queue.replay(new Unregistered(), {}, 'failed-1')).rejects.toThrow(
-			'Job is not registered with the queue worker registry.',
+		await expect(
+			queue.retryFailedJob(
+				new Unregistered(),
+				failedJobRecord({ job_name: Unregistered.jobName, job_id: 'failed-1' }),
+			),
+		).rejects.toThrow('Replay job does not match the failed-job record.');
+		const failed = failedJobRecord({ job_name: Registered.jobName, job_id: 'failed-2' });
+
+		await expect(queue.retryFailedJob(new Registered(), { ...failed, job_id: '' })).rejects.toThrow(
+			'Queue envelope requires a job name, a job id',
 		);
-		for (const jobId of ['', undefined, 7]) {
-			await expect(queue.replay(new Registered(), {}, jobId as never)).rejects.toThrow(
-				new TypeError('Replay identity is required.'),
-			);
-		}
 
 		expect(handled).toBe(0);
-		await queue.replay(new Registered(), {}, 'failed-2');
+		expect(await queue.retryFailedJob(new Registered(), failed)).toBe(true);
 		expect(handled).toBe(1);
 	} finally {
 		await queue.close();

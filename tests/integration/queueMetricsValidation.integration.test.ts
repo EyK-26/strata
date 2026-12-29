@@ -2,12 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
-import {
-	type QueuePrioritySnapshot,
-	readRedisQueueSnapshot,
-	type RedisQueueSnapshot,
-	renderRedisQueueMetrics,
-} from '#core/queue/queueMetrics';
+import { readRedisQueueSnapshot } from '#core/queue/queueMetrics';
 import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueueKeys';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
@@ -38,29 +33,11 @@ function serveEval(reply: string): string {
 	return scripted.url;
 }
 
-const healthyRow: QueuePrioritySnapshot = {
-	priority: 'high',
-	unfinished: 0,
-	ready: 0,
-	inflight: 0,
-	inflightCapped: false,
-	retryDue: 0,
-	retryWaiting: 0,
-	retryActionableLatenessSeconds: 0,
-	quarantined: 0,
-	oldestStreamEntryAgeSeconds: null,
-};
-
-function snapshotWith(patch: Partial<QueuePrioritySnapshot>): RedisQueueSnapshot {
-	return {
-		transport: 'streams',
-		priorities: [
-			{ ...healthyRow, ...patch },
-			{ ...healthyRow, priority: 'default' },
-			{ ...healthyRow, priority: 'low' },
-		],
-	};
-}
+const readServed = (reply: string) =>
+	readRedisQueueSnapshot({
+		redisUrl: serveEval(reply),
+		queueKeys: ['served:high', 'served:default', 'served:low'],
+	});
 
 describe('readRedisQueueSnapshot priority keys', () => {
 	test('reads shared stream depth from Redis per priority', async () => {
@@ -80,7 +57,7 @@ describe('readRedisQueueSnapshot priority keys', () => {
 			await client.send('XADD', [high, '*', 'payload', 'b']);
 			await client.send('XADD', [low, '*', 'payload', 'c']);
 
-			const { priorities } = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const { priorities } = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(priorities.map((row) => row.unfinished)).toEqual([2, 0, 1]);
 		} finally {
@@ -103,7 +80,7 @@ describe('readRedisQueueSnapshot priority keys', () => {
 
 		try {
 			await client.send('XADD', [streamQueueKey(queueKeys[1]), '*', 'payload', 'private']);
-			const { priorities } = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+			const { priorities } = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 			expect(priorities.map((row) => row.unfinished)).toEqual([0, 1, 0]);
 			expect(priorities[1]?.ready).toBe(1);
@@ -112,81 +89,30 @@ describe('readRedisQueueSnapshot priority keys', () => {
 			client.close();
 		}
 	});
-
-	test('rejects invalid priority keys before connecting', async () => {
-		const queueKeys = ['duplicate', 'duplicate', 'low'] as const;
-
-		await expect(readRedisQueueSnapshot(redisUrl, { queueKeys })).rejects.toThrow(
-			'Queue runtime requires three distinct nonempty priority keys.',
-		);
-	});
 });
 
 describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 	test('a reply that is not a nine-field array', async () => {
-		await expect(readRedisQueueSnapshot(serveEval('*1\r\n:1\r\n'))).rejects.toThrow(
-			'Invalid queue metrics response.',
-		);
+		await expect(readServed('*1\r\n:1\r\n')).rejects.toThrow('Invalid queue metrics response.');
 	});
 
 	test('non-numeric or out-of-range counters', async () => {
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '0', '0']))),
+			readServed(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '0', '0'])),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 
 	test('impossible lateness, capped flag or age values', async () => {
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '0', '-1']))),
+			readServed(evalReply(['0', '0', '0', '0', '0', '0', '0', '0', '-1'])),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '2', '0', '0', '0', '0', '0']))),
+			readServed(evalReply(['0', '0', '0', '2', '0', '0', '0', '0', '0'])),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '0']))),
+			readServed(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '0'])),
 		).rejects.toThrow('Invalid queue metrics values.');
-	});
-});
-
-describe('renderRedisQueueMetrics rejects invalid snapshots', () => {
-	test('wrong transport or priority set', () => {
-		expect(() =>
-			renderRedisQueueMetrics({ ...snapshotWith({}), transport: 'pubsub' as never }),
-		).toThrow('Invalid queue metrics snapshot.');
-		expect(() =>
-			renderRedisQueueMetrics({
-				transport: 'streams',
-				priorities: [healthyRow, healthyRow, healthyRow],
-			}),
-		).toThrow('Invalid queue metrics snapshot.');
-	});
-
-	test('invalid row values', () => {
-		const invalidRows: Partial<QueuePrioritySnapshot>[] = [
-			{ unfinished: -1 },
-			{ inflightCapped: 1 as never },
-			{ ready: 1.5 },
-			{ retryActionableLatenessSeconds: -1 },
-			{ oldestStreamEntryAgeSeconds: Number.POSITIVE_INFINITY },
-		];
-
-		for (const patch of invalidRows) {
-			expect(() => renderRedisQueueMetrics(snapshotWith(patch))).toThrow(
-				'Invalid queue metrics snapshot.',
-			);
-		}
-
-		expect(() =>
-			renderRedisQueueMetrics({
-				transport: 'streams',
-				priorities: [
-					{ ...healthyRow, priority: 'urgent' as never },
-					{ ...healthyRow, priority: 'default' },
-					{ ...healthyRow, priority: 'low' },
-				],
-			}),
-		).toThrow('Invalid queue metrics snapshot.');
 	});
 });

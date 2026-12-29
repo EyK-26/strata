@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
-import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 
 function metricsRequest(headers?: Record<string, string>): Request {
 	return new Request('http://localhost/metrics', { headers });
@@ -76,7 +75,10 @@ test('unauthorized scrapes never start an opted-in Redis collection', async () =
 	try {
 		const { routes } = createMetricsRoutes({
 			authorization: { token: 'fixture-token', production: false },
-			queue: { redisUrl: `redis://127.0.0.1:${server.port}`, timeoutMs: 50 },
+			queue: {
+				redisUrl: `redis://127.0.0.1:${server.port}`,
+				queueKeys: ['high', 'default', 'low'],
+			},
 		});
 
 		expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
@@ -166,21 +168,6 @@ test('a queue worker reports its Redis outages, nothing before it is acquired, a
 		expect(text).toContain(failed);
 		expect(text).not.toContain('strata_queue_worker_redis');
 	}
-});
-
-test('invalid SQL options fail before I/O', () => {
-	const observeReadOnly: FailedJobObservation = async () => {
-		throw Error('Unused.');
-	};
-
-	const authorization = { production: false };
-
-	expect(() =>
-		createMetricsRoutes({ authorization, outbox: { sampleLimit: 0, observeReadOnly } }),
-	).toThrow();
-	expect(() =>
-		createMetricsRoutes({ authorization, failedJobs: { observeReadOnly, timeoutMs: 0 } }),
-	).toThrow();
 });
 
 test('a hanging source reports 0, hides no other and starts once for concurrent scrapes', async () => {

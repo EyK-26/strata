@@ -26,7 +26,7 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 						application,
 						invoke,
 						queueServices: services,
-						queueCapabilities: { failedJobs: undefined },
+						queueTransport: { retryFailedJob: async () => true },
 						registry,
 					})),
 				).rejects.toThrow('migrate the failed_job table');

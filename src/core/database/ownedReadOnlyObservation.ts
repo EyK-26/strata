@@ -16,7 +16,7 @@ interface ReadOnlyObservationExecutor {
 
 type ReadOnlyObservation = <T>(
 	timeoutMs: number,
-	work: (database: ReadOnlyObservationExecutor, remaining: () => number) => Promise<T>,
+	work: (database: ReadOnlyObservationExecutor) => Promise<T>,
 ) => Promise<T>;
 
 /** Observe through the application's main pool, or the operations pool that `operations` names. */
@@ -26,7 +26,7 @@ function createOwnedReadOnlyObservation(
 ): ReadOnlyObservation {
 	return <T>(
 		timeoutMs: number,
-		work: (database: ReadOnlyObservationExecutor, remaining: () => number) => Promise<T>,
+		work: (database: ReadOnlyObservationExecutor) => Promise<T>,
 	): Promise<T> => {
 		if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000) {
 			throw new TypeError('SQL observation timeout must be between 1 and 5000 milliseconds.');
@@ -84,7 +84,7 @@ function createOwnedReadOnlyObservation(
 							text: "SELECT set_config('statement_timeout', $1, true)",
 							params: [`${remaining()}ms`],
 						});
-						const result = await work(Object.freeze({ execute: child.execute }), remaining);
+						const result = await work(Object.freeze({ execute: child.execute }));
 
 						remaining();
 

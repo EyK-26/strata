@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import type { FailedJobId } from '#core/queue/types';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 
@@ -32,7 +31,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 		await withQueuePersistence(async ({ services: service }) => {
 			const key = streamQueueKey(queueKeyForPriority('high', queueKeys));
 
-			let id: FailedJobId | undefined;
+			let id: number | undefined;
 
 			let executions = 0;
 

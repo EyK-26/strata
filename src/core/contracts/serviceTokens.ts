@@ -7,8 +7,7 @@ import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
 import type { Notifications } from '../notifications/types';
-import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
-import type { QueueServices } from '../queue/queueServices';
+import type { QueueDispatcher } from '../queue/index';
 import type { Storage } from '../storage/storage';
 import type { TracingRuntime } from '../tracing/otel';
 import type { WorkspaceSelection } from '../workspace/publicWorkspaceHost';
@@ -48,17 +47,7 @@ const NOTIFICATIONS_TOKEN = createServiceToken<Notifications>('core.notification
 
 const STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
 
-const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
-
 const QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
-
-/**
- * Failed-job replay for the queue bound to QUEUE_TOKEN. A provider that replaces that queue
- * binds its replayer here too; without one, replay through the replacement is unavailable.
- */
-const CORE_FAILED_JOB_REPLAYER_TOKEN = createServiceToken<FailedJobReplayer>(
-	'core.queue.failedJobReplayer',
-);
 
 const EVENTS_TOKEN = createServiceToken<EventDispatcher>('core.eventBus');
 
@@ -79,7 +68,6 @@ export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	EVENTS_TOKEN,
-	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
@@ -92,6 +80,5 @@ export {
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
-	FAILED_JOB_SERVICE_TOKEN,
 	resolveAbilityChecker,
 };

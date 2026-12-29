@@ -1,12 +1,6 @@
 /** Phase 6 of a boot: what the caller gets, read from the application that has started. */
 
-import { CORE_FAILED_JOB_REPLAYER_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
-import type {
-	ApplicationQueue,
-	FailedJobReplayer,
-	QueueCapabilities,
-	QueueDispatcher,
-} from '#core/queue/index';
+import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
 
 import { OUTBOX_TOKEN, URL_TOKEN } from '../applicationTokens';
@@ -24,27 +18,6 @@ import {
 	APPLICATION_QUEUE_SERVICES,
 } from './services';
 import type { Started } from './start';
-
-/**
- * The capabilities of the queue bound to QUEUE_TOKEN. Failed jobs replay through the bound queue
- * only: a replacement that left the framework's replayer in place gets none rather than a replay
- * that bypasses it.
- */
-function effectiveQueueCapabilities(
-	framework: ApplicationQueue,
-	dispatcher: QueueDispatcher,
-	replayer: FailedJobReplayer,
-): QueueCapabilities {
-	const own = framework.capabilities;
-
-	const replaced = dispatcher !== own.dispatcher && dispatcher !== framework;
-
-	return Object.freeze({
-		dispatcher,
-		driver: own.driver,
-		failedJobs: replaced && replayer === own.failedJobs ? undefined : replayer,
-	});
-}
 
 /** What the application deletes by itself, and the connection that reaches all of it. */
 function applicationPruning({ context, definition, env, persistence }: Started) {
@@ -135,8 +108,6 @@ function commandFields(
 function sharedFields(started: Started) {
 	const { context, definition, env, options, persistence, services } = started;
 
-	const queue = services.resolve(QUEUE_TOKEN);
-
 	return {
 		application: context.application,
 		...(options.testing
@@ -161,13 +132,8 @@ function sharedFields(started: Started) {
 		routes: started.routes,
 		url: services.resolve(URL_TOKEN),
 		config: started.config,
-		queue,
-		// A test that replaces the queue may replace its replayer too.
-		queueCapabilities: effectiveQueueCapabilities(
-			services.resolve(APPLICATION_QUEUE),
-			queue,
-			services.resolve(CORE_FAILED_JOB_REPLAYER_TOKEN),
-		),
+		queue: services.resolve(QUEUE_TOKEN),
+		queueTransport: services.resolve(APPLICATION_QUEUE),
 		queueServices: services.resolve(APPLICATION_QUEUE_SERVICES),
 		registry: services.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 	};

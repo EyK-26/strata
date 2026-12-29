@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,11 +16,7 @@ import { hashApiToken } from '#core/auth/tokenHash';
 import { EnvValidationError } from '#core/config/envSchema';
 import type { Application } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
-import {
-	CORE_FAILED_JOB_REPLAYER_TOKEN,
-	CORE_WORKSPACE_SELECTION_TOKEN,
-	QUEUE_TOKEN,
-} from '#core/contracts/serviceTokens';
+import { CORE_WORKSPACE_SELECTION_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import {
 	aliasService,
 	resourceService,
@@ -40,9 +36,6 @@ import {
 	type JobContext,
 	type QueueDispatcher,
 } from '#core/queue/index';
-import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { createSystemQueueServices } from '#core/queue/queueServices';
-import type { FailedJobRecord } from '#core/queue/types';
 import { currentWorkspace, type WorkspaceContext } from '#core/workspace/workspaceContext';
 
 import type { BootstrapOptions } from '../../src/bootstrap/application/boot';
@@ -55,6 +48,7 @@ import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { createAccountSchema, createAccountTables } from '../helpers/definedApplication';
@@ -389,9 +383,7 @@ export default {
 		'/ready',
 	]);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
-	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
-	expect(boot.queueCapabilities.driver).toBe('sync');
-	expect(Object.keys(boot.queueCapabilities.failedJobs ?? {})).toEqual(['retryFailedJob']);
+	expect(boot.queueTransport.driver).toBe('sync');
 	expect(
 		(
 			await boot.invoke(
@@ -448,10 +440,6 @@ test.each([
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
 });
 
-// The shape of fixture migration 0008.
-const failedJobSchema =
-	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT NOT NULL,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
-
 test.each([false, true])(
 	'composeApplication inline retry preserves original recovery state (fails: %s)',
 	async (fails) => {
@@ -488,7 +476,7 @@ test.each([false, true])(
 
 		const native = connect(database);
 
-		await native.unsafe(failedJobSchema);
+		await native.unsafe(FAILED_JOB_STATEMENT);
 
 		const http = await app.boot({
 			mode: 'http',
@@ -500,7 +488,7 @@ test.each([false, true])(
 		});
 
 		expect(Object.keys(http.queue)).toEqual(['dispatch']);
-		expect(http.queueCapabilities.driver).toBe('sync');
+		expect(http.queueTransport.driver).toBe('sync');
 		ok(http.server);
 		const response = await fetch(new URL('/api/v1/dispatch', http.server.url));
 
@@ -550,108 +538,6 @@ test.each([false, true])(
 	},
 );
 
-test.each(['replay', 'dispatch-only'] as const)(
-	'composeApplication queue retry uses the effective %s queue',
-	async (replacementKind) => {
-		const dispatch = mock(async () => {});
-
-		const replay = mock(async (_job: Job, record: FailedJobRecord) => {
-			expect(record).toMatchObject({ job_id: jobId, payload, handoff });
-
-			return true;
-		});
-
-		const replacement: QueueDispatcher = { dispatch };
-
-		// The framework queue runs a job inline; a retry through the replacement never does.
-		let ranInline = 0;
-
-		class RetryJob extends Job {
-			static override readonly jobName = 'define-app.retry-replacement';
-
-			async handle() {
-				ranInline++;
-			}
-		}
-
-		const { app, database } = await fixture({
-			register: { jobs: [RetryJob] },
-		});
-
-		const native = connect(database);
-
-		await native.unsafe(failedJobSchema);
-
-		const boot = await app.boot({
-			migrate: false,
-			mode: 'command',
-			environment: testDatabaseEnvironment(database),
-			testing: {
-				services: [
-					valueService(QUEUE_TOKEN, replacement),
-					...(replacementKind === 'replay'
-						? [valueService(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay })]
-						: []),
-				],
-			},
-			onConstructed(owner) {
-				owners.push(owner);
-			},
-		});
-
-		const jobId = 'original-identity';
-
-		const payload = { orderId: 42 };
-
-		const signer = createQueueHandoff({ key: new Uint8Array(32).fill(1), audience: 'fixture' });
-
-		const handoff = signer.seal(RetryJob.jobName, payload, {
-			actor: { kind: 'system', policy: 'fixture.retry' },
-		});
-
-		const queueServices = createSystemQueueServices(boot.invoke, {
-			handoff: signer,
-			systemJobs: [RetryJob.jobName],
-		});
-
-		const failed = await queueServices.recordFailure({
-			jobName: RetryJob.jobName,
-			jobId,
-			payload,
-			...(replacementKind === 'replay' ? { handoff } : {}),
-			exception: 'fixture failure',
-		});
-
-		const retry = queueRetryCommand(
-			String(failed.id),
-			() => ({ ...boot, queueServices }),
-			undefined,
-		);
-
-		expect(boot.queue).toBe(replacement);
-
-		if (replacementKind === 'replay') {
-			await retry;
-			expect(replay).toHaveBeenCalledTimes(1);
-			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), expect.anything());
-			expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
-		} else {
-			// A replacement without its own replayer never falls back to the framework queue's.
-			expect(boot.queueCapabilities.failedJobs).toBeUndefined();
-			await expect(retry).rejects.toThrow(
-				`queue:retry cannot replay failed job #${failed.id}: the configured queue does not replay failed jobs.`,
-			);
-			// PostgreSQL returns BIGSERIAL ids as strings, whatever the recording type says.
-			expect(await native.unsafe('SELECT id::text AS id, job_id FROM failed_job')).toEqual([
-				{ id: String(failed.id), job_id: jobId },
-			]);
-		}
-
-		expect(dispatch).not.toHaveBeenCalled();
-		expect(ranInline).toBe(0);
-	},
-);
-
 test('invalid deployment choices fail before the database is read', async () => {
 	const { app } = await fixture();
 
@@ -666,6 +552,27 @@ test('invalid deployment choices fail before the database is read', async () => 
 	await expect(app.boot()).rejects.toThrow(
 		new TypeError('FRONTEND_MODE does not match the application\'s frontend "api".'),
 	);
+});
+
+test('every wrong queue setting is named before the database is read', async () => {
+	const { app } = await fixture();
+
+	const wrong = {
+		QUEUE_DRIVER: 'horizon',
+		QUEUE_MAX_ATTEMPTS: '0',
+		QUEUE_BACKOFF_MS: '-1',
+		QUEUE_CONCURRENCY: '257',
+		QUEUE_VISIBILITY_MS: '29',
+		QUEUE_COMMAND_TIMEOUT_MS: '1.5',
+	};
+
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
+
+	for (const [name, value] of Object.entries(wrong)) {
+		process.env[name] = value;
+		await expect(app.boot()).rejects.toThrow(`${name}=${JSON.stringify(value)}: expected`);
+		delete process.env[name];
+	}
 });
 
 test('explicit boot environments isolate concurrent apps and discard later input changes', async () => {
@@ -2935,7 +2842,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		register: { jobs: [WorkerJob] },
 	});
 
-	await connect(database).unsafe(failedJobSchema);
+	await connect(database).unsafe(FAILED_JOB_STATEMENT);
 
 	const prefix = `define-app-worker-${crypto.randomUUID()}`;
 
@@ -2978,7 +2885,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		const stream = `${prefix}:queue:default:stream`;
 
 		expect(await client.send('XLEN', [stream])).toBe(0);
-		expect(boot.queueCapabilities.driver).toBe('redis');
+		expect(boot.queueTransport.driver).toBe('redis');
 
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {
@@ -3003,7 +2910,7 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 		register: { jobs: [RetryJob] },
 	});
 
-	await connect(database).unsafe(failedJobSchema);
+	await connect(database).unsafe(FAILED_JOB_STATEMENT);
 
 	const prefix = `define-app-retry-${crypto.randomUUID()}`;
 
@@ -3070,6 +2977,111 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 
 		client.close();
 	}
+});
+
+/** What `/metrics` of a server says after three dispatches; `keyPrefix` is that of its queue. */
+async function scrapeQueueMetrics(
+	environment: Readonly<Record<string, string>>,
+	name: string,
+	keyPrefix: string,
+): Promise<string> {
+	class WaitingJob extends Job {
+		static override readonly jobName = 'define-app.waiting';
+
+		async handle() {}
+	}
+
+	const { app } = await fixture({
+		name,
+		metrics: { queue: true },
+		register: { jobs: [WaitingJob] },
+	});
+
+	// The host environment of the tests names a prefix; an application need not.
+	delete process.env.APP_KEY_PREFIX;
+
+	const boot = await app.boot({
+		mode: 'http',
+		environment: { ...process.env, ...environment },
+		server: { port: 0, hostname: '127.0.0.1' },
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	const stream = `${keyPrefix}:queue:default:stream`;
+
+	try {
+		if (environment.REDIS_URL === original.REDIS_URL) {
+			for (let id = 1; id <= 3; id++) {
+				await boot.queue.dispatch(new WaitingJob(), { id });
+			}
+		}
+
+		const response = await fetch(new URL('/metrics', defined(boot.server).url));
+
+		expect(response.status).toBe(200);
+
+		return await response.text();
+	} finally {
+		if (original.REDIS_URL) {
+			const client = new RedisClient(original.REDIS_URL);
+
+			await client.del(stream);
+			client.close();
+		}
+	}
+}
+
+redisTest.each([undefined, 'another-prefix'])(
+	'the queue metrics of a server count the jobs that wait in its own queue, APP_KEY_PREFIX %s',
+	async (prefix) => {
+		const unique = crypto.randomUUID();
+
+		const name = `shop-${unique}`;
+
+		const keyPrefix = prefix && `${prefix}-${unique}`;
+
+		const metrics = await scrapeQueueMetrics(
+			{
+				QUEUE_DRIVER: 'redis',
+				REDIS_URL: original.REDIS_URL ?? '',
+				...(keyPrefix ? { APP_KEY_PREFIX: keyPrefix } : {}),
+			},
+			name,
+			keyPrefix ?? name,
+		);
+
+		expect(metrics).toContain('strata_queue_collector_success 1\n');
+		expect(metrics).toContain('strata_queue_unfinished_jobs{priority="default"} 3\n');
+		expect(metrics).toContain('strata_queue_unfinished_jobs{priority="high"} 0\n');
+	},
+);
+
+test('a server that cannot reach the Redis of its queue reports that, not an empty queue', async () => {
+	const name = `shop-${crypto.randomUUID()}`;
+
+	const metrics = await scrapeQueueMetrics(
+		{ QUEUE_DRIVER: 'redis', REDIS_URL: 'redis://127.0.0.1:1' },
+		name,
+		name,
+	);
+
+	expect(metrics).toContain('strata_queue_collector_success 0\n');
+	expect(metrics).not.toContain('strata_queue_unfinished_jobs');
+});
+
+redisTest('a server that runs its jobs at once has no queue to report', async () => {
+	const name = `shop-${crypto.randomUUID()}`;
+
+	const metrics = await scrapeQueueMetrics(
+		{ QUEUE_DRIVER: 'sync', REDIS_URL: original.REDIS_URL ?? '' },
+		name,
+		name,
+	);
+
+	expect(metrics).toContain('http_requests_total');
+	expect(metrics).not.toContain('strata_queue_');
 });
 
 test.each(['default', 'replacement'] as const)(

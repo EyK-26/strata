@@ -3,9 +3,7 @@ import { createHash } from 'node:crypto';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 
-import { failedSchedule, type TaskDiagnostic } from './failures';
-
-export { SchedulerRunError, schedulerFailures } from './failures';
+import { SchedulerRunError, type TaskDiagnostic } from './failures';
 import { assertScheduleExpression, isScheduleExpressionDue } from './osCron';
 import type { ScheduledRun, ScheduledRuns } from './scheduledRuns';
 
@@ -265,13 +263,14 @@ async function runDueScheduledTasks(
 
 	if (errors.length > 0) {
 		// Keep original failure identities (including secondary release errors) for callers.
-		throw failedSchedule(errors, failedTasks, diagnostics);
+		throw new SchedulerRunError(errors, failedTasks, diagnostics);
 	}
 
 	return completed;
 }
 
 export type { ScheduledRun, ScheduledRuns, ScheduledRunsQuery } from './scheduledRuns';
+export { SchedulerRunError } from './failures';
 export { createScheduledRuns } from './scheduledRuns';
 export type { ScheduledTaskContext, ScheduledTaskOptions, SchedulerRunOptions };
 export { runDueScheduledTasks, Schedule, SchedulerLeaseLostError };

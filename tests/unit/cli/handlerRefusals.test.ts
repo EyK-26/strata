@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { COMMAND_DEFINITIONS } from '#cli/commandDefinitions';
 import { runInitialAdminCommand } from '#cli/initialAdmin';
 
-import { runCommandLine, runInEnvironment } from '../../helpers/commandLine';
+import { runCommandLine } from '../../helpers/commandLine';
+import { commandsOver } from '../../helpers/operatorCommands';
 
 let root: string;
 
@@ -33,7 +34,11 @@ test.each<string[]>([
 ])('%s needs the address of the queue', async (...line) => {
 	const [name = '', ...argv] = line;
 
-	await expect(runInEnvironment({ root }, name, argv, {})).rejects.toThrow('REDIS_URL');
+	const run = commandsOver(() => {
+		throw new Error('must not boot');
+	}, {});
+
+	await expect(run(name, ...argv)).rejects.toThrow('REDIS_URL');
 });
 
 test.each<string[]>([

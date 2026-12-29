@@ -52,7 +52,7 @@ async function withWorker(
 					application,
 					config: { appKeyPrefix },
 					registry: new JobRegistry(),
-					queueCapabilities: { failedJobs: undefined },
+					queueTransport: { retryFailedJob: async () => true },
 					worker: {
 						start: () => {
 							polling.resolve();
@@ -232,7 +232,7 @@ describe('queue:work metrics listener', () => {
 	});
 
 	test('binds where QUEUE_METRICS_HOST says, loopback by default', () => {
-		const base = { APP_ENV: 'local', QUEUE_METRICS_PORT: '9464', APP_KEY_PREFIX: 'metrics-test' };
+		const base = { APP_ENV: 'local', QUEUE_METRICS_PORT: '9464' };
 
 		expect(resolveQueueMetricsListener(base)).toMatchObject({
 			hostname: '127.0.0.1',
@@ -247,7 +247,7 @@ describe('queue:work metrics listener', () => {
 		);
 		expect(
 			resolveQueueMetricsListener({ ...base, REDIS_URL: ' redis://cache:6379 ' }),
-		).toMatchObject({ redisUrl: 'redis://cache:6379', queueKeys: expect.any(Array) });
+		).toMatchObject({ redisUrl: 'redis://cache:6379' });
 	});
 
 	test('a listener that cannot bind stops the worker and its application', async () => {

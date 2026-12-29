@@ -56,13 +56,20 @@ interface QuarantinedQueueMessage {
 }
 
 /** What recovery needs from the application that owns the queue. */
-type QueueQuarantineRecoveryServices = Pick<QueueServices, 'admit' | 'recordFailure'>;
+type QueueQuarantineRecoveryServices = Pick<
+	QueueServices,
+	'admit' | 'assertStorageReady' | 'recordFailure'
+>;
 
 interface QueueQuarantineRecovery {
 	/** Messages recorded as failed jobs and then deleted from quarantine. */
 	readonly recovered: number;
-	/** Messages left in quarantine because they failed a check, with the check that failed. */
-	readonly retained: readonly { readonly id: string; readonly reason: string }[];
+	/** Messages left in quarantine: the check that each failed, or what refused its record. */
+	readonly retained: readonly {
+		readonly id: string;
+		readonly reason: string;
+		readonly error?: unknown;
+	}[];
 }
 
 interface QueueQuarantine {
@@ -76,7 +83,8 @@ interface QueueQuarantine {
 	 * Records every `QUEUE_FAILURE_STORAGE_UNAVAILABLE` message as a failed job, then deletes it.
 	 * Each message must still be a queue envelope that the application admits. The record uses
 	 * the delivery key the worker used, so running recovery again, or after a write the worker
-	 * could not confirm, keeps one row. A storage failure stops recovery and keeps the rest.
+	 * could not confirm, keeps one row. A message whose record is refused stays and recovery goes
+	 * on; storage that no longer answers stops it and keeps the rest.
 	 */
 	recoverStorageUnavailable(
 		services: QueueQuarantineRecoveryServices,
@@ -260,7 +268,7 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 		async recoverStorageUnavailable(services: QueueQuarantineRecoveryServices) {
 			let recovered = 0;
 
-			const retained: { id: string; reason: string }[] = [];
+			const retained: { id: string; reason: string; error?: unknown }[] = [];
 
 			await eachStorageUnavailable(async ({ id, key, queueKey, entry }) => {
 				const failure = recoveryInput(queueKey, entry, services);
@@ -271,7 +279,14 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 					return;
 				}
 
-				await services.recordFailure(failure.record);
+				try {
+					await services.recordFailure(failure.record);
+				} catch (error) {
+					await services.assertStorageReady();
+					retained.push({ id, reason: 'its failed job was refused', error });
+
+					return;
+				}
 
 				if (Number(await client.send('XDEL', [key, entry.id])) === 1) {
 					recovered++;

@@ -55,6 +55,7 @@ function fakeQuarantine(messages: QuarantinedQueueMessage[] = [], boot?: QueueFa
 
 	return {
 		calls,
+		quarantine,
 		closed: () => closed,
 		run: commandsOver(boot ?? fakeApplication(calls), {
 			REDIS_URL: 'redis://localhost:6379',
@@ -215,6 +216,42 @@ describe('queue:recover-quarantined', () => {
 		expect(fake.closed()).toBe(1);
 	});
 
+	test('a message whose record was refused is reported masked and fails the command', async () => {
+		const fake = fakeQuarantine();
+
+		fake.quarantine.recoverStorageUnavailable = async () => ({
+			recovered: 1,
+			retained: [
+				{ id: 'low:1-0', reason: 'QUEUE_HANDOFF_INVALID' },
+				{
+					id: 'low:2-0',
+					reason: 'its failed job was refused',
+					error: new Error('no room at postgres://app:hunter2@db/shop\nprivate row'),
+				},
+			],
+		});
+
+		const console = captureConsole();
+
+		try {
+			await expect(fake.run('queue:recover-quarantined', '--force')).rejects.toThrow(
+				'1 quarantined message(s) could not be recorded as failed jobs.',
+			);
+		} finally {
+			console.restore();
+		}
+
+		expect(console.logs).toEqual([
+			'Kept quarantined message low:1-0: QUEUE_HANDOFF_INVALID.',
+			expect.stringMatching(
+				/^Kept quarantined message low:2-0: its failed job was refused \(no room at [^\n]*\)\.$/,
+			),
+			'Recorded 1 quarantined message(s) as failed jobs.',
+		]);
+		expect(console.logs.join('')).not.toContain('hunter2');
+		expect(console.logs.join('')).not.toContain('private row');
+	});
+
 	test('an unclean application stop fails the command after recovery', async () => {
 		const calls: string[] = [];
 
@@ -237,7 +274,6 @@ test('queue:retry asks the quarantine of its environment before it replays a del
 		() =>
 			({
 				...fakeApplication(calls)(),
-				queueCapabilities: { failedJobs: {} },
 				queueServices: {
 					retry: async (_id: number, replay: (job: typeof failedJob) => unknown) =>
 						replay(failedJob),

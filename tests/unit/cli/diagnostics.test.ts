@@ -46,7 +46,7 @@ if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new E
 const wanted=query.params[0];return wanted===null||wanted.includes('products')?[{name:'products',readable:true,columns:wanted?[{name:'id',type:'integer',nullable:false,base:'integer',enumerated:false}]:null,indexes:wanted?['products_pkey']:null}]:[];
 }}});
 return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container),async stop(){state.disposed++;if(broken.dispose)throw new TypeError('confidential');return{successful:true,snapshot:{errors:[]}}}},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
-queueCapabilities:{driver:env.redis?'redis':'sync'},config:{appKeyPrefix:'inventory'},
+queueTransport:{driver:env.redis?'redis':'sync'},config:{appKeyPrefix:'inventory'},
 maintenanceRights:()=>[{table:'scheduled_run',privileges:['SELECT','INSERT']},{table:'sessions',privileges:['DELETE']}],
 invoke,
 context:{container}};
@@ -360,7 +360,7 @@ test('doctor reports a queue it cannot read and a boot that fails', async () => 
 				retryWaiting: 0,
 				retryActionableLatenessSeconds: 0,
 				quarantined: 0,
-				oldestStreamEntryAgeSeconds: null,
+				oldestStreamEntryAgeSeconds: 0,
 			},
 		],
 	}));
@@ -393,9 +393,9 @@ test('queue:monitor reads bounded stream state under application keys and applie
 	await queueMonitor(
 		project,
 		commandInput('queue:monitor', ['--max=4'], { redis: 'on' }),
-		async (url, options) => {
-			expect(url).toBe('redis://example.test');
-			expect(options?.queueKeys?.[0]).toBe('inventory:queue:high');
+		async ({ redisUrl, queueKeys }) => {
+			expect(redisUrl).toBe('redis://example.test');
+			expect(queueKeys[0]).toBe('inventory:queue:high');
 
 			return {
 				transport: 'streams',
@@ -410,7 +410,7 @@ test('queue:monitor reads bounded stream state under application keys and applie
 						retryWaiting: 1,
 						retryActionableLatenessSeconds: 0,
 						quarantined: 0,
-						oldestStreamEntryAgeSeconds: null,
+						oldestStreamEntryAgeSeconds: 0,
 					},
 				],
 			};

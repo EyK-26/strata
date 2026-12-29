@@ -190,7 +190,7 @@ export async function startTestApplication(asked: AskedApplication) {
 		service(QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
-			create: (selected) => queue.wrap(selected.capabilities.dispatcher),
+			create: (selected) => queue.wrap(selected),
 		}),
 		valueService(EVENTS_TOKEN, bus),
 		valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),

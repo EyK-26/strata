@@ -2,19 +2,12 @@ import { RedisClient } from 'bun';
 
 import { runScript } from '../runtime/redisScript';
 
-import {
-	DEFAULT_QUEUE_VISIBILITY_MS,
-	type QueueRuntimeConfig,
-	snapshotQueueRuntimeConfig,
-} from './queueConfig';
-import { defaultQueueKeys, streamQueueKey } from './redisQueueKeys';
+import type { QueueRuntimeConfig } from './queueConfig';
+import { streamQueueKey } from './redisQueueKeys';
 import { STREAM_GROUP, streamDeadLetterKey, streamRetryKey } from './redisStreamsProtocol';
 
-interface RedisQueueSnapshotOptions {
-	queueKeys?: QueueRuntimeConfig['queueKeys'];
-	/** One deadline for all three priorities, including connection establishment. */
-	timeoutMs?: number;
-}
+/** The queue of one application: its Redis and the keys it writes to. */
+type RedisQueueSource = Readonly<{ redisUrl: string }> & Pick<QueueRuntimeConfig, 'queueKeys'>;
 
 interface QueuePrioritySnapshot {
 	priority: 'high' | 'default' | 'low';
@@ -28,7 +21,7 @@ interface QueuePrioritySnapshot {
 	retryActionableLatenessSeconds: number;
 	quarantined: number;
 	/** Residence age of the oldest current stream entry, not original job age across retries. */
-	oldestStreamEntryAgeSeconds: number | null;
+	oldestStreamEntryAgeSeconds: number;
 }
 
 interface RedisQueueSnapshot {
@@ -37,6 +30,9 @@ interface RedisQueueSnapshot {
 }
 
 const INFLIGHT_SAMPLE_LIMIT = 500;
+
+/** One deadline for all three priorities, including connection establishment. */
+const SNAPSHOT_TIMEOUT_MS = 1000;
 
 // Bounded reads only. Never enumerate consumers, jobs, keys or retry payloads.
 const STREAM_SNAPSHOT = `
@@ -73,23 +69,11 @@ return {size+retries, ready, inflight, capped, due, retries-due, redis.call('XLE
 `;
 
 /** Shared state, not per-process counters. Throws on missing configuration, failure or timeout. */
-async function readRedisQueueSnapshot(
-	redisUrl: string,
-	options: RedisQueueSnapshotOptions = {},
-): Promise<RedisQueueSnapshot> {
+async function readRedisQueueSnapshot(source: RedisQueueSource): Promise<RedisQueueSnapshot> {
+	const { redisUrl, queueKeys } = source;
+
 	if (!redisUrl.trim()) {
 		throw new TypeError('Queue metrics require a Redis URL.');
-	}
-
-	const queueKeys = snapshotQueueRuntimeConfig({
-		queueKeys: options.queueKeys ?? defaultQueueKeys(),
-		visibilityMs: DEFAULT_QUEUE_VISIBILITY_MS,
-	}).queueKeys;
-
-	const timeoutMs = options.timeoutMs ?? 1000;
-
-	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000) {
-		throw new TypeError('Queue metrics timeout must be between 1 and 5000 milliseconds.');
 	}
 
 	const client = new RedisClient(redisUrl, { autoReconnect: false });
@@ -170,7 +154,7 @@ async function readRedisQueueSnapshot(
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
 					() => reject(new Error('Queue metrics collection timed out.')),
-					timeoutMs,
+					SNAPSHOT_TIMEOUT_MS,
 				);
 			}),
 		]);
@@ -187,31 +171,6 @@ async function readRedisQueueSnapshot(
 
 /** Fixed metric/label vocabulary; no job IDs, workspace IDs, payloads or credentials. */
 function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
-	if (
-		snapshot.transport !== 'streams' ||
-		snapshot.priorities.length !== 3 ||
-		new Set(snapshot.priorities.map((row) => row.priority)).size !== 3
-	) {
-		throw new TypeError('Invalid queue metrics snapshot.');
-	}
-
-	for (const row of snapshot.priorities) {
-		if (
-			!['high', 'default', 'low'].includes(row.priority) ||
-			typeof row.inflightCapped !== 'boolean' ||
-			[row.unfinished, row.inflight, row.retryDue, row.retryWaiting, row.quarantined].some(
-				(value) => !Number.isSafeInteger(value) || value < 0,
-			) ||
-			(row.ready !== null && (!Number.isSafeInteger(row.ready) || row.ready < 0)) ||
-			!Number.isFinite(row.retryActionableLatenessSeconds) ||
-			row.retryActionableLatenessSeconds < 0 ||
-			(row.oldestStreamEntryAgeSeconds !== null &&
-				(!Number.isFinite(row.oldestStreamEntryAgeSeconds) || row.oldestStreamEntryAgeSeconds < 0))
-		) {
-			throw new TypeError('Invalid queue metrics snapshot.');
-		}
-	}
-
 	const lines = [
 		'# HELP strata_queue_collector_success Whether the configured queue collection succeeded.',
 		'# TYPE strata_queue_collector_success gauge',
@@ -249,23 +208,12 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 		lines.push(
 			`strata_queue_inflight_sample_capped{${label}} ${Number(priority.inflightCapped)}`,
 			`strata_queue_retry_actionable_lateness_seconds{${label}} ${priority.retryActionableLatenessSeconds}`,
+			`strata_queue_oldest_stream_entry_age_seconds{${label}} ${priority.oldestStreamEntryAgeSeconds}`,
 		);
-
-		if (priority.oldestStreamEntryAgeSeconds !== null) {
-			lines.push(
-				`strata_queue_oldest_stream_entry_age_seconds{${label}} ${priority.oldestStreamEntryAgeSeconds}`,
-			);
-		}
 	}
 
 	return `${lines.join('\n')}\n`;
 }
 
-export type {
-	FailedJobMetricsCollector,
-	FailedJobMetricsOptions,
-	FailedJobMetricsSnapshot,
-} from './failedJobMetrics';
-export { createFailedJobMetricsCollector, renderFailedJobMetrics } from './failedJobMetrics';
-export type { QueuePrioritySnapshot, RedisQueueSnapshot, RedisQueueSnapshotOptions };
+export type { QueuePrioritySnapshot, RedisQueueSnapshot, RedisQueueSource };
 export { INFLIGHT_SAMPLE_LIMIT, readRedisQueueSnapshot, renderRedisQueueMetrics };

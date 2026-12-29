@@ -1,166 +1,115 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	MAX_QUEUE_CONCURRENCY,
-	readQueueConcurrency,
-	readQueueVisibilityMs,
-	resolveQueueConfig,
-	resolveQueueRuntimeConfig,
-	snapshotQueueConcurrency,
-	snapshotQueueRetryPolicy,
-	snapshotQueueRuntimeConfig,
-} from '../../src/core/queue/queueConfig';
+import { resolveQueueConfig, resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 
-describe('queue configuration snapshots', () => {
-	test('defaults and explicit environments produce independent immutable policies', () => {
-		expect(resolveQueueConfig({})).toEqual({ driver: 'sync', maxAttempts: 3, backoffMs: 1000 });
-		const input = { QUEUE_DRIVER: 'redis', QUEUE_MAX_ATTEMPTS: '5', QUEUE_BACKOFF_MS: '250' };
+const resolve = (environment: Record<string, string>) => ({
+	...resolveQueueConfig(environment),
+	...resolveQueueRuntimeConfig(environment),
+});
 
-		const config = resolveQueueConfig(input);
+const keys = (prefix: string) =>
+	['high', 'default', 'low'].map((priority) => `${prefix}:queue:${priority}`);
 
-		input.QUEUE_DRIVER = 'sync';
-		input.QUEUE_MAX_ATTEMPTS = '1';
-		input.QUEUE_BACKOFF_MS = '0';
-		expect(config).toEqual({ driver: 'redis', maxAttempts: 5, backoffMs: 250 });
-		expect(Object.isFrozen(config)).toBe(true);
-		expect(resolveQueueConfig(input)).toEqual({ driver: 'sync', maxAttempts: 1, backoffMs: 0 });
-	});
-	test('rejects invalid drivers, fractional or unbounded retry settings before effects', () => {
-		for (const driver of ['horizon', 'async', ' redis', 'REDIS']) {
-			expect(() => resolveQueueConfig({ QUEUE_DRIVER: driver })).toThrow(
-				`QUEUE_DRIVER=${JSON.stringify(driver)}: expected one of sync, redis`,
-			);
-		}
+/** Every limit of every variable: the values on it, and those that are refused. */
+const settings = [
+	{
+		name: 'QUEUE_DRIVER',
+		accepted: { sync: 'sync', redis: 'redis' },
+		refused: ['horizon', 'async', ' redis', 'REDIS'],
+		expected: 'one of sync, redis',
+		setting: 'driver',
+	},
+	{
+		name: 'QUEUE_MAX_ATTEMPTS',
+		accepted: { '1': 1, '9007199254740991': 9007199254740991 },
+		refused: ['0', '-1', '1.5', 'NaN', 'Infinity', '9007199254740992'],
+		expected: 'an integer >= 1',
+		setting: 'maxAttempts',
+	},
+	{
+		name: 'QUEUE_BACKOFF_MS',
+		accepted: { '0': 0, '2147483647': 2147483647 },
+		refused: ['-1', '1.5', 'NaN', 'Infinity', '2147483648'],
+		expected: 'an integer between 0 and 2147483647',
+		setting: 'backoffMs',
+	},
+	{
+		name: 'QUEUE_CONCURRENCY',
+		accepted: { '1': 1, '256': 256 },
+		refused: ['0', '-1', '1.5', 'NaN', 'Infinity', '257', 'null'],
+		expected: 'an integer between 1 and 256',
+		setting: 'concurrency',
+	},
+	{
+		name: 'QUEUE_VISIBILITY_MS',
+		accepted: { '30': 30, '2147483647': 2147483647 },
+		refused: ['0', '-1', '29', '31.5', 'NaN', 'Infinity', '2147483648'],
+		expected: 'an integer between 30 and 2147483647',
+		setting: 'visibilityMs',
+	},
+	{
+		name: 'QUEUE_COMMAND_TIMEOUT_MS',
+		accepted: { '1': 1, '2147483647': 2147483647 },
+		refused: ['0', '-1', '1.5', 'NaN', 'Infinity', '2147483648', 'soon'],
+		expected: 'an integer between 1 and 2147483647',
+		setting: 'commandTimeoutMs',
+	},
+] as const;
 
-		// Blank is unset everywhere, so it takes the default instead of failing.
-		expect(resolveQueueConfig({ QUEUE_DRIVER: '' }).driver).toBe('sync');
-
-		for (const value of ['0', '-1', '1.5', 'nope', 'Infinity', '9007199254740992']) {
-			expect(() => resolveQueueConfig({ QUEUE_MAX_ATTEMPTS: value })).toThrow();
-		}
-
-		for (const value of ['-1', '1.5', 'nope', 'Infinity', '2147483648']) {
-			expect(() => resolveQueueConfig({ QUEUE_BACKOFF_MS: value })).toThrow();
-		}
-
-		// Programmatic policies get the same bounds as the environment.
-		for (const maxAttempts of [0, 1.5, Number.NaN]) {
-			expect(() => snapshotQueueRetryPolicy({ maxAttempts, backoffMs: 0 })).toThrow(
-				'QUEUE_MAX_ATTEMPTS must be a positive safe integer.',
-			);
-		}
-
-		for (const backoffMs of [-1, 1.5, 2147483648]) {
-			expect(() => snapshotQueueRetryPolicy({ maxAttempts: 1, backoffMs })).toThrow(
-				'QUEUE_BACKOFF_MS must be a non-negative integer within the timer range.',
-			);
-		}
-
-		const input = { maxAttempts: 2, backoffMs: 10 };
-
-		const snapshot = snapshotQueueRetryPolicy(input);
-
-		input.maxAttempts = 99;
-		input.backoffMs = 99;
-		expect(snapshot).toEqual({ maxAttempts: 2, backoffMs: 10 });
-		expect(Object.isFrozen(snapshot)).toBe(true);
-	});
-	test('runtime snapshots the namespace and visibility before environment changes', () => {
-		const environment = {
-			APP_KEY_PREFIX: 'owner-a',
-			QUEUE_VISIBILITY_MS: '300',
-			QUEUE_CONCURRENCY: '4',
-			QUEUE_COMMAND_TIMEOUT_MS: '750',
+describe('queue settings', () => {
+	test('an empty environment, and a blank value, give the defaults', () => {
+		const defaults = {
+			driver: 'sync',
+			maxAttempts: 3,
+			backoffMs: 1000,
+			concurrency: 1,
+			visibilityMs: 60000,
+			commandTimeoutMs: 5000,
+			queueKeys: keys('strata'),
 		};
 
-		const captured = resolveQueueRuntimeConfig(environment);
+		expect(resolve({})).toEqual(defaults as never);
+		expect(resolve(Object.fromEntries(settings.map(({ name }) => [name, ''])))).toEqual(
+			defaults as never,
+		);
+	});
+
+	test.each(settings)('$name is read within its limits and refused outside them', (rule) => {
+		const { name, accepted, refused, expected, setting } = rule;
+
+		for (const [value, read] of Object.entries(accepted)) {
+			expect(resolve({ [name]: value })[setting], value).toBe(read);
+		}
+
+		for (const value of refused) {
+			expect(() => resolve({ [name]: value }), value).toThrow(
+				`${name}=${JSON.stringify(value)}: expected ${expected}`,
+			);
+		}
+	});
+
+	test('the settings and the keys of the prefix keep what they were read from', () => {
+		const environment = {
+			APP_KEY_PREFIX: 'owner-a',
+			QUEUE_DRIVER: 'redis',
+			QUEUE_MAX_ATTEMPTS: '5',
+			QUEUE_CONCURRENCY: '4',
+		};
+
+		const policy = resolveQueueConfig(environment);
+
+		const runtime = resolveQueueRuntimeConfig(environment);
 
 		environment.APP_KEY_PREFIX = 'owner-b';
-		environment.QUEUE_VISIBILITY_MS = 'bad';
+		environment.QUEUE_MAX_ATTEMPTS = '1';
 		environment.QUEUE_CONCURRENCY = 'bad';
-		environment.QUEUE_COMMAND_TIMEOUT_MS = 'bad';
-		expect(captured).toEqual({
-			concurrency: 4,
-			visibilityMs: 300,
-			queueKeys: ['owner-a:queue:high', 'owner-a:queue:default', 'owner-a:queue:low'],
-			commandTimeoutMs: 750,
-		});
-		expect(resolveQueueRuntimeConfig({}).commandTimeoutMs).toBe(5000);
-		for (const invalid of ['0', '-1', '1.5', '2147483648', 'soon']) {
-			expect(() => resolveQueueRuntimeConfig({ QUEUE_COMMAND_TIMEOUT_MS: invalid })).toThrow(
-				'QUEUE_COMMAND_TIMEOUT_MS',
-			);
+
+		expect(policy).toEqual({ driver: 'redis', maxAttempts: 5, backoffMs: 1000 });
+		expect(runtime.concurrency).toBe(4);
+		expect([...runtime.queueKeys]).toEqual(keys('owner-a'));
+
+		for (const settled of [policy, runtime, runtime.queueKeys]) {
+			expect(Object.isFrozen(settled)).toBe(true);
 		}
-
-		expect(() =>
-			snapshotQueueRuntimeConfig({
-				visibilityMs: 300,
-				queueKeys: ['high', 'default', 'low'],
-				commandTimeoutMs: '300',
-			} as never),
-		).toThrow('numeric command timeout');
-		expect(Object.isFrozen(captured.queueKeys)).toBe(true);
-		expect(() =>
-			snapshotQueueRuntimeConfig({
-				visibilityMs: '300',
-				queueKeys: ['high', 'default', 'low'],
-			} as never),
-		).toThrow('numeric visibility');
-		const keys = ['high', 'default', 'low'] as [string, string, string];
-
-		const snapshot = snapshotQueueRuntimeConfig({
-			visibilityMs: 300,
-			queueKeys: keys,
-		});
-
-		keys[0] = 'changed';
-		expect(snapshot.queueKeys[0]).toBe('high');
-		expect(snapshot.concurrency).toBe(1);
-		expect(() =>
-			snapshotQueueRuntimeConfig({
-				visibilityMs: 300,
-				queueKeys: ['same', 'same', 'low'],
-			}),
-		).toThrow();
-	});
-	test('concurrency defaults to one and rejects invalid environment and programmatic bounds', () => {
-		expect(readQueueConcurrency({})).toBe(1);
-		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: '8' })).toBe(8);
-		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: String(MAX_QUEUE_CONCURRENCY) })).toBe(256);
-		for (const value of ['0', '-1', '1.5', 'oops', 'Infinity', '257']) {
-			expect(() => readQueueConcurrency({ QUEUE_CONCURRENCY: value })).toThrow('QUEUE_CONCURRENCY');
-		}
-
-		for (const concurrency of [0, -1, 1.5, Number.NaN, Infinity, 257, '2', null]) {
-			expect(() => snapshotQueueConcurrency(concurrency as never)).toThrow('concurrency');
-			expect(() =>
-				snapshotQueueRuntimeConfig({
-					visibilityMs: 300,
-					queueKeys: ['high', 'default', 'low'],
-					concurrency: concurrency as never,
-				}),
-			).toThrow('concurrency');
-		}
-
-		const input = { visibilityMs: 300, queueKeys: ['h', 'd', 'l'], concurrency: 3 };
-
-		const captured = snapshotQueueRuntimeConfig({
-			...input,
-			queueKeys: ['h', 'd', 'l'],
-		});
-
-		input.concurrency = 9;
-		expect(captured.concurrency).toBe(3);
-		expect(Object.isFrozen(captured)).toBe(true);
-	});
-	test('visibility settings validate explicit sources', () => {
-		expect(readQueueVisibilityMs({})).toBe(60000);
-		for (const value of ['0', '-1', '29', '31.5', 'oops', 'Infinity', '2147483648']) {
-			expect(() => readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: value })).toThrow(
-				'QUEUE_VISIBILITY_MS',
-			);
-		}
-
-		expect(readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: '200' })).toBe(200);
 	});
 });

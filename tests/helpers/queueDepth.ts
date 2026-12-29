@@ -7,7 +7,7 @@ export async function queueDepth(
 	redisUrl: string,
 	queueKeys: QueueRuntimeConfig['queueKeys'],
 ): Promise<number> {
-	const { priorities } = await readRedisQueueSnapshot(redisUrl, { queueKeys });
+	const { priorities } = await readRedisQueueSnapshot({ redisUrl, queueKeys });
 
 	return priorities.reduce((total, row) => total + row.unfinished, 0);
 }

@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
@@ -12,6 +15,10 @@ import {
 import { createQueueServices } from '#core/queue/queueServices';
 import { streamQueueKey } from '#core/queue/redisQueueKeys';
 import { streamDeadLetterKey } from '#core/queue/redisStreamsProtocol';
+
+import { runInEnvironment } from '../helpers/commandLine';
+import { withQueuePersistence } from '../helpers/queuePersistence';
+import { captureConsole } from '../unit/cli/helpers';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -57,6 +64,7 @@ function recoveryServices(
 		records,
 		admit: (job) =>
 			job.handoff === 'tampered' ? { quarantine: 'QUEUE_HANDOFF_INVALID' } : { accepted: true },
+		assertStorageReady: async () => {},
 		recordFailure: async (input) => {
 			records.push(input);
 
@@ -103,6 +111,41 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 			quarantine.close();
 			await redis.del(key);
 			redis.close();
+		}
+	});
+
+	test('the commands read the queue of the application, whose name is the default prefix', async () => {
+		const name = `quarantine-${crypto.randomUUID()}`;
+
+		const root = await mkdtemp(join(tmpdir(), 'strata-quarantine-'));
+
+		const app = { root, application: join(root, 'src/app.ts') };
+
+		const key = streamDeadLetterKey(`${name}:queue:default`);
+
+		const redis = new RedisClient(redisUrl);
+
+		const output = captureConsole();
+
+		const { APP_KEY_PREFIX: _, ...environment } = process.env;
+
+		try {
+			await mkdir(join(root, 'src'));
+			await writeFile(
+				app.application,
+				`import { defineApplication } from ${JSON.stringify(join(import.meta.dir, '../../src/bootstrap/application.ts'))};\n\nexport default defineApplication({ name: ${JSON.stringify(name)} });\n`,
+			);
+			await redis.send('XADD', [key, '*', 'payload', name, 'reason', 'QUEUE_HANDOFF_INVALID']);
+			await runInEnvironment(app, 'queue:quarantined', ['--json'], environment);
+			expect(JSON.parse(output.logs.at(-1) ?? '')).toMatchObject([{ preview: name }]);
+			await runInEnvironment(app, 'queue:flush-quarantined', ['--force'], environment);
+			expect(output.logs.at(-1)).toBe('Deleted 1 quarantined message(s).');
+			expect(await redis.exists(key)).toBe(false);
+		} finally {
+			output.restore();
+			await redis.del(key);
+			redis.close();
+			await rm(root, { recursive: true, force: true });
 		}
 	});
 
@@ -384,13 +427,14 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 		});
 	});
 
-	test('a storage failure stops recovery and keeps the entry it could not record', async () => {
+	test('recovery keeps a message whose record is refused and goes on with the next', async () => {
 		await withQuarantine(async (redis, keys, quarantine) => {
 			const key = streamDeadLetterKey(keys[1]);
 
 			for (const [id, name] of [
 				['1-0', 'first'],
-				['2-0', 'second'],
+				// PostgreSQL holds no NUL in a text column.
+				['2-0', 'sec\0ond'],
 				['3-0', 'third'],
 			] as const) {
 				await storageUnavailable(redis, key, id, [
@@ -401,27 +445,29 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				]);
 			}
 
-			const services = recoveryServices();
+			await withQueuePersistence(async ({ run, services }) => {
+				const sql = (text: string) => run((database) => database.execute({ text, params: [] }));
 
-			const failing = recoveryServices({
-				recordFailure: async (input) => {
-					if (input.jobName === 'second') {
-						throw new Error('failed_job is unavailable');
-					}
+				// Storage that does not answer: nothing is recorded or deleted.
+				await sql('ALTER TABLE failed_job RENAME TO unavailable_failed_job');
+				await expect(quarantine.recoverStorageUnavailable(services)).rejects.toThrow(
+					'Failed-job storage is unavailable.',
+				);
+				expect(await redis.send('XLEN', [key])).toBe(3);
+				await sql('ALTER TABLE unavailable_failed_job RENAME TO failed_job');
 
-					return services.recordFailure(input);
-				},
+				expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+					recovered: 2,
+					retained: [
+						{ id: 'default:2-0', reason: 'its failed job was refused', error: expect.any(Error) },
+					],
+				});
+				expect((await services.listRecent()).map((record) => record.job_name).sort()).toEqual([
+					'first',
+					'third',
+				]);
+				expect((await quarantine.list()).map(({ id }) => id)).toEqual(['default:2-0']);
 			});
-
-			await expect(quarantine.recoverStorageUnavailable(failing)).rejects.toThrow(
-				'failed_job is unavailable',
-			);
-			expect((await quarantine.list()).map(({ id }) => id)).toEqual(['default:3-0', 'default:2-0']);
-			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
-				recovered: 2,
-				retained: [],
-			});
-			expect(services.records.map(({ jobName }) => jobName)).toEqual(['first', 'second', 'third']);
 		});
 	});
 

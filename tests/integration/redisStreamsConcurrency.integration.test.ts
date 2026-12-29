@@ -106,7 +106,7 @@ async function fixture(
 }
 
 describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
-	test('transport captures its override and drains all slots', async () => {
+	test('a transport runs as many jobs at once as its settings say and drains all of them', async () => {
 		await fixture(async ({ registry, persistence, add, client, key, keys }) => {
 			const gate = latch();
 
@@ -125,37 +125,14 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 						}
 					})(),
 			);
-			const runtime = {
-				queueKeys: keys,
-				visibilityMs: 120,
-				concurrency: 1,
-			};
-
-			const options = {
+			const transport = createQueueWorkerTransport({
 				redisUrl,
 				registry,
 				queueServices: persistence.services,
-				runtime,
+				runtime: { queueKeys: keys, visibilityMs: 120, concurrency: 2 },
 				retryPolicy: { maxAttempts: 1, backoffMs: 0 },
-				concurrency: 2,
-			};
+			});
 
-			for (const concurrency of [0, 257, null]) {
-				expect(() =>
-					createQueueWorker('invalid', persistence.services, registry, {
-						runtime,
-						concurrency: concurrency as never,
-					}),
-				).toThrow('concurrency');
-				expect(() =>
-					createQueueWorkerTransport({ ...options, concurrency: concurrency as never }),
-				).toThrow('concurrency');
-			}
-
-			const transport = createQueueWorkerTransport(options);
-
-			options.concurrency = 1;
-			runtime.concurrency = 1;
 			const application = createApplication({ providers: [], transports: [transport.transport] });
 
 			await application.start();
@@ -243,11 +220,10 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				expect(started).toBe(2);
 				worker.requestStop();
 				expect(finished).toBe(0);
-				expect(worker.isRunning()).toBe(true);
+				expect(Bun.peek.status(run)).toBe('pending');
 				gate.release();
 				await run;
 				expect(finished).toBe(2);
-				expect(worker.isRunning()).toBe(false);
 				expect(signals.map((signal) => signal.reason)).toEqual([undefined, undefined]);
 				expect(
 					await client.send('XPENDING', [streamQueueKey(key), STREAM_GROUP, '-', '+', '10']),
@@ -821,13 +797,12 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 				await add({}, { attempts: -1 });
 				await until(() => signal?.aborted === true);
 				expect(drained).toBe(false);
-				expect(worker.isRunning()).toBe(true);
+				expect(Bun.peek.status(outcome)).toBe('pending');
 				gate.release();
 				const result = await outcome;
 
 				expect(String(result.error)).toContain('Invalid stream quarantine key type');
 				expect(drained).toBe(true);
-				expect(worker.isRunning()).toBe(false);
 				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);
 			} finally {
 				worker.requestStop();

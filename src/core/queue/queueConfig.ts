@@ -41,7 +41,7 @@ interface QueueConfig {
 }
 
 interface QueueRuntimeConfig {
-	/** Omitted programmatic settings retain sequential execution. */
+	/** Omitted, one job runs at a time. */
 	readonly concurrency?: number;
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
@@ -56,118 +56,43 @@ type QueueRetryPolicy = Readonly<Pick<QueueConfig, 'maxAttempts' | 'backoffMs'>>
 
 type QueueEnvironment = Readonly<Record<string, string | undefined>>;
 
-function snapshotQueueRetryPolicy(policy: QueueRetryPolicy): QueueRetryPolicy {
-	const { maxAttempts, backoffMs } = policy;
-
-	if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
-		throw new TypeError('QUEUE_MAX_ATTEMPTS must be a positive safe integer.');
-	}
-
-	if (!Number.isSafeInteger(backoffMs) || backoffMs < 0 || backoffMs > MAX_TIMER_MS) {
-		throw new TypeError('QUEUE_BACKOFF_MS must be a non-negative integer within the timer range.');
-	}
-
-	return Object.freeze({ maxAttempts, backoffMs });
-}
-
-/** Configuration adapter. Capture the returned immutable policy during application assembly. */
+/** The queue settings of `env`, checked once here and passed on as they are. */
 function resolveQueueConfig(env: QueueEnvironment): Readonly<QueueConfig> {
 	const { QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS } = queueEnvSchema;
 
 	const values = resolveEnv({ QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS }, env);
 
-	const policy = snapshotQueueRetryPolicy({
+	return Object.freeze({
+		driver: values.QUEUE_DRIVER,
 		maxAttempts: values.QUEUE_MAX_ATTEMPTS,
 		backoffMs: values.QUEUE_BACKOFF_MS,
-	});
-
-	return Object.freeze({ driver: values.QUEUE_DRIVER, ...policy });
-}
-
-function snapshotQueueConcurrency(concurrency: number): number {
-	if (
-		!Number.isSafeInteger(concurrency) ||
-		concurrency < 1 ||
-		concurrency > MAX_QUEUE_CONCURRENCY
-	) {
-		throw new TypeError(
-			`Queue concurrency must be an integer between 1 and ${MAX_QUEUE_CONCURRENCY}.`,
-		);
-	}
-
-	return concurrency;
-}
-
-function readQueueConcurrency(env: QueueEnvironment): number {
-	const { QUEUE_CONCURRENCY } = queueEnvSchema;
-
-	return resolveEnv({ QUEUE_CONCURRENCY }, env).QUEUE_CONCURRENCY;
-}
-
-function readQueueCommandTimeoutMs(env: QueueEnvironment): number {
-	const { QUEUE_COMMAND_TIMEOUT_MS } = queueEnvSchema;
-
-	return resolveEnv({ QUEUE_COMMAND_TIMEOUT_MS }, env).QUEUE_COMMAND_TIMEOUT_MS;
-}
-
-function readQueueVisibilityMs(env: QueueEnvironment): number {
-	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
-
-	return resolveEnv({ QUEUE_VISIBILITY_MS }, env).QUEUE_VISIBILITY_MS;
-}
-
-/** Runtime check for JS callers; deliberately not a predicate so the declared tuple type is kept. */
-function isDistinctPriorityKeys(keys: unknown): boolean {
-	return (
-		Array.isArray(keys) &&
-		keys.length === 3 &&
-		keys.every((key) => typeof key === 'string' && key.length > 0) &&
-		new Set(keys).size === 3
-	);
-}
-
-function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeConfig {
-	if (typeof config.visibilityMs !== 'number') {
-		throw new TypeError('Queue runtime requires numeric visibility.');
-	}
-
-	if (!isDistinctPriorityKeys(config.queueKeys)) {
-		throw new TypeError('Queue runtime requires three distinct nonempty priority keys.');
-	}
-
-	const queueKeys: QueueRuntimeConfig['queueKeys'] = Object.freeze([...config.queueKeys]);
-
-	if (config.commandTimeoutMs !== undefined && typeof config.commandTimeoutMs !== 'number') {
-		throw new TypeError('Queue runtime requires a numeric command timeout.');
-	}
-
-	return Object.freeze({
-		concurrency: snapshotQueueConcurrency(
-			config.concurrency === undefined ? 1 : config.concurrency,
-		),
-		queueKeys,
-		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
-		commandTimeoutMs: readQueueCommandTimeoutMs({
-			QUEUE_COMMAND_TIMEOUT_MS:
-				config.commandTimeoutMs === undefined ? undefined : String(config.commandTimeoutMs),
-		}),
 	});
 }
 
 function resolveQueueRuntimeConfig(env: QueueEnvironment): QueueRuntimeConfig {
+	const { QUEUE_CONCURRENCY, QUEUE_VISIBILITY_MS, QUEUE_COMMAND_TIMEOUT_MS } = queueEnvSchema;
+
+	const values = resolveEnv(
+		{ QUEUE_CONCURRENCY, QUEUE_VISIBILITY_MS, QUEUE_COMMAND_TIMEOUT_MS },
+		env,
+	);
+
 	const prefix = appKeyPrefix(env);
 
-	return snapshotQueueRuntimeConfig({
-		concurrency: readQueueConcurrency(env),
-		visibilityMs: readQueueVisibilityMs(env),
-		queueKeys: [`${prefix}:queue:high`, `${prefix}:queue:default`, `${prefix}:queue:low`],
-		commandTimeoutMs: readQueueCommandTimeoutMs(env),
+	return Object.freeze({
+		concurrency: values.QUEUE_CONCURRENCY,
+		visibilityMs: values.QUEUE_VISIBILITY_MS,
+		commandTimeoutMs: values.QUEUE_COMMAND_TIMEOUT_MS,
+		queueKeys: Object.freeze([
+			`${prefix}:queue:high`,
+			`${prefix}:queue:default`,
+			`${prefix}:queue:low`,
+		] as const),
 	});
 }
 
-// Standalone queue constructors use deterministic defaults. Application boundaries resolve
-// environment-backed policy and runtime once and pass them to the owning queue.
-const DEFAULT_QUEUE_RETRY_POLICY = snapshotQueueRetryPolicy(resolveQueueConfig({}));
+// What a queue or worker uses that is built without settings. An application passes its own.
+const DEFAULT_QUEUE_RETRY_POLICY = resolveQueueConfig({});
 
 const DEFAULT_QUEUE_RUNTIME_CONFIG = resolveQueueRuntimeConfig({});
 
@@ -177,15 +102,8 @@ export {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	DEFAULT_QUEUE_VISIBILITY_MS,
-	MAX_QUEUE_CONCURRENCY,
 	MAX_TIMER_MS,
 	queueEnvSchema,
-	readQueueCommandTimeoutMs,
-	readQueueConcurrency,
-	readQueueVisibilityMs,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
-	snapshotQueueConcurrency,
-	snapshotQueueRetryPolicy,
-	snapshotQueueRuntimeConfig,
 };

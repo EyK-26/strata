@@ -105,9 +105,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 
 		worker.requestStop();
 
-		await worker.run();
-
-		expect(worker.isRunning()).toBe(false);
+		await expect(worker.run()).resolves.toBeUndefined();
 	});
 
 	test('processNext runs a job from the high priority queue', async () => {

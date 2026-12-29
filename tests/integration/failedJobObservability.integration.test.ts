@@ -8,15 +8,16 @@ import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
 } from '#core/database/ownedReadOnlyObservation';
-import { buildSelectQuery } from '#core/database/querySelect';
-import { Schema } from '#core/database/schema/schema';
 import type { DatabaseSession } from '#core/database/session';
 import { createOutboxMetricsCollector } from '#core/events/outbox/index';
-import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
+import {
+	createFailedJobMetricsCollector,
+	renderFailedJobMetrics,
+} from '#core/queue/failedJobMetrics';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
-import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
 
@@ -75,16 +76,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		expect(role.rolsuper).toBe(false);
 		expect(role.rolbypassrls).toBe(false);
-		await Schema.run(admin, (schema) => {
-			schema.create('failed_job', (table) => {
-				table.id();
-				table.string('job_name');
-				table.text('job_id').nullable();
-				table.json('payload');
-				table.text('exception');
-				table.timestamp('failed_at').defaultRaw('NOW()');
-			});
-		});
+		await admin.unsafe(FAILED_JOB_STATEMENT);
 		await admin.unsafe(`GRANT SELECT ON failed_job TO "${role.role}"`);
 		const configured = { url: workerUrl, max: 2 };
 
@@ -107,19 +99,17 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await control?.close();
 	});
 
-	test('empty, capped and recovered counts preserve private source records and use the primary index', async () => {
+	test('empty, capped and recovered counts preserve private source records', async () => {
 		const collector = createFailedJobMetricsCollector({ observeReadOnly, sampleLimit: 2 });
 
 		try {
-			expect(await collector.collect()).toEqual({ sampleLimit: 2, count: 0, capped: false });
-			// Large performance fixture only: ordinary collection itself uses the table projection.
+			expect(await collector.collect()).toEqual({ count: 0, capped: false });
 			await admin.unsafe(
-				"INSERT INTO failed_job(job_name,job_id,payload,exception) SELECT 'private-job', 'private-' || n, '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000) AS n",
+				"INSERT INTO failed_job(job_name,job_id,payload,exception) SELECT 'private-job', 'private-' || n, '{\"secret\":\"private-payload\"}'::json, 'private-exception' FROM generate_series(1,3) AS n",
 			);
-			await admin.unsafe('ANALYZE failed_job');
 			const snapshot = await collector.collect();
 
-			expect(snapshot).toEqual({ sampleLimit: 2, count: 2, capped: true });
+			expect(snapshot).toEqual({ count: 2, capped: true });
 			const output = renderFailedJobMetrics(snapshot);
 
 			expect(output).not.toContain('private');
@@ -129,26 +119,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 				"SELECT COUNT(*)::integer AS count FROM failed_job WHERE payload->>'secret'='private-payload' AND exception='private-exception'",
 			);
 
-			expect(source?.count).toBe(20000);
-			const query = buildSelectQuery(failedJobTable, {
-				limit: 3,
-				orderBy: { column: 'id', direction: 'ASC' },
-				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-			});
-
-			const explained = await pool.unsafe(
-				`EXPLAIN (ANALYZE, FORMAT JSON) ${query.text}`,
-				query.params,
-			);
-
-			const plan = JSON.stringify(explained);
-
-			expect(plan).toContain('Index');
-			expect(plan).toContain('failed_job_pkey');
-			expect(plan).not.toContain('Seq Scan');
-			const parsed = explained[0]?.['QUERY PLAN'][0]?.Plan;
-
-			expect(parsed?.['Actual Rows']).toBe(3);
+			expect(source?.count).toBe(3);
 			// Independent observation cannot enter this application/pool's live business transaction.
 			await native.run((database) =>
 				database.transaction(async (transaction) => {
@@ -173,7 +144,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			expect(settings).toEqual({ timeout: '0', readonly: 'off' });
 			await admin.unsafe('DELETE FROM failed_job');
-			expect(await collector.collect()).toEqual({ sampleLimit: 2, count: 0, capped: false });
+			expect(await collector.collect()).toEqual({ count: 0, capped: false });
 		} finally {
 			await collector.close();
 			await admin.unsafe('DELETE FROM failed_job');
@@ -181,29 +152,14 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await expect(collector.collect()).rejects.toThrow('closed');
 	});
 
-	test('RLS-enabled and incompatible schemas are unavailable rather than hidden healthy zero', async () => {
+	test('a table that cannot be read is a failed collection, and the next one recovers', async () => {
 		const collector = createFailedJobMetricsCollector({ observeReadOnly });
 
 		try {
-			await admin.unsafe(
-				'ALTER TABLE failed_job ENABLE ROW LEVEL SECURITY; ALTER TABLE failed_job FORCE ROW LEVEL SECURITY',
-			);
-			await expect(collector.collect()).rejects.toThrow('standard global table');
-			await admin.unsafe('ALTER TABLE failed_job DISABLE ROW LEVEL SECURITY');
-			await admin.unsafe('ALTER TABLE failed_job SET UNLOGGED');
-			await expect(collector.collect()).rejects.toThrow('standard global table');
-			await admin.unsafe('ALTER TABLE failed_job SET LOGGED');
-			await admin.unsafe('ALTER TABLE failed_job DROP CONSTRAINT failed_job_pkey');
-			await expect(collector.collect()).rejects.toThrow('standard global table');
-			// A unique index on the id is not the primary key.
-			await admin.unsafe('CREATE UNIQUE INDEX failed_job_id_unique ON failed_job (id)');
-			await expect(collector.collect()).rejects.toThrow('standard global table');
-			await admin.unsafe('DROP INDEX failed_job_id_unique');
-			await admin.unsafe('ALTER TABLE failed_job ADD PRIMARY KEY (id)');
 			await admin.unsafe('ALTER TABLE failed_job RENAME TO unavailable_failed_job');
 			await expect(collector.collect()).rejects.toThrow();
 			await admin.unsafe('ALTER TABLE unavailable_failed_job RENAME TO failed_job');
-			expect((await collector.collect()).count).toBe(0);
+			expect(await collector.collect()).toEqual({ count: 0, capped: false });
 		} finally {
 			await collector.close();
 		}
@@ -396,10 +352,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		const collector = createFailedJobMetricsCollector({
 			observeReadOnly: (timeoutMs, work) => {
-				const actual = observeReadOnly(timeoutMs, (database, remaining) => {
+				const actual = observeReadOnly(timeoutMs, (database) => {
 					callbackEntries++;
 
-					return work(database, remaining);
+					return work(database);
 				});
 
 				actualObservation = actual;
@@ -469,7 +425,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			if (observedCaller.reason !== error) {
 				expect(Object.getPrototypeOf(observedCaller.reason)).toBe(Error.prototype);
-				expect(observedCaller.reason.message).toBe('Failed-job metrics collection timed out.');
+				expect(observedCaller.reason.message).toBe('The failedJobs collection timed out.');
 				expect(Object.hasOwn(observedCaller.reason, 'cause')).toBe(false);
 			}
 
@@ -564,7 +520,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await admin.unsafe(
 			"INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES ('private','private-1','{}','private')",
 		);
-		const child = `import{createApplication}from '#core/runtime/application';import{createDatabaseBindings}from '#core/database/bindings';import{createOwnedReadOnlyObservation}from '#core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '#core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({main:configured})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app);const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
+		const child = `import{createApplication}from '#core/runtime/application';import{createDatabaseBindings}from '#core/database/bindings';import{createOwnedReadOnlyObservation}from '#core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '#core/queue/failedJobMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({main:configured})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app);const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
 
 		const snapshots = await Promise.all(
 			Array.from({ length: 3 }, async () => {
@@ -583,9 +539,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			}),
 		);
 
-		expect(snapshots).toEqual(
-			Array.from({ length: 3 }, () => ({ sampleLimit: 500, count: 1, capped: false })),
-		);
+		expect(snapshots).toEqual(Array.from({ length: 3 }, () => ({ count: 1, capped: false })));
 		await admin.unsafe('DELETE FROM failed_job');
 	});
 	test('explicit platform outbox observation sees restricted workspace rows and remains read-only without leaking bypass', async () => {

@@ -4,8 +4,8 @@ import { SQL } from 'bun';
 
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
-import { Schema } from '#core/database/schema/schema';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -26,16 +26,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		try {
 			const observeReadOnly = createOwnedReadOnlyObservation(native.application);
 
-			await Schema.run(admin, (schema) => {
-				schema.create('failed_job', (table) => {
-					table.id();
-					table.string('job_name');
-					table.text('job_id').nullable();
-					table.text('payload');
-					table.text('exception');
-					table.timestamp('failed_at').defaultRaw('CURRENT_TIMESTAMP');
-				});
-			});
+			await admin.unsafe(FAILED_JOB_STATEMENT);
 			await createOutboxMigration('fixture').up(admin);
 			runtime = createMetricsRoutes({
 				authorization: { token: 'postgres-metrics-fixture', production: false },

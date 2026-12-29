@@ -1,5 +1,5 @@
 export { createSqlOutboxBindings } from './bindings';
-export type { OutboxMetricState, OutboxMetricsOptions, OutboxMetricsSnapshot } from './metrics';
+export type { OutboxMetricState, OutboxMetricsSnapshot } from './metrics';
 export { createOutboxMetricsCollector, renderOutboxMetrics } from './metrics';
 export { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from './sqlOutbox';
 export type {

@@ -258,7 +258,7 @@ describe('inline application queue admission and recovery', () => {
 
 			const app: QueueCommandApplication = {
 				...fixture,
-				queueCapabilities: queue.capabilities,
+				queueTransport: queue,
 				registry,
 				queueServices: {
 					...fixture.services,

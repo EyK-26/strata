@@ -14,9 +14,6 @@ import {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	type QueueRetryPolicy,
-	readQueueVisibilityMs,
-	snapshotQueueConcurrency,
-	snapshotQueueRetryPolicy,
 } from './queueConfig';
 import type { QueueQuarantineReason, QueueReservationAction } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
@@ -103,7 +100,6 @@ function openClient(url: string, timeoutMs: number): RedisClient {
 }
 
 class RedisStreamsWorker {
-	private readonly retryPolicy: QueueRetryPolicy;
 	private client: RedisClient;
 	private readonly owner = crypto.randomUUID();
 	private readonly cursors = new Map<string, string>();
@@ -122,22 +118,15 @@ class RedisStreamsWorker {
 		private readonly registry: JobRegistry,
 		private readonly timeoutSeconds = 5,
 		private readonly queueKeys: readonly string[] = defaultQueueKeys(),
-		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
+		private readonly retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 		private readonly visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 		private readonly concurrency = 1,
 		private readonly commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	) {
-		this.queueKeys = Object.freeze([...queueKeys]);
-		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
-		snapshotQueueConcurrency(concurrency);
-		readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(this.visibilityMs) });
 		this.client = openClient(redisUrl, commandTimeoutMs);
 	}
 	requestStop(): void {
 		this.stopping = true;
-	}
-	isRunning(): boolean {
-		return this.running;
 	}
 	/** Process-local observations for a worker's metrics collector or log exporter. */
 	connectionMetrics(): { readonly outages: number; readonly unavailable: boolean } {

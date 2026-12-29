@@ -23,7 +23,7 @@ import type { QueueJobIdentityFields } from './jobEnvelope';
 import { QueueJobWorkspaceError } from './jobWorkspaceError';
 import { type QueueHandoff, QueueHandoffError, type QueueIdentity } from './queueHandoff';
 import type { QueueQuarantineReason } from './queueQuarantine';
-import type { FailedJobId } from './types';
+import type { FailedJobRecord } from './types';
 
 /** Explicit application runner; never retains an execution's database session. */
 type QueueInvocation = <T>(
@@ -37,8 +37,6 @@ type QueueInvocation = <T>(
 	) => T | Promise<T>,
 	options?: ExecutionOptions,
 ) => Promise<T>;
-
-type RecoveryId = Parameters<FailedJobService['recordRetryFailure']>[0];
 
 type FailureInput = Parameters<FailedJobService['recordFailure']>[0];
 
@@ -80,7 +78,7 @@ interface QueueInvocationConfig {
 		context: JobAttemptContext,
 	) => ExecutionEnvelope;
 	readonly recoveryEnvelope: (failure?: FailureInput) => ExecutionEnvelope;
-	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
+	readonly validateReplay?: (record: FailedJobRecord) => void;
 }
 
 /**
@@ -198,7 +196,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			}),
 		recordFailure: (input: FailureInput) =>
 			operate((service) => service.recordFailure(input), input),
-		recordRetryFailure: (id: RecoveryId, input: FailureInput) =>
+		recordRetryFailure: (id: number, input: FailureInput) =>
 			operate((service) => service.recordRetryFailure(id, input), input),
 		listRecent: (limit?: number) =>
 			invokeRecovery(recoveryEnvelope(), async ({ database }) => {
@@ -207,10 +205,10 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 				return createFailedJobService(database).listRecent(limit);
 			}),
 		newestId: () => operate((service) => service.newestId()),
-		idsAfter: (after: FailedJobId, through: FailedJobId) =>
+		idsAfter: (after: number, through: number) =>
 			operate((service) => service.idsAfter(after, through)),
-		findFailure: (id: FailedJobId) => operate((service) => service.findFailure(id)),
-		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
+		findFailure: (id: number) => operate((service) => service.findFailure(id)),
+		retry: (id: number, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, (record) => {
 					validateReplay?.(record);
@@ -218,7 +216,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 					return enqueue(record);
 				}),
 			),
-		delete: (id: FailedJobId) => operate((service) => service.delete(id)),
+		delete: (id: number) => operate((service) => service.delete(id)),
 		flush: () => operate((service) => service.flush()),
 		admit: (job: QueueJobIdentityFields, context: JobAttemptContext): QueueAttemptAdmission => {
 			let execution: ExecutionEnvelope;

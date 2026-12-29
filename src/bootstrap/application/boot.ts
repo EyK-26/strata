@@ -11,7 +11,7 @@ import type { OutboxWorkerTransport, SqlOutbox } from '#core/events/outbox/index
 import type { MailDriver } from '#core/mail/mailer';
 import type { Notification } from '#core/notifications/notification';
 import type { Notifiable } from '#core/notifications/types';
-import type { QueueCapabilities, QueueDispatcher } from '#core/queue/index';
+import type { ApplicationQueue, QueueDispatcher } from '#core/queue/index';
 import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 import type { Storage } from '#core/storage/storage';
@@ -73,13 +73,8 @@ export interface BootstrappedAppFields {
 	readonly url: UrlFor;
 	config: ApplicationConfig;
 	queue: QueueDispatcher;
-	/**
-	 * What the configured queue can do; an absent capability is `undefined`. `driver` is
-	 * QUEUE_DRIVER and `dispatcher` is `queue`. `failedJobs` replays recorded failures through
-	 * `queue`: a replacement bound to QUEUE_TOKEN has it only if it also binds
-	 * CORE_FAILED_JOB_REPLAYER_TOKEN.
-	 */
-	readonly queueCapabilities: QueueCapabilities;
+	/** The queue that QUEUE_DRIVER selects; the application dispatches through `queue`. */
+	readonly queueTransport: Pick<ApplicationQueue, 'driver' | 'retryFailedJob'>;
 	queueServices: import('#core/queue/queueServices').QueueServices;
 	registry: JobRegistry;
 }

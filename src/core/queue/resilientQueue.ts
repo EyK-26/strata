@@ -1,10 +1,4 @@
-import type {
-	ApplicationQueue,
-	FailedJobReplayer,
-	Job,
-	QueueCapabilities,
-	QueueDispatchOptions,
-} from './index';
+import type { ApplicationQueue, Job, QueueDispatchOptions } from './index';
 import { type QueueJobEnvelope, snapshotQueueJobEnvelope } from './jobEnvelope';
 import type { JobRegistry } from './jobRegistry';
 import { recordQueueFailure, runQueueAttempt } from './jobRunner';
@@ -13,40 +7,28 @@ import {
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRetryPolicy,
 	type QueueRuntimeConfig,
-	snapshotQueueRetryPolicy,
-	snapshotQueueRuntimeConfig,
 } from './queueConfig';
 import type { QueueServices } from './queueServices';
 import { createQueueJobId, queueKeyForPriority } from './redisQueueKeys';
 import type { FailedJobRecord } from './types';
 
 /** The sync driver: runs each job inline, and records and replays its failures. */
-class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
-	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
+class ResilientQueue implements ApplicationQueue {
+	readonly driver = 'sync';
 	private readonly active = new Set<Promise<unknown>>();
 	private closing?: Promise<void>;
 	private closed = false;
-	private readonly retryPolicy: QueueRetryPolicy;
-	private readonly queueKeys: QueueRuntimeConfig['queueKeys'];
 	constructor(
 		private readonly services: Pick<
 			QueueServices,
 			'recordFailure' | 'recordRetryFailure' | 'runAttempt'
 		>,
 		private readonly registry: JobRegistry,
-		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
-		runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
+		private readonly retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
+		private readonly runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
 		private readonly defer?: (work: () => Promise<void>) => boolean,
 		private readonly captureIdentity?: import('./queueHandoff').CaptureQueueIdentity,
-	) {
-		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
-		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
-		this.capabilities = Object.freeze({
-			driver: 'sync',
-			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
-			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
-		});
-	}
+	) {}
 
 	async dispatch<TPayload extends object>(
 		job: Job<TPayload>,
@@ -54,19 +36,6 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 		options?: QueueDispatchOptions,
 	): Promise<void> {
 		await this.admit(job, payload, options, undefined, undefined, options?.immediate !== true);
-	}
-
-	async replay<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
-		jobId: string,
-		options?: QueueDispatchOptions,
-	): Promise<void> {
-		if (typeof jobId !== 'string' || !jobId.length) {
-			throw new TypeError('Replay identity is required.');
-		}
-
-		await this.admit(job, payload, options, jobId);
 	}
 
 	async retryFailedJob<TPayload extends object>(
@@ -108,7 +77,7 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 
 		const envelope = snapshotQueueJobEnvelope({
 			name,
-			jobId: jobId ?? createQueueJobId(queueKeyForPriority(job.priority, this.queueKeys)),
+			jobId: jobId ?? createQueueJobId(queueKeyForPriority(job.priority, this.runtime.queueKeys)),
 			payload,
 			attempts: 0,
 			...(handoff === undefined ? {} : { handoff }),

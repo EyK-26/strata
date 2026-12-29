@@ -4,6 +4,8 @@ import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
+import { failedJobRecord } from '../helpers/failedJobRecord';
+
 class TimedJob extends Job {
 	static override readonly jobName = 'queue.command-timeout';
 	async handle() {}
@@ -67,7 +69,14 @@ test('each producer operation fails at the command timeout when Redis does not a
 		['dispatch', () => queue.dispatch(job, {})],
 		[
 			'replay',
-			() => queue.replay(job, {}, `${'strata:queue:default'}:stream/${crypto.randomUUID()}`),
+			() =>
+				queue.retryFailedJob(
+					job,
+					failedJobRecord({
+						job_name: TimedJob.jobName,
+						job_id: `strata:queue:default:stream/${crypto.randomUUID()}`,
+					}),
+				),
 		],
 	];
 
@@ -81,16 +90,6 @@ test('each producer operation fails at the command timeout when Redis does not a
 
 	// A connection that missed its deadline is replaced, never reused for the next call.
 	expect(server.connections()).toBe(operations.length);
-});
-
-test('the command timeout defaults to 5000 ms and is validated like QUEUE_COMMAND_TIMEOUT_MS', () => {
-	for (const invalid of [0, -1, 1.5, 2_147_483_648, Number.NaN]) {
-		expect(() => queueFor('redis://127.0.0.1:1', invalid)).toThrow('QUEUE_COMMAND_TIMEOUT_MS');
-	}
-
-	for (const valid of [1, 2_147_483_647, undefined]) {
-		expect(() => queueFor('redis://127.0.0.1:1', valid)).not.toThrow();
-	}
 });
 
 test('a refused connection fails fast instead of retrying until the deadline', async () => {

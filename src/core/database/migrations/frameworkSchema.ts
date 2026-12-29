@@ -5,19 +5,16 @@ import { migrationFactoryOptions } from './factoryOptions';
 import { whileTablesEmptySql } from './rollbackGuard';
 import type { Migration } from './types';
 
-const FAILED_JOB_STATEMENTS: readonly string[] = [
-	`CREATE TABLE failed_job (
+const FAILED_JOB_STATEMENT = `CREATE TABLE failed_job (
     id SERIAL PRIMARY KEY,
     job_name TEXT NOT NULL,
     job_id TEXT NOT NULL,
     handoff TEXT,
     delivery_key TEXT UNIQUE,
-    payload JSONB NOT NULL,
+    payload JSON NOT NULL,
     exception TEXT NOT NULL,
     failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`,
-	'CREATE INDEX idx_failed_job_failed_at ON failed_job (failed_at)',
-];
+  )`;
 
 /** One row per scheduled task: who runs it, and the last minute that ran. */
 const SCHEDULED_RUN_STATEMENT = `CREATE TABLE scheduled_run (
@@ -47,7 +44,8 @@ function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean 
 		name,
 		async up(database) {
 			for (const statement of [
-				...FAILED_JOB_STATEMENTS,
+				FAILED_JOB_STATEMENT,
+				'CREATE INDEX idx_failed_job_failed_at ON failed_job (failed_at)',
 				SCHEDULED_RUN_STATEMENT,
 				...auditLogStatements(rls),
 			]) {
@@ -62,4 +60,4 @@ function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean 
 	};
 }
 
-export { createFrameworkSchemaMigration, SCHEDULED_RUN_STATEMENT };
+export { createFrameworkSchemaMigration, FAILED_JOB_STATEMENT, SCHEDULED_RUN_STATEMENT };

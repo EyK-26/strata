@@ -5,11 +5,12 @@ import { SQL } from 'bun';
 import FailedJobService from '#core/queue/failedJobService';
 import { grantPostgresAppRolePrivileges } from '#core/workspace/enableWorkspaceRls';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-test('native PostgreSQL retains JSONB object storage, and restricted-role replay', async () => {
+test('native PostgreSQL retains JSON object storage, and restricted-role replay', async () => {
 	const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 	if (!process.env.MIGRATION_DATABASE_URL || !restrictedUrl) {
@@ -33,9 +34,7 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 
 		adminUrl.pathname = `/${database}`;
 		owner = new SQL({ ...postgresUrlOptions(adminUrl.href), max: 1 });
-		await owner.unsafe(
-			"CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL DEFAULT '{}'::jsonb,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-		);
+		await owner.unsafe(FAILED_JOB_STATEMENT);
 		const runtimeUrl = new URL(restrictedUrl);
 
 		await grantPostgresAppRolePrivileges(owner, {
@@ -77,7 +76,7 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 			expect(record.payload).toEqual(payload);
 			expect(record.failed_at).toBeInstanceOf(Date);
 			const [stored] = await ownerConnection.unsafe<{ kind: string; payload: unknown }[]>(
-				'SELECT jsonb_typeof(payload) AS kind,payload FROM failed_job WHERE id=$1',
+				'SELECT json_typeof(payload) AS kind,payload FROM failed_job WHERE id=$1',
 				[record.id],
 			);
 
@@ -99,13 +98,14 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 			const defaulted = await table().create({
 				job_name: 'defaulted',
 				job_id: 'defaulted-1',
+				payload: {},
 				exception: 'failure',
 			});
 
 			expect(defaulted.payload).toEqual({});
 			expect(defaulted.failed_at).toBeInstanceOf(Date);
 			const [storedDefault] = await ownerConnection.unsafe<{ kind: string; payload: unknown }[]>(
-				'SELECT jsonb_typeof(payload) AS kind,payload FROM failed_job WHERE id=$1',
+				'SELECT json_typeof(payload) AS kind,payload FROM failed_job WHERE id=$1',
 				[defaulted.id],
 			);
 

@@ -25,45 +25,28 @@ interface QueueDispatcher {
 	): Promise<void>;
 }
 
-/** Re-admits a recorded failed job under its stored identity and signed handoff. */
-interface FailedJobReplayer {
+/** The queue an application owns: its dispatch, the replay of its failed jobs and its shutdown. */
+interface ApplicationQueue extends QueueDispatcher {
+	/** `redis` stores jobs for `queue:work`; `sync` runs them at once, in the dispatching process. */
+	readonly driver: 'sync' | 'redis';
 	/**
-	 * Resolves true once the job is admitted again. The inline driver runs it at once and
-	 * resolves false when it failed again and the original record was kept.
+	 * Admits a recorded job again under its stored identity and signed handoff, and resolves true.
+	 * The `sync` driver runs it at once and resolves false when it failed again and its record was
+	 * kept.
 	 */
 	retryFailedJob<TPayload extends object>(
 		job: Job<TPayload>,
 		record: FailedJobRecord,
 	): Promise<boolean>;
-}
-
-/**
- * What one queue transport can do. A capability the transport lacks is `undefined`; no member
- * of a present capability rejects because of the driver.
- */
-interface QueueCapabilities {
-	/** `redis` stores jobs for `queue:work`; `sync` runs them at once, in the dispatching process. */
-	readonly driver: 'sync' | 'redis';
-	readonly dispatcher: QueueDispatcher;
-	/** Replay of recorded failed jobs, the capability `queue:retry` needs. */
-	readonly failedJobs: FailedJobReplayer | undefined;
-}
-
-/** A queue transport an application owns: its dispatch, its capabilities and its shutdown. */
-interface ApplicationQueue extends QueueDispatcher {
-	/** Both framework drivers replay failed jobs. */
-	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
 	close(): void | Promise<void>;
 }
 
 export type {
 	ApplicationQueue,
-	FailedJobReplayer,
 	JobAttemptContext,
 	JobContext,
 	JobFactory,
 	JobWorkspaceScope,
-	QueueCapabilities,
 	QueueDispatcher,
 	QueueDispatchOptions,
 	QueuePriority,

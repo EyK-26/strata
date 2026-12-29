@@ -127,6 +127,8 @@ export function composeApplication(app: ApplicationInput, { root }: { readonly r
 		definition: app,
 		boot,
 		loadModules: definition.files.modules,
+		/** The settings a boot in `environment` reads: the application's defaults under it. */
+		settings: (environment: Environment) => resolveBootEnvironment(definition, environment).env,
 		checkEnvironment: (environment: Environment) => checkEnvironment(definition, environment),
 		checkModelKeys: (environment: Environment) => checkModelKeys(definition, environment),
 		inspectRoutes,

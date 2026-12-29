@@ -1,14 +1,8 @@
-import type {
-	ReadOnlyObservation,
-	ReadOnlyObservationExecutor,
-} from '../../database/ownedReadOnlyObservation';
-
-function observationSql(database: ReadOnlyObservationExecutor) {
-	return {
-		unsafe: <R>(text: string, params: readonly unknown[] = []) =>
-			database.execute<R>({ text, params }),
-	};
-}
+import {
+	createSampleCollector,
+	type SampleCollector,
+	type SampleOptions,
+} from '../../metrics/sampleCollector';
 
 export type OutboxMetricState =
 	| 'pending_due'
@@ -19,25 +13,12 @@ export type OutboxMetricState =
 	| 'failed';
 
 interface OutboxMetricsSnapshot {
-	sampleLimit: number;
-	states: readonly {
-		state: OutboxMetricState;
-		count: number;
-		capped: boolean;
-		actionableLatenessSeconds: number | null;
+	readonly states: readonly {
+		readonly state: OutboxMetricState;
+		readonly count: number;
+		readonly capped: boolean;
+		readonly actionableLatenessSeconds: number | null;
 	}[];
-}
-
-interface OutboxMetricsOptions {
-	observeReadOnly: ReadOnlyObservation;
-	timeoutMs?: number;
-	sampleLimit?: number;
-}
-
-interface OutboxMetricsCollector {
-	collect(): Promise<OutboxMetricsSnapshot>;
-	/** Stop new collection and wait for the underlying transaction to settle. */
-	close(): Promise<void>;
 }
 
 const specifications = [
@@ -87,130 +68,34 @@ const snapshotQuery = `WITH snapshot_clock AS MATERIALIZED (
 	.join(',\n')}
 ${specifications
 	.map(
-		(spec, index) => `SELECT '${spec.state}' AS state, COUNT(*) AS count,
-  ${spec.age ? `COALESCE(GREATEST(0, (SELECT now_ms FROM snapshot_clock) - MIN(timestamp_ms)), 0)` : 'NULL::BIGINT'} AS lateness_ms
+		(spec, index) => `SELECT '${spec.state}' AS state, COUNT(*)::integer AS count,
+  ${spec.age ? `COALESCE(GREATEST(0, (SELECT now_ms FROM snapshot_clock) - MIN(timestamp_ms)), 0)::float8 / 1000` : 'NULL::float8'} AS lateness_seconds
   FROM sample_${index}`,
 	)
 	.join('\nUNION ALL\n')}`;
 
-/** Explicit app-owned platform observation; the configured runner owns native policy and snapshot lifetime. */
-function createOutboxMetricsCollector(options: OutboxMetricsOptions): OutboxMetricsCollector {
-	if (typeof options.observeReadOnly !== 'function') {
-		throw new TypeError('Outbox metrics require an explicit read-only observation runner.');
-	}
+function createOutboxMetricsCollector(
+	options: SampleOptions,
+): SampleCollector<OutboxMetricsSnapshot> {
+	return createSampleCollector('outbox', options, async (database, sampleLimit) => {
+		const rows = await database.execute<{
+			state: OutboxMetricState;
+			count: number;
+			lateness_seconds: number | null;
+		}>({ text: snapshotQuery, params: [sampleLimit + 1] });
 
-	const timeoutMs = options.timeoutMs ?? 1000;
-
-	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000) {
-		throw new TypeError('Outbox metrics timeout must be between 1 and 5000 milliseconds.');
-	}
-
-	const sampleLimit = options.sampleLimit ?? 500;
-
-	if (!Number.isSafeInteger(sampleLimit) || sampleLimit < 1 || sampleLimit > 1000) {
-		throw new TypeError('Outbox metrics sample limit must be between 1 and 1000.');
-	}
-
-	let active: Promise<OutboxMetricsSnapshot> | undefined;
-
-	let closed = false;
-
-	return {
-		async collect() {
-			if (closed) {
-				throw new Error('Outbox metrics collector is closed.');
-			}
-
-			if (active) {
-				throw new Error('Outbox metrics collection is still settling.');
-			}
-
-			const work = options.observeReadOnly(timeoutMs, async (database, remaining) => {
-				const db = observationSql(database);
-
-				remaining();
-				const rows = await db.unsafe<{
-					state: string;
-					count: number | string;
-					lateness_ms: number | string | null;
-				}>(snapshotQuery, [sampleLimit + 1]);
-
-				remaining();
-
-				if (rows.length !== specifications.length) {
-					throw new Error('Invalid outbox metrics response.');
-				}
-
-				const states = specifications.map((spec) => {
-					const row = rows.find((value) => value.state === spec.state);
-
-					const count = Number(row?.count);
-
-					const lateness = row?.lateness_ms == null ? null : Number(row.lateness_ms);
-
-					if (
-						!Number.isSafeInteger(count) ||
-						count < 0 ||
-						count > sampleLimit + 1 ||
-						(spec.age && (lateness === null || !Number.isFinite(lateness) || lateness < 0))
-					) {
-						throw new Error('Invalid outbox metrics values.');
-					}
-
-					return {
-						state: spec.state,
-						count: Math.min(count, sampleLimit),
-						capped: count > sampleLimit,
-						actionableLatenessSeconds: lateness === null ? null : lateness / 1000,
-					};
-				});
-
-				return { sampleLimit, states };
-			});
-
-			active = work;
-			void work
-				.finally(() => {
-					if (active === work) {
-						active = undefined;
-					}
-				})
-				.catch(() => {});
-			let timer: ReturnType<typeof setTimeout> | undefined;
-
-			try {
-				return await Promise.race([
-					work,
-					new Promise<never>((_, reject) => {
-						timer = setTimeout(
-							() => reject(new Error('Outbox metrics collection timed out.')),
-							timeoutMs,
-						);
-					}),
-				]);
-			} finally {
-				if (timer !== undefined) {
-					clearTimeout(timer);
-				}
-			}
-		},
-		async close() {
-			closed = true;
-			await active?.catch(() => {});
-		},
-	};
+		return {
+			states: rows.map(({ state, count, lateness_seconds }) => ({
+				state,
+				count: Math.min(count, sampleLimit),
+				capped: count > sampleLimit,
+				actionableLatenessSeconds: lateness_seconds,
+			})),
+		};
+	});
 }
 
 function renderOutboxMetrics(snapshot: OutboxMetricsSnapshot): string {
-	if (
-		!Number.isSafeInteger(snapshot.sampleLimit) ||
-		snapshot.sampleLimit < 1 ||
-		snapshot.sampleLimit > 1000 ||
-		snapshot.states.length !== specifications.length
-	) {
-		throw new TypeError('Invalid outbox metrics snapshot.');
-	}
-
 	const lines = [
 		'# HELP strata_outbox_collector_success Whether outbox collection succeeded.',
 		'# TYPE strata_outbox_collector_success gauge',
@@ -223,27 +108,15 @@ function renderOutboxMetrics(snapshot: OutboxMetricsSnapshot): string {
 		'# TYPE strata_outbox_actionable_lateness_seconds gauge',
 	];
 
-	for (const spec of specifications) {
-		const row = snapshot.states.find((value) => value.state === spec.state);
+	for (const { state, count, capped, actionableLatenessSeconds } of snapshot.states) {
+		lines.push(
+			`strata_outbox_deliveries_sample{state="${state}"} ${count}`,
+			`strata_outbox_sample_capped{state="${state}"} ${Number(capped)}`,
+		);
 
-		if (
-			!row ||
-			!Number.isSafeInteger(row.count) ||
-			row.count < 0 ||
-			row.count > snapshot.sampleLimit ||
-			typeof row.capped !== 'boolean' ||
-			(row.actionableLatenessSeconds !== null &&
-				(!Number.isFinite(row.actionableLatenessSeconds) || row.actionableLatenessSeconds < 0))
-		) {
-			throw new TypeError('Invalid outbox metrics snapshot.');
-		}
-
-		lines.push(`strata_outbox_deliveries_sample{state="${spec.state}"} ${row.count}`);
-		lines.push(`strata_outbox_sample_capped{state="${spec.state}"} ${Number(row.capped)}`);
-
-		if (row.actionableLatenessSeconds !== null) {
+		if (actionableLatenessSeconds !== null) {
 			lines.push(
-				`strata_outbox_actionable_lateness_seconds{state="${spec.state}"} ${row.actionableLatenessSeconds}`,
+				`strata_outbox_actionable_lateness_seconds{state="${state}"} ${actionableLatenessSeconds}`,
 			);
 		}
 	}
@@ -251,6 +124,6 @@ function renderOutboxMetrics(snapshot: OutboxMetricsSnapshot): string {
 	return `${lines.join('\n')}\n`;
 }
 
-export type { OutboxMetricsCollector, OutboxMetricsOptions, OutboxMetricsSnapshot };
+export type { OutboxMetricsSnapshot };
 // Internal SQL plan fixture; not re-exported by the public outbox entrypoint.
 export { createOutboxMetricsCollector, renderOutboxMetrics, snapshotQuery };

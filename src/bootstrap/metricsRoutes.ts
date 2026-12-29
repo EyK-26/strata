@@ -3,19 +3,17 @@ import {
 	renderDatabasePoolMetrics,
 } from '#core/database/acquisitionMetrics';
 import { NotFoundError } from '#core/errors/http';
-import {
-	createOutboxMetricsCollector,
-	type OutboxMetricsOptions,
-	renderOutboxMetrics,
-} from '#core/events/outbox/index';
+import { createOutboxMetricsCollector, renderOutboxMetrics } from '#core/events/outbox/index';
 import { errorResponse } from '#core/http/response';
 import { PrometheusRegistry } from '#core/metrics/prometheus';
+import type { SampleOptions } from '#core/metrics/sampleCollector';
 import {
 	createFailedJobMetricsCollector,
-	type FailedJobMetricsOptions,
-	readRedisQueueSnapshot,
-	type RedisQueueSnapshotOptions,
 	renderFailedJobMetrics,
+} from '#core/queue/failedJobMetrics';
+import {
+	readRedisQueueSnapshot,
+	type RedisQueueSource,
 	renderRedisQueueMetrics,
 } from '#core/queue/queueMetrics';
 import {
@@ -58,16 +56,16 @@ interface MetricsRoutesOptions {
 	readonly registry?: PrometheusRegistry;
 	/** App configuration copied once when routes are assembled. */
 	readonly authorization: Readonly<{ token?: string; production: boolean }>;
-	/** Opt in to shared Redis Streams queue observations; no database or failed-job scan. */
-	queue?: RedisQueueSnapshotOptions & { redisUrl: string };
+	/** The jobs of the application's Redis queue; no database or failed-job scan. */
+	queue?: RedisQueueSource;
 	/** Delivery counts, read through the read-only session given here. */
-	outbox?: OutboxMetricsOptions;
+	outbox?: SampleOptions;
 	/** Read an existing runtime; scraping never initializes tracing or flushes spans. */
 	tracing?: Pick<TracingRuntime, 'metrics'>;
 	/** Borrowed process-local pool observations; scraping never acquires SQL authority. */
 	databasePools?: Pick<DatabasePoolMetrics, 'snapshot'>;
 	/** The count of failed jobs, read through the read-only session given here. */
-	failedJobs?: FailedJobMetricsOptions;
+	failedJobs?: SampleOptions;
 	/** Process-local account mail: what is waiting or being sent, its limit and what was dropped. */
 	accountMail?: Pick<ObservedAccountMailDispatcher, 'snapshot'>;
 	/** This process's queue worker: its Redis outage count and current availability. */
@@ -115,9 +113,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions) {
 
 	const authorization = Object.freeze({ token: token?.trim(), production });
 
-	const { tracing, databasePools, accountMail, queueWorker } = options;
-
-	const queue = options.queue ? { ...options.queue } : undefined;
+	const { queue, tracing, databasePools, accountMail, queueWorker } = options;
 
 	const outbox = options.outbox ? createOutboxMetricsCollector(options.outbox) : undefined;
 
@@ -127,9 +123,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions) {
 
 	const sources = [
 		queue &&
-			guarded('queue', async () =>
-				renderRedisQueueMetrics(await readRedisQueueSnapshot(queue.redisUrl, queue)),
-			),
+			guarded('queue', async () => renderRedisQueueMetrics(await readRedisQueueSnapshot(queue))),
 		outbox && guarded('outbox', async () => renderOutboxMetrics(await outbox.collect())),
 		tracing && guarded('tracing', () => renderTracingMetrics(tracing.metrics())),
 		databasePools &&

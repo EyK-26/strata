@@ -405,6 +405,9 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				await expect(
 					quarantine.recoverStorageUnavailable({
 						admit: services.admit,
+						assertStorageReady: async () => {
+							throw new Error('stopped before deletion');
+						},
 						recordFailure: async (input) => {
 							await services.recordFailure(input);
 							throw new Error('stopped before deletion');
@@ -426,7 +429,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					({
 						application: { stop: async () => ({ successful: true }) },
 						queueServices: services,
-						queueCapabilities: queue.capabilities,
+						queueTransport: queue,
 						registry: jobRegistry,
 					}) as unknown as QueueCommandApplication;
 
@@ -754,7 +757,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const worker = createFixtureWorker(redisUrl, service, jobRegistry, 0, keys);
 
-			let recordId: number | string | undefined;
+			let recordId: number | undefined;
 
 			try {
 				await inline.dispatch(job, {});
@@ -766,11 +769,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				const id = required(seen[0]);
 
 				expect(failed.job_id).toBe(id);
-				await expect(queue.replay(job, {}, crypto.randomUUID())).rejects.toThrow('namespace');
 				await expect(
-					service.retry(failed.id, (row) => foreign.replay(job, row.payload, row.job_id ?? '')),
+					queue.retryFailedJob(job, { ...failed, job_id: crypto.randomUUID() }),
 				).rejects.toThrow('namespace');
-				await service.retry(failed.id, (row) => queue.replay(job, row.payload, row.job_id ?? ''));
+				await expect(
+					service.retry(failed.id, (row) => foreign.retryFailedJob(job, row)),
+				).rejects.toThrow('namespace');
+				await service.retry(failed.id, (row) => queue.retryFailedJob(job, row));
 				expect(id.startsWith(`${streamQueueKey(keys[0])}/`)).toBe(true);
 				expect(await entries(client, keys[0])).toHaveLength(1);
 				await worker.processNext();
@@ -814,7 +819,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const worker = createFixtureWorker(redisUrl, service, jobRegistry, 0, keys);
 
-			let recordId: number | string | undefined;
+			let recordId: number | undefined;
 
 			try {
 				const id = await enqueue(queue, client, keys[1], job, {});
@@ -830,9 +835,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(failed.job_id).toBe(id);
 				await client.set(streamQueueKey(keys[1]), 'wrong type');
 				await expect(
-					service.retry(failed.id, (record) =>
-						queue.replay(job, record.payload, record.job_id ?? ''),
-					),
+					service.retry(failed.id, (record) => queue.retryFailedJob(job, record)),
 				).rejects.toThrow();
 				expect((await service.listRecent(1000)).some((record) => record.id === failed.id)).toBe(
 					true,
@@ -845,7 +848,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					// The admission completed, but the operator did not receive its acknowledgement.
 					await expect(
 						service.retry(failed.id, async (record) => {
-							await queue.replay(job, record.payload, record.job_id ?? '');
+							await queue.retryFailedJob(job, record);
 							throw new Error('Lost replay acknowledgement');
 						}),
 					).rejects.toThrow('Lost replay acknowledgement');
@@ -853,7 +856,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						true,
 					);
 					await service.retry(failed.id, async (record) => {
-						await queue.replay(job, record.payload, record.job_id ?? '');
+						await queue.retryFailedJob(job, record);
 						const envelope = JSON.parse(
 							required((await entries(client, keys[1]))[0])[1][1] ?? '{}',
 						);
@@ -871,10 +874,12 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				} finally {
 					nextWorker.close();
 				}
-				await expect(queue.replay(job, {}, 'foreign')).rejects.toThrow('namespace');
-				await expect(queue.replay(job, {}, `${streamQueueKey(keys[1])}/bad`)).rejects.toThrow(
-					'namespace',
-				);
+
+				for (const job_id of ['foreign', `${streamQueueKey(keys[1])}/bad`]) {
+					await expect(queue.retryFailedJob(job, { ...failed, job_id })).rejects.toThrow(
+						'namespace',
+					);
+				}
 			} finally {
 				if (recordId !== undefined) {
 					await service.delete(recordId).catch(() => {});
@@ -1040,7 +1045,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
 
-			let originalRow: string | number | undefined;
+			let originalRow: number | undefined;
 
 			const stale = createFixtureWorker(
 				redisUrl,
@@ -1074,7 +1079,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(calls).toBe(1);
 				expect(rows[0]?.payload).toEqual({ task: 1 });
 				expect(await entries(client, keys[1])).toEqual([]);
-				await queue.replay(job, { task: 1 }, id);
+				await queue.retryFailedJob(job, required(rows[0]));
 				const other = await enqueue(queue, client, keys[1], job, { task: 1 });
 
 				expect(await peer.processNext()).toBe(true);
@@ -1962,19 +1967,17 @@ const jobRegistry = new JobRegistry();
 			}
 		});
 	});
-	test('running workers stop idle polling and reset running state after startup errors', async () => {
+	test('a stopped worker leaves its idle poll, and a run that fails at startup can be started again', async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 1, keys);
 
 			try {
-				expect(worker.isRunning()).toBe(false);
 				const running = worker.run();
 
-				expect(worker.isRunning()).toBe(true);
+				await expect(worker.run()).rejects.toThrow('already running');
 				await Bun.sleep(30);
 				worker.requestStop();
 				await running;
-				expect(worker.isRunning()).toBe(false);
 			} finally {
 				worker.close();
 			}
@@ -1983,7 +1986,7 @@ const jobRegistry = new JobRegistry();
 
 			try {
 				await expect(invalid.run()).rejects.toThrow('WRONGTYPE');
-				expect(invalid.isRunning()).toBe(false);
+				await expect(invalid.run()).rejects.toThrow('WRONGTYPE');
 			} finally {
 				invalid.close();
 			}

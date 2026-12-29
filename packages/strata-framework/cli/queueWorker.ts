@@ -21,7 +21,6 @@ interface QueueMetricsListener {
 	readonly token?: string;
 	readonly production: boolean;
 	readonly redisUrl?: string;
-	readonly queueKeys: readonly [string, string, string];
 }
 
 /**
@@ -59,7 +58,6 @@ function resolveQueueMetricsListener(environment: Environment): QueueMetricsList
 		...(token ? { token } : {}),
 		production,
 		redisUrl: environment.REDIS_URL?.trim() || undefined,
-		queueKeys: resolveQueueRuntimeConfig(environment).queueKeys,
 	});
 }
 
@@ -68,11 +66,15 @@ function serveQueueMetrics(
 	listener: QueueMetricsListener,
 	application: QueueCommandApplication,
 ): Server<undefined> {
+	const { redisUrl } = listener;
+
+	const { queueKeys } = resolveQueueRuntimeConfig({
+		APP_KEY_PREFIX: application.config?.appKeyPrefix,
+	});
+
 	const { routes } = createMetricsRoutes({
 		authorization: { token: listener.token, production: listener.production },
-		...(listener.redisUrl
-			? { queue: { redisUrl: listener.redisUrl, queueKeys: listener.queueKeys } }
-			: {}),
+		...(redisUrl ? { queue: { redisUrl, queueKeys } } : {}),
 		queueWorker: { connectionMetrics: () => application.worker?.connectionMetrics?.() },
 	});
 
@@ -137,14 +139,7 @@ function runQueueWorkerCommand(
 			}
 
 			if (metrics) {
-				const appKeyPrefix = app.config?.appKeyPrefix;
-
-				const queueKeys = appKeyPrefix
-					? resolveQueueRuntimeConfig({ ...options.environment, APP_KEY_PREFIX: appKeyPrefix })
-							.queueKeys
-					: metrics.queueKeys;
-
-				metricsServer = serveQueueMetrics({ ...metrics, queueKeys }, app);
+				metricsServer = serveQueueMetrics(metrics, app);
 				console.log(`[queue:work] Serving metrics at ${new URL('/metrics', metricsServer.url)}`);
 			}
 

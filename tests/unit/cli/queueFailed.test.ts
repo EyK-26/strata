@@ -32,7 +32,7 @@ test('inspection bounds and masks an exception and shows the job id fit for a te
 		invoke,
 		registry: new JobRegistry(),
 		config: { environment: 'production', production: true, shutdownTimeoutMs: 1000 },
-		queueCapabilities: { failedJobs: undefined },
+		queueTransport: { retryFailedJob: async () => true },
 		queueServices: {
 			...createSystemQueueServices(invoke),
 			findFailure: async () => ({
@@ -90,7 +90,7 @@ test('queue inspection preserves both a failed lookup and a rejected shutdown', 
 		},
 		invoke,
 		registry: new JobRegistry(),
-		queueCapabilities: { failedJobs: undefined },
+		queueTransport: { retryFailedJob: async () => true },
 		queueServices: createSystemQueueServices(invoke),
 	});
 
@@ -118,7 +118,7 @@ test('the failed jobs are listed in a table', async () => {
 			application,
 			invoke,
 			registry: new JobRegistry(),
-			queueCapabilities: { failedJobs: undefined },
+			queueTransport: { retryFailedJob: async () => true },
 			queueServices: {
 				...createSystemQueueServices(invoke),
 				listRecent: async () => [{ ...row, payload: {}, exception: 'private' }],

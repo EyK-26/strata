@@ -17,7 +17,6 @@ import { type Context, defineRoutes, get } from '#bootstrap/routes';
 import type { Application } from '#core/contracts/application';
 import {
 	CACHE_TOKEN,
-	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	EVENTS_TOKEN,
@@ -50,6 +49,7 @@ import { defineAuth } from '../../src/bootstrap/auth/accounts';
  */
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { deferred } from '../fixtures/applicationOwnershipSupport';
 import { createAccountTables } from '../helpers/definedApplication';
 import { User } from '../helpers/definedUser';
@@ -535,9 +535,7 @@ test('job middleware locks and counts in the stores of the application', async (
 	// A refused attempt is recorded as a failed job.
 	const sql = new SQL(environment.DATABASE_URL);
 
-	await sql.unsafe(
-		'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY, job_name VARCHAR(255) NOT NULL, job_id TEXT NOT NULL, handoff TEXT, delivery_key TEXT UNIQUE, payload JSONB NOT NULL, exception TEXT NOT NULL, failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-	);
+	await sql.unsafe(FAILED_JOB_STATEMENT);
 	const boot = await app.boot({ environment, onConstructed });
 
 	attempts.length = 0;
@@ -822,7 +820,6 @@ test.each([
 	['CORE_AUTH_TOKEN', CORE_AUTH_TOKEN, {}],
 	['CORE_CONFIG_TOKEN', APPLICATION_SETTINGS, {}],
 	['CORE_POLICY_REGISTRY_TOKEN', CORE_POLICY_REGISTRY_TOKEN, {}],
-	['CORE_FAILED_JOB_REPLAYER_TOKEN', CORE_FAILED_JOB_REPLAYER_TOKEN, {}],
 	[
 		'CORE_TRACING_RUNTIME_TOKEN',
 		CORE_TRACING_RUNTIME_TOKEN,

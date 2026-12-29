@@ -159,7 +159,8 @@ const users: readonly ScriptUser[] = [
 		open(url, key) {
 			return {
 				async run() {
-					const snapshot = await readRedisQueueSnapshot(url, {
+					const snapshot = await readRedisQueueSnapshot({
+						redisUrl: url,
 						queueKeys: [key, `${key}2`, `${key}3`],
 					});
 

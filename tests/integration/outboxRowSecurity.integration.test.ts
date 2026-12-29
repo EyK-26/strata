@@ -358,9 +358,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				});
 			}
 
+			// Due since 1970: its lateness is the time in seconds, give or take 50.
 			expect(
 				snapshot.states.find((row) => row.state === 'pending_due')?.actionableLatenessSeconds,
-			).toBeGreaterThan(1000000);
+			).toBeCloseTo(Date.now() / 1000, -2);
 			expect(
 				snapshot.states.find((row) => row.state === 'processing_active')?.actionableLatenessSeconds,
 			).toBe(null);
@@ -368,7 +369,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			const { routes } = createMetricsRoutes({
 				authorization: { token: 'outbox-metrics-fixture', production: false },
 				outbox: { observeReadOnly, sampleLimit: 2 },
-				queue: { redisUrl: 'invalid-url', timeoutMs: 50 },
+				queue: { redisUrl: 'invalid-url', queueKeys: ['high', 'default', 'low'] },
 			});
 
 			const response = await routes['/metrics'](

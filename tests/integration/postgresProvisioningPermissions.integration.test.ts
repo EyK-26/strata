@@ -3,6 +3,7 @@ import { expect } from 'bun:test';
 import { Schema } from '#core/database/schema/schema';
 import { defineTable } from '#core/database/table';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { runPendingMigrations } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
@@ -164,7 +165,7 @@ postgresAdminTest(
 						name: 'runtime_tables',
 						async up(db) {
 							await db.unsafe(
-								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,workspace_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(workspace_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
+								`CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,workspace_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(workspace_id,value) VALUES(2,'private-two'); ${FAILED_JOB_STATEMENT}`,
 							);
 							await db.unsafe(isolateTablesSql('scoped_entries'));
 						},

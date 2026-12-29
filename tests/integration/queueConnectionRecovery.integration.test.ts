@@ -47,7 +47,6 @@ for (const boundary of ['poll', 'ack'] as const) {
 			class Effect extends Job {
 				override async handle() {
 					effects++;
-					expect(worker.isRunning()).toBe(true);
 
 					if (boundary === 'ack' && effects === 1) {
 						connection(worker).close();
@@ -109,14 +108,13 @@ for (const boundary of ['poll', 'ack'] as const) {
 				expect(connection(worker)).not.toBe(original);
 				const queueKeys: [string, string, string] = [key + '-high', key, key + '-low'];
 
-				const snapshot = await readRedisQueueSnapshot(url, { queueKeys });
+				const snapshot = await readRedisQueueSnapshot({ redisUrl: url, queueKeys });
 
 				expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
 				expect(await failedJobs.countForMetrics()).toBe(0);
 				expect(snapshot.priorities[1]?.unfinished).toBe(0);
 				expect(JSON.stringify(snapshot)).not.toContain(key);
 				expect(JSON.stringify(snapshot)).not.toContain(name);
-				expect(worker.isRunning()).toBe(false);
 				expect(warnings).toEqual(['Queue Redis is unavailable', 'Queue Redis is available again']);
 				expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
 				expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(0);
@@ -205,7 +203,6 @@ test('Streams explicit close during reconnection backoff stays terminal', async 
 		worker.close();
 		await running;
 		expect(connection(worker)).toBe(original);
-		expect(worker.isRunning()).toBe(false);
 	});
 });
 
@@ -328,7 +325,6 @@ test('Streams non-connection failures remain fatal', async () => {
 				serializeQueueJobEnvelope({ name: 'refused', payload: {}, attempts: 0, jobId: 'refused' }),
 			]);
 			await expect(worker.run()).rejects.toThrow('NOPERM');
-			expect(worker.isRunning()).toBe(false);
 			expect(worker.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
 			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
 		} finally {
@@ -527,7 +523,6 @@ test('a reservation reply after stop starts no job and does not count as its att
 			respond(reserved('late', '1-0'));
 			await bounded(running);
 			expect(constructed).toBe(0);
-			expect(worker.isRunning()).toBe(false);
 			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
 				{ id: '1-0', action: 'return' },
 			]);
@@ -753,12 +748,11 @@ test('a sibling failure fences a delayed poll reply and joins admitted work', as
 
 			refuse('-ERR terminal ack failed\r\n');
 			await bounded(aborted.promise);
-			expect(worker.isRunning()).toBe(true);
+			expect(Bun.peek.status(outcome)).toBe('pending');
 			respond(reserved('late', '3-0'));
 			expect(String((await bounded(outcome)).error)).toContain('terminal ack failed');
 			expect(joined).toBe(true);
 			expect(constructed).toEqual(['first', 'sentinel']);
-			expect(worker.isRunning()).toBe(false);
 			expect(server.commands.flatMap((command) => reservationUpdate(command) ?? [])).toEqual([
 				{ id: '1-0', action: 'ack' },
 				{ id: '3-0', action: 'return' },
@@ -828,7 +822,7 @@ test('concurrent settlement failures are all reported and every attempt is joine
 
 		try {
 			await bounded(bothSettling.promise);
-			expect(worker.isRunning()).toBe(true);
+			expect(Bun.peek.status(outcome)).toBe('pending');
 			replies[0]?.('-ERR ack 1 failed\r\n');
 			replies[1]?.('-ERR ack 2 failed\r\n');
 			const { error } = await bounded(outcome);
@@ -839,7 +833,6 @@ test('concurrent settlement failures are all reported and every attempt is joine
 				expect.stringContaining('ack 2 failed'),
 			]);
 			expect(polls).toBe(2);
-			expect(worker.isRunning()).toBe(false);
 		} finally {
 			worker.close();
 			await outcome;
@@ -919,14 +912,13 @@ test('graceful join retains a terminal ack failure', async () => {
 			// Two peer round trips let the earlier poll's promise chain reach its drain barrier.
 			await bounded(connection(worker).send('PING', []));
 			await bounded(connection(worker).send('PING', []));
-			expect(worker.isRunning()).toBe(true);
+			expect(Bun.peek.status(outcome)).toBe('pending');
 			expect(joined).toBe(false);
 			release.resolve();
 			const result = await bounded(outcome);
 
 			expect(String(result.error)).toContain('terminal ack failed');
 			expect(joined).toBe(true);
-			expect(worker.isRunning()).toBe(false);
 			expect(polls).toBe(2);
 		} finally {
 			release.resolve();
@@ -989,7 +981,6 @@ test('stop retains pending work after native connection closure', async () => {
 			await bounded(running);
 			expect(effects).toBe(1);
 			expect(connection(worker)).toBe(original);
-			expect(worker.isRunning()).toBe(false);
 			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
 			const pending = await oracle.send('XPENDING', [streamQueueKey(key), STREAM_GROUP]);
 

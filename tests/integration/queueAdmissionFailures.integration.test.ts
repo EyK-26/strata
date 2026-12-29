@@ -25,6 +25,7 @@ import {
 	type QueueInvocation,
 } from '../../src/core/queue/queueServices';
 import { streamQueueKey } from '../../src/core/queue/redisQueueKeys';
+import { RedisStreamsQueue } from '../../src/core/queue/redisStreams';
 import {
 	ensureStreamGroup,
 	STREAM_GROUP,
@@ -658,6 +659,96 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					break;
 			}
 		});
+	}
+});
+
+/** Text that JSON carries and PostgreSQL text does not, in what a job was given and in what it threw. */
+const UNSTORABLE_TEXT = [
+	{ name: 'a NUL', text: 'before\0after' },
+	{ name: 'a lone surrogate', text: 'before\ud800after' },
+] as const;
+
+/** Runs a job with one attempt on `driver` until its failure is settled. */
+const SETTLE = {
+	sync: async (
+		{ registry, services }: ScenarioWorker,
+		job: Job<{ text: string }>,
+		text: string,
+	) => {
+		const queue = new ResilientQueue(services, registry, {
+			maxAttempts: 1,
+			backoffMs: 0,
+		});
+
+		try {
+			await queue.dispatch(job, { text });
+		} finally {
+			await queue.close();
+		}
+	},
+	redis: async ({ keys, pending, registry, worker }: ScenarioWorker, job: Job, text: string) => {
+		const queue = new RedisStreamsQueue(redisUrl, registry, keys);
+
+		try {
+			await queue.dispatch(job, { text });
+		} finally {
+			await queue.close();
+		}
+
+		await worker.processNext();
+		expect(await pending()).toBe(0);
+		expect(await quarantineReasons(keys)).toEqual([]);
+	},
+} as const;
+
+describe.skipIf(!redisUrl)('a failure quoting text that PostgreSQL cannot hold is recorded', () => {
+	for (const driver of ['sync', 'redis'] as const) {
+		for (const { name, text } of UNSTORABLE_TEXT) {
+			test(`${driver}: ${name} in the payload and in the error text`, async () => {
+				await withScenarioWorker({ verifier: false, maxAttempts: 1 }, async (fixture) => {
+					const { registry, services } = fixture;
+
+					let message = `refused ${text}`;
+
+					class Quoting extends Job<{ text: string }> {
+						override async handle() {
+							throw new Error(message);
+						}
+					}
+
+					const job = new Quoting();
+
+					registry.register('quoting', () => job);
+					registry.track('quoting', job);
+					await SETTLE[driver](fixture, job, text);
+
+					const [record, ...others] = await services.listRecent();
+
+					expect(others).toEqual([]);
+					expect(record?.payload).toEqual({ text });
+					expect(record?.exception).toStartWith(
+						'Job handler failed\nError: refused before\uFFFDafter\n',
+					);
+
+					if (!record || driver === 'redis') {
+						return;
+					}
+
+					// An inline replay that fails again renews the text of the same record.
+					message = `refused again ${text}`;
+					const queue = new ResilientQueue(services, registry, {
+						maxAttempts: 1,
+						backoffMs: 0,
+					});
+
+					expect(await queue.retryFailedJob(job, record)).toBe(false);
+					await queue.close();
+					expect(await services.listRecent()).toMatchObject([
+						{ id: record.id, exception: expect.stringContaining('again before\uFFFDafter') },
+					]);
+				});
+			});
+		}
 	}
 });
 

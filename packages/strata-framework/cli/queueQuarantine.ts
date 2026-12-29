@@ -6,13 +6,14 @@ import {
 	type QueueQuarantine,
 } from '#core/queue/queueQuarantine';
 
+import { loadApplication } from './loadApplication.ts';
 import { bootCommand } from './projectCommands.ts';
-import type { QueueFailedBoot } from './queueFailed.ts';
+import { displayError, type QueueFailedBoot } from './queueFailed.ts';
 import { printListing } from './textTable.ts';
 import type { CommandInput, StrataAppConfig } from './types.ts';
 import { withApplication } from './withApplication.ts';
 
-type QueueQuarantineOpener = () => QueueQuarantine;
+type QueueQuarantineOpener = () => QueueQuarantine | Promise<QueueQuarantine>;
 
 /** The quarantine of the Redis Streams queue that REDIS_URL configures. */
 function openEnvironmentQuarantine(
@@ -48,7 +49,7 @@ async function withQuarantine<T>(
 	open: QueueQuarantineOpener,
 	work: (quarantine: QueueQuarantine) => Promise<T>,
 ): Promise<T> {
-	const quarantine = open();
+	const quarantine = await open();
 
 	try {
 		return await work(quarantine);
@@ -123,11 +124,22 @@ async function queueRecoverQuarantinedCommand(
 		withQuarantine(open, async (quarantine) => {
 			const { recovered, retained } = await quarantine.recoverStorageUnavailable(queueServices);
 
-			for (const { id, reason } of retained) {
-				console.log(`Kept quarantined message ${id}: ${reason}.`);
+			for (const { id, reason, error } of retained) {
+				const cause = error === undefined ? '' : ` (${displayError(error)})`;
+
+				console.log(`Kept quarantined message ${id}: ${reason}${cause}.`);
 			}
 
 			console.log(`Recorded ${recovered} quarantined message(s) as failed jobs.`);
+
+			const refused = retained.filter(({ error }) => error !== undefined);
+
+			if (refused.length > 0) {
+				throw new Error(
+					`${refused.length} quarantined message(s) could not be recorded as failed jobs.`,
+					{ cause: refused[0]?.error },
+				);
+			}
 		}),
 	);
 }
@@ -137,23 +149,23 @@ async function queueRecoverQuarantinedCommand(
  * failure storage was unavailable can be recorded as failed jobs once it is back.
  */
 const quarantineOpener =
-	({ environment }: CommandInput): QueueQuarantineOpener =>
-	() =>
-		openEnvironmentQuarantine(environment);
+	(app: StrataAppConfig, { environment }: CommandInput): QueueQuarantineOpener =>
+	async () =>
+		openEnvironmentQuarantine((await loadApplication(app)).settings(environment));
 
-const list = (_app: StrataAppConfig, input: CommandInput) =>
-	queueQuarantinedCommand(quarantineOpener(input), input.args.limit, {
+const list = (app: StrataAppConfig, input: CommandInput) =>
+	queueQuarantinedCommand(quarantineOpener(app, input), input.args.limit, {
 		json: input.options.json === true,
 	});
 
-const forget = (_app: StrataAppConfig, input: CommandInput) =>
-	queueForgetQuarantinedCommand(quarantineOpener(input), input.args.id ?? '');
+const forget = (app: StrataAppConfig, input: CommandInput) =>
+	queueForgetQuarantinedCommand(quarantineOpener(app, input), input.args.id ?? '');
 
-const flush = (_app: StrataAppConfig, input: CommandInput) =>
-	queueFlushQuarantinedCommand(quarantineOpener(input));
+const flush = (app: StrataAppConfig, input: CommandInput) =>
+	queueFlushQuarantinedCommand(quarantineOpener(app, input));
 
 const recover = (app: StrataAppConfig, input: CommandInput) =>
-	queueRecoverQuarantinedCommand(quarantineOpener(input), () =>
+	queueRecoverQuarantinedCommand(quarantineOpener(app, input), () =>
 		bootCommand(app, input.environment),
 	);
 

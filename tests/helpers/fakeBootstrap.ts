@@ -42,5 +42,6 @@ export async function buildApplication(application: FakeDefinition, { root }: { 
 			return { seed, application: stopped, ...booted };
 		},
 		loadModules: application.loadAppModules ?? (() => []),
+		settings: (environment: object) => environment,
 	};
 }

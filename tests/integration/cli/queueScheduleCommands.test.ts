@@ -4,7 +4,10 @@ import { SQL } from 'bun';
 
 import { runCli } from '#cli/runCli';
 
-import { SCHEDULED_RUN_STATEMENT } from '../../../src/core/database/migrations/frameworkSchema';
+import {
+	FAILED_JOB_STATEMENT,
+	SCHEDULED_RUN_STATEMENT,
+} from '../../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -144,14 +147,11 @@ async function postgresWorkspace(
 	};
 }
 
-const FAILED_JOB =
-	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
-
 describe('queue:failed commands', () => {
 	test('list, retry and flush boot the application on its PostgreSQL database', async () => {
 		const db = await postgresWorkspace();
 
-		await db.exec(FAILED_JOB);
+		await db.exec(FAILED_JOB_STATEMENT);
 		expect((await db.strata('queue:failed')).logs).toEqual(['No failed jobs.']);
 
 		await db.exec(
@@ -175,28 +175,28 @@ describe('queue:failed commands', () => {
 		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([]);
 	});
 
-	test('shows the bounded reason for a selected BIGINT row with an explicit local option', async () => {
+	test('shows the bounded reason for the row of the largest id, and refuses a larger one', async () => {
 		const db = await postgresWorkspace();
 
-		await db.exec(`${FAILED_JOB};
+		await db.exec(`${FAILED_JOB_STATEMENT};
 			INSERT INTO failed_job(id,job_name,job_id,payload,exception,failed_at) VALUES
-			(9223372036854775807,'orders.confirm','confirm-id','{"value":"private-payload"}',
+			(2147483647,'orders.confirm','confirm-id','{"value":"private-payload"}',
 			 'Job handler failed' || chr(10) || 'Error: Local failure' || chr(27) || chr(8238) || repeat('x', 500) || chr(10) || 'private stack',
 			 '2026-01-02T03:04:05.000Z');`);
 
 		const status =
-			'#9223372036854775807 orders.confirm failed at 2026-01-02T03:04:05.000Z [confirm-id] Job handler failed';
+			'#2147483647 orders.confirm failed at 2026-01-02T03:04:05.000Z [confirm-id] Job handler failed';
 
 		expect(JSON.parse((await db.strata('queue:failed', '--json')).logs.join(''))).toEqual([
 			{
-				id: '9223372036854775807',
+				id: '2147483647',
 				job: 'orders.confirm',
 				failedAt: '2026-01-02T03:04:05.000Z',
 				jobId: 'confirm-id',
 				reason: 'Job handler failed',
 			},
 		]);
-		const detail = await db.strata('queue:failed', '9223372036854775807');
+		const detail = await db.strata('queue:failed', '2147483647');
 
 		const prefix = 'Error: Local failure  ';
 
@@ -207,9 +207,17 @@ describe('queue:failed commands', () => {
 			`${prefix}${'x'.repeat(240 - prefix.length)}…`,
 		]);
 		expect((await db.strata('queue:failed', '42')).errors).toContain('Failed job 42 not found.');
-		expect(await db.all('SELECT id::text AS id FROM failed_job')).toEqual([
-			{ id: '9223372036854775807' },
-		]);
+
+		for (const id of ['2147483648', '9223372036854775807', '0', '01', '1e2', '1.0']) {
+			expect((await db.strata('queue:failed', id)).errors).toContain(
+				'queue:failed takes the id of a failed job, from 1 to 2147483647.',
+			);
+			expect((await db.strata('queue:retry', id)).errors).toContain(
+				'queue:retry takes the id of a failed job, from 1 to 2147483647, or all.',
+			);
+		}
+
+		expect(await db.all('SELECT id::text AS id FROM failed_job')).toEqual([{ id: '2147483647' }]);
 	});
 });
 

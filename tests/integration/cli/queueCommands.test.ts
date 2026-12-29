@@ -10,14 +10,14 @@ import {
 import { runQueueWorkerCommand } from '#cli/queueWorker';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { Logger, runWithLogger } from '#core/logging/logger';
-import { type FailedJobReplayer, Job } from '#core/queue/index';
+import { type ApplicationQueue, Job } from '#core/queue/index';
 import type { QueueJobEnvelope } from '#core/queue/jobEnvelope';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { recordQueueFailure, runQueueAttempt } from '#core/queue/jobRunner';
 import { DEFAULT_QUEUE_RETRY_POLICY } from '#core/queue/queueConfig';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
 import type { QueueServices } from '#core/queue/queueServices';
-import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
+import type { FailedJobRecord } from '#core/queue/types';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 
@@ -33,12 +33,12 @@ import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 import { captureConsole } from '../../unit/cli/helpers';
 
 /**
- * A replayer that admits every record through `admit`. An answer of false stands for a job that ran
- * at once and failed again.
+ * A queue that admits every record through `admit`. An answer of false stands for a job that ran at
+ * once and failed again.
  */
 function replayer(
 	admit: (job: Job, record: FailedJobRecord) => Promise<unknown>,
-): FailedJobReplayer {
+): Pick<ApplicationQueue, 'retryFailedJob'> {
 	return {
 		async retryFailedJob(job, record) {
 			return (await admit(job, record)) !== false;
@@ -46,8 +46,7 @@ function replayer(
 	};
 }
 
-/** `null` boots an application whose queue cannot replay failed jobs. */
-async function failedFixture(failedJobs: FailedJobReplayer | null = replayer(async () => {})) {
+async function failedFixture(queueTransport = replayer(async () => {})) {
 	const fixture = await createQueuePersistenceFixture();
 
 	const app: QueueCommandApplication = {
@@ -56,7 +55,7 @@ async function failedFixture(failedJobs: FailedJobReplayer | null = replayer(asy
 		registry: jobRegistry,
 		invoke: fixture.invoke,
 		queueServices: fixture.services,
-		queueCapabilities: { failedJobs: failedJobs ?? undefined },
+		queueTransport,
 	};
 
 	return { ...fixture, boot: async () => app };
@@ -141,7 +140,7 @@ describe('queueWorkCommand', () => {
 							throw Error('unused');
 						},
 						queueServices: {} as never,
-						queueCapabilities: { failedJobs: undefined },
+						queueTransport: { retryFailedJob: async () => true },
 						worker: {
 							start: async () => {
 								starts++;
@@ -209,7 +208,7 @@ describe('queueWorkCommand', () => {
 						throw Error('unused');
 					},
 					queueServices: {} as never,
-					queueCapabilities: { failedJobs: undefined },
+					queueTransport: { retryFailedJob: async () => true },
 					worker: runtime,
 				}),
 			});
@@ -253,7 +252,7 @@ describe('queueWorkCommand', () => {
 						throw Error('unused');
 					},
 					queueServices: {} as never,
-					queueCapabilities: { failedJobs: undefined },
+					queueTransport: { retryFailedJob: async () => true },
 					worker: {
 						start: () => {
 							started.resolve();
@@ -322,7 +321,7 @@ describe('queueWorkCommand', () => {
 						throw Error('unused');
 					},
 					queueServices: {} as never,
-					queueCapabilities: { failedJobs: undefined },
+					queueTransport: { retryFailedJob: async () => true },
 					worker: runtime,
 				}),
 			});
@@ -464,7 +463,7 @@ describe('queueFailedCommand', () => {
 	});
 });
 describe('queueRetryCommand', () => {
-	test('replays through the failed-job capability and refuses a queue without one', async () => {
+	test('replays the record through the queue of the application', async () => {
 		let replayed = 0;
 
 		const supported = await failedFixture(
@@ -483,30 +482,6 @@ describe('queueRetryCommand', () => {
 		} finally {
 			await supported.application.stop();
 		}
-		const refused = await failedFixture(null);
-
-		const refusedRow = await record(refused, registeredJob(), 'stored-identity');
-
-		let reads = 0;
-
-		const refusedBoot = async () => ({
-			...(await refused.boot()),
-			queueServices: {
-				...refused.services,
-				retry: async (id: FailedJobId, admit: Parameters<typeof refused.services.retry>[1]) => {
-					reads++;
-
-					return refused.services.retry(id, admit);
-				},
-			},
-		});
-
-		await expect(queueRetryCommand(String(refusedRow.id), refusedBoot, undefined)).rejects.toThrow(
-			`queue:retry cannot replay failed job #${refusedRow.id}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
-		);
-		// Refused before the row is read: the record stays as it was, and the owner is stopped.
-		expect(reads).toBe(0);
-		expect(refused.application.state.phase).toBe('stopped');
 	});
 	test('all replays every record in batches, keeps those that fail and says how many', async () => {
 		const replayed: string[] = [];
@@ -743,7 +718,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 				},
 				undefined,
 			),
-		).rejects.toThrow('positive integer');
+		).rejects.toThrow('takes the id of a failed job, from 1 to 2147483647');
 	});
 	test('admits a failed job through the configured queue before closing application ownership', async () => {
 		let dispatched = 0;
@@ -829,7 +804,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 					},
 					undefined,
 				),
-			).rejects.toThrow('positive integer');
+			).rejects.toThrow('takes the id of a failed job, from 1 to 2147483647');
 		}
 
 		expect(booted).toBe(0);
@@ -847,7 +822,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			...(await fixture.boot()),
 			queueServices: {
 				...fixture.services,
-				retry: async (id: FailedJobId, admit: Parameters<typeof fixture.services.retry>[1]) => {
+				retry: async (id: number, admit: Parameters<typeof fixture.services.retry>[1]) => {
 					try {
 						return await fixture.services.retry(id, admit);
 					} finally {
@@ -893,7 +868,7 @@ AS $$ BEGIN RAISE insufficient_privilege USING MESSAGE = 'permission denied for 
 			...(await fixture.boot()),
 			queueServices: {
 				...fixture.services,
-				retry: async (id: FailedJobId, admit: Parameters<typeof fixture.services.retry>[1]) => {
+				retry: async (id: number, admit: Parameters<typeof fixture.services.retry>[1]) => {
 					try {
 						return await fixture.services.retry(id, admit);
 					} finally {

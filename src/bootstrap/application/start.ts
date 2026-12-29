@@ -47,18 +47,23 @@ async function warnWithoutWorkspace(operations: PersistenceInvocation, logger: L
 
 /** The collectors of `metrics`, over a read-only session of the login that reads everything. */
 function metricsRoutes(
-	{ accountMail, definition, operationsDatabase, services }: Assembled,
+	{ accountMail, definition, operationsDatabase, serviceConfig, services }: Assembled,
 	served: Pick<MetricsRoutesOptions, 'registry' | 'authorization'>,
 ) {
 	const { queue, outbox, failedJobs } =
 		typeof definition.metrics === 'object' ? definition.metrics : {};
+
+	const { redisUrl, retryPolicy, runtime } = serviceConfig;
 
 	const observe = () =>
 		createOwnedReadOnlyObservation(services.resolve(APPLICATION_OWNER), operationsDatabase?.token);
 
 	return createMetricsRoutes({
 		...served,
-		queue,
+		queue:
+			queue && retryPolicy.driver === 'redis' && redisUrl
+				? { redisUrl, queueKeys: runtime.queueKeys }
+				: undefined,
 		accountMail,
 		databasePools: services.resolve(DATABASE_POOL_METRICS_TOKEN),
 		tracing: services.has(CORE_TRACING_RUNTIME_TOKEN)

@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import {
 	runDueScheduledTasks,
 	Schedule,
-	schedulerFailures,
 	SchedulerLeaseLostError,
 	SchedulerRunError,
 } from '#core/scheduler/schedule';
@@ -117,11 +116,15 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 	expect(names).toEqual(['claim', 'handler', 'handler', 'completion']);
 	expect(Object.isFrozen(names)).toBe(true);
 	expect(Object.isFrozen(schedule.tasksList()[0])).toBe(true);
-	expect(Object.getOwnPropertyDescriptor(failure, 'failedTasks')).toMatchObject({
-		enumerable: false,
-		configurable: false,
-		writable: false,
-	});
+
+	for (const detail of ['failedTasks', 'diagnostics']) {
+		expect(Object.getOwnPropertyDescriptor(failure, detail)).toMatchObject({
+			enumerable: false,
+			configurable: false,
+			writable: false,
+		});
+	}
+
 	expect(causes[0]).toBe(claimFailure);
 	expect(causes[1]).toBe(handlerFailure);
 	expect(causes[2]).toBe(recordFailure);
@@ -241,7 +244,7 @@ test('diagnostics name each failed task without its error text', async () => {
 		(error: unknown) => error,
 	);
 
-	const diagnostics = schedulerFailures(failure);
+	const { diagnostics } = failure as SchedulerRunError;
 
 	expect(diagnostics).toMatchObject([
 		{ taskName: 'send-receipts', stage: 'handler', errorName: 'Error' },

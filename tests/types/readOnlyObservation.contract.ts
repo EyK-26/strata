@@ -1,15 +1,15 @@
 /** Compiled by the type check; never executed. */
 
 import type { Application } from '#core/contracts/application';
-import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
+import {
+	createOwnedReadOnlyObservation,
+	type ReadOnlyObservation,
+	type ReadOnlyObservationExecutor,
+} from '#core/database/ownedReadOnlyObservation';
 import type { DatabaseSession, SqlStatement } from '#core/database/session';
-import type {
-	FailedJobObservation,
-	ReadOnlyObservationExecutor,
-} from '#core/queue/failedJobMetrics';
 
 export async function readOnlyObservationContract(
-	observe: FailedJobObservation,
+	observe: ReadOnlyObservation,
 	application: Application,
 ) {
 	const value: number = await observe(1000, async (executor) => {

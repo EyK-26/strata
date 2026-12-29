@@ -1,17 +1,15 @@
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import type { ReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import {
 	createFailedJobMetricsCollector,
-	type FailedJobMetricsCollector,
 	type FailedJobMetricsSnapshot,
 	renderFailedJobMetrics,
 } from '#core/queue/failedJobMetrics';
-import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
-import { createFailedJobMetricsCollector as fromSubpath } from '#core/queue/queueMetrics';
 
 export async function failedJobMetricsContract(
-	observeReadOnly: FailedJobObservation,
+	observeReadOnly: ReadOnlyObservation,
 ): Promise<void> {
-	const collector: FailedJobMetricsCollector = createFailedJobMetricsCollector({
+	const collector = createFailedJobMetricsCollector({
 		observeReadOnly,
 		timeoutMs: 1000,
 		sampleLimit: 500,
@@ -26,7 +24,6 @@ export async function failedJobMetricsContract(
 		failedJobs: { observeReadOnly, sampleLimit: 500 },
 	}).close();
 	await collector.close();
-	await fromSubpath({ observeReadOnly }).close();
 	// @ts-expect-error Never configure implicit string deadlines.
 	createFailedJobMetricsCollector({ observeReadOnly, timeoutMs: '1000' });
 	// @ts-expect-error No caller-controlled labels/payloads enter the snapshot.

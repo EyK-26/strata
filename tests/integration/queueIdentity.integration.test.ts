@@ -5,6 +5,7 @@ import { RedisClient } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../../src/core/database/bindings';
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
@@ -19,6 +20,7 @@ import {
 import { RedisStreamsWorker } from '../../src/core/queue/redisStreamsWorker';
 import { createApplication } from '../../src/core/runtime/application';
 import { defined } from '../helpers/defined';
+import { failedJobRecord } from '../helpers/failedJobRecord';
 import { createIdentityQueue } from '../helpers/identityQueue';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 import { isolateTablesSql } from '../helpers/workspaceTables';
@@ -32,7 +34,7 @@ integration(
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
-				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,workspace_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); ${FAILED_JOB_STATEMENT}`,
 			);
 			await fixture.admin.unsafe(isolateTablesSql('queue_entries'));
 			await fixture.admin.unsafe(
@@ -170,13 +172,19 @@ integration(
 
 						expect(handlerCalls).toBe(2);
 						expect(logicalIds[0]).toBe(logicalIds[1]);
-						await queue.replay(job, { id: 1, retry: true }, defined(logicalIds[0]), {
-							handoff: handoff.seal(
-								'update',
-								{ id: 1, retry: true },
-								{ actor: { kind: 'principal', claims: { id: 7 } }, workspace: { id: 1 } },
-							),
-						});
+						await queue.retryFailedJob(
+							job,
+							failedJobRecord({
+								job_name: 'update',
+								job_id: defined(logicalIds[0]),
+								payload: { id: 1, retry: true },
+								handoff: handoff.seal(
+									'update',
+									{ id: 1, retry: true },
+									{ actor: { kind: 'principal', claims: { id: 7 } }, workspace: { id: 1 } },
+								),
+							}),
+						);
 						expect(await worker.processNext()).toBe(true);
 						expect(handlerCalls).toBe(3);
 						await producer.dispatch(job, { id: 2 });
@@ -260,15 +268,7 @@ integration(
 						}
 
 						failing = false;
-						await services.retry(stored.id, async (record) => {
-							if (!record.job_id || !record.handoff) {
-								throw new Error('Missing replay metadata');
-							}
-
-							await queue.replay(recovery, record.payload, record.job_id, {
-								handoff: record.handoff,
-							});
-						});
+						await services.retry(stored.id, (record) => queue.retryFailedJob(recovery, record));
 						expect(await worker.processNext()).toBe(true);
 						expect(recoveryRuns).toBe(2);
 						expect(await services.listRecent()).toEqual([]);

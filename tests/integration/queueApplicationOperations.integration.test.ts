@@ -16,7 +16,10 @@ import {
 	createApplicationQueueServices,
 	workspaceQueueIdentity,
 } from '../../src/bootstrap/application/services';
-import { SCHEDULED_RUN_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
+import {
+	FAILED_JOB_STATEMENT,
+	SCHEDULED_RUN_STATEMENT,
+} from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -79,9 +82,7 @@ test('the queue application and scheduler keep operations and workspace job auth
 				CREATE POLICY workspace_only ON workspaces USING (
 					id=NULLIF(current_setting('app.workspace_id',true),'')::integer);
 				GRANT SELECT ON workspaces TO ${mainRole},${operationsRole};
-				CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,
-					handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,
-					failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+				${FAILED_JOB_STATEMENT};
 				GRANT SELECT,INSERT,DELETE ON failed_job TO ${operationsRole};
 				GRANT USAGE,SELECT ON SEQUENCE failed_job_id_seq TO ${operationsRole};
 				${SCHEDULED_RUN_STATEMENT};

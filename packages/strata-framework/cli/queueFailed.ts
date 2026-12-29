@@ -1,12 +1,12 @@
 import type { Application } from '#core/contracts/application';
 import { maskSensitiveText } from '#core/logging/logger';
-import { assertFailedJobId, failedJobReason } from '#core/queue/failedJobService';
-import type { QueueCapabilities } from '#core/queue/index';
+import { failedJobReason } from '#core/queue/failedJobService';
+import type { ApplicationQueue } from '#core/queue/index';
 import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
 import type { QueueInvocation, QueueServices } from '#core/queue/queueServices';
 import type { QueueWorkerConnectionMetrics } from '#core/queue/queueWorkerTransport';
-import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
+import type { FailedJobRecord } from '#core/queue/types';
 
 import { bootCommand } from './projectCommands.ts';
 import { printListing } from './textTable.ts';
@@ -23,8 +23,8 @@ interface QueueCommandApplication {
 	};
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
-	/** `queue:retry` needs `failedJobs`; the other failed-job commands need only the services. */
-	readonly queueCapabilities: Pick<QueueCapabilities, 'failedJobs'>;
+	/** What `queue:retry` admits a recorded job to. */
+	readonly queueTransport: Pick<ApplicationQueue, 'retryFailedJob'>;
 	readonly registry: JobRegistry;
 	readonly worker?: {
 		start(): Promise<void>;
@@ -38,7 +38,7 @@ interface QueueCommandApplication {
 type QueueFailedBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
 
 /** Opens the Redis queue quarantine that `queue:recover-quarantined` reads. */
-type QueueRetryQuarantine = () => QueueQuarantine;
+type QueueRetryQuarantine = () => QueueQuarantine | Promise<QueueQuarantine>;
 
 /** Limit what reaches a terminal and neutralize control characters, including direction changes. */
 function displayLine(text: string): string {
@@ -49,6 +49,22 @@ function displayLine(text: string): string {
 	const truncated = next !== undefined && !/[\r\n\u0085\u2028\u2029]/u.test(next);
 
 	return line.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() + (truncated ? '…' : '');
+}
+
+/** One masked line of what was thrown: an exception may carry credentials. */
+function displayError(error: unknown): string {
+	return displayLine(maskSensitiveText(error instanceof Error ? error.message : String(error)));
+}
+
+/** The id given to `command`; the ids of the table are PostgreSQL integers from 1. */
+function failedJobId(given: string | undefined, command: string, otherwise = ''): number {
+	const id = /^[1-9]\d{0,9}$/.test(given ?? '') ? Number(given) : undefined;
+
+	if (id === undefined || id > 2_147_483_647) {
+		throw new Error(`${command} takes the id of a failed job, from 1 to 2147483647${otherwise}.`);
+	}
+
+	return id;
 }
 
 type FailedJobDiagnostic = Awaited<ReturnType<QueueServices['findFailure']>>;
@@ -66,15 +82,11 @@ function failedJobRow(job: FailedJobDiagnostic) {
 
 async function queueFailedCommand(
 	boot: QueueFailedBoot,
-	id?: string,
+	given?: string,
 	{ json = false } = {},
 ): Promise<void> {
-	if (id !== undefined) {
-		try {
-			assertFailedJobId(id);
-		} catch {
-			throw new Error('queue:failed takes a positive integer failed job id.');
-		}
+	if (given !== undefined) {
+		const id = failedJobId(given, 'queue:failed');
 
 		await withApplication(boot, async ({ queueServices }) => {
 			const job = await queueServices.findFailure(id);
@@ -135,7 +147,7 @@ async function assertNotQuarantined(
 		);
 	}
 
-	const opened = quarantine();
+	const opened = await quarantine();
 
 	let holder: string | null;
 
@@ -154,7 +166,7 @@ async function assertNotQuarantined(
 
 /** The job is queued, but its record could not be deleted. */
 class RecordKeptError extends Error {
-	constructor(id: FailedJobId, cause: unknown) {
+	constructor(id: number, cause: unknown) {
 		super(`Failed job #${id} was queued, but its record could not be deleted.`, { cause });
 	}
 }
@@ -162,21 +174,10 @@ class RecordKeptError extends Error {
 /** Replays one record through the configured queue; false when it failed again and was kept. */
 async function replayFailedJob(
 	app: QueueCommandApplication,
-	id: FailedJobId,
+	id: number,
 	quarantine: QueueRetryQuarantine | undefined,
 ): Promise<boolean> {
-	const {
-		queueServices,
-		queueCapabilities: { failedJobs },
-		registry,
-	} = app;
-
-	// Checked before the row is read, so a refused retry leaves it untouched.
-	if (!failedJobs) {
-		throw new Error(
-			`queue:retry cannot replay failed job #${id}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
-		);
-	}
+	const { queueServices, queueTransport, registry } = app;
 
 	let queued = false;
 
@@ -190,7 +191,7 @@ async function replayFailedJob(
 		}
 
 		registry.track(failedJob.job_name, job);
-		queued = await failedJobs.retryFailedJob(job, failedJob);
+		queued = await queueTransport.retryFailedJob(job, failedJob);
 
 		return queued;
 	});
@@ -217,10 +218,10 @@ async function retryAll(
 	let failed = 0;
 
 	try {
-		let after: FailedJobId = 0;
+		let after = 0;
 
 		while (newest !== undefined) {
-			const ids: FailedJobId[] = await app.queueServices.idsAfter(after, newest);
+			const ids = await app.queueServices.idsAfter(after, newest);
 
 			for (const id of ids) {
 				try {
@@ -238,9 +239,7 @@ async function retryAll(
 					}
 
 					failed++;
-					console.log(
-						`Failed job #${id}: ${displayLine(maskSensitiveText(error instanceof Error ? error.message : String(error)))}`,
-					);
+					console.log(`Failed job #${id}: ${displayError(error)}`);
 				}
 
 				after = id;
@@ -260,29 +259,23 @@ async function retryAll(
 }
 
 async function queueRetryCommand(
-	id: string | undefined,
+	given: string | undefined,
 	boot: QueueFailedBoot,
 	quarantine: QueueRetryQuarantine | undefined,
 ): Promise<void> {
-	if (id === 'all') {
+	if (given === 'all') {
 		await withApplication(boot, (app) => retryAll(app, quarantine));
 
 		return;
 	}
 
-	try {
-		assertFailedJobId(id);
-	} catch {
-		throw new Error('queue:retry requires a positive integer failed job id, or all.');
-	}
-
-	const jobId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
+	const id = failedJobId(given, 'queue:retry', ', or all');
 
 	await withApplication(boot, async (app) => {
 		console.log(
-			(await replayFailedJob(app, jobId, quarantine))
-				? `Enqueued failed job #${jobId}.`
-				: `Failed job #${jobId} failed again; recovery record retained.`,
+			(await replayFailedJob(app, id, quarantine))
+				? `Enqueued failed job #${id}.`
+				: `Failed job #${id} failed again; recovery record retained.`,
 		);
 	});
 }
@@ -304,7 +297,7 @@ const retry = async (app: StrataAppConfig, input: CommandInput) => {
 	await queueRetryCommand(
 		input.args['id|all'],
 		() => bootCommand(app, input.environment),
-		quarantineOpener(input),
+		quarantineOpener(app, input),
 	);
 };
 
@@ -312,4 +305,12 @@ const flush = (app: StrataAppConfig, { environment }: CommandInput) =>
 	queueFlushFailedCommand(() => bootCommand(app, environment));
 
 export type { QueueCommandApplication, QueueFailedBoot };
-export { failed, flush, queueFailedCommand, queueFlushFailedCommand, queueRetryCommand, retry };
+export {
+	displayError,
+	failed,
+	flush,
+	queueFailedCommand,
+	queueFlushFailedCommand,
+	queueRetryCommand,
+	retry,
+};

@@ -16,6 +16,7 @@ import {
 import { RedisStreamsWorker } from '#core/queue/redisStreamsWorker';
 
 import { pollStreamPriorities } from '../../src/core/queue/redisStreamsProtocol';
+import { failedJobRecord } from '../helpers/failedJobRecord';
 import { isScriptCommand } from '../helpers/redisScripts';
 import { reserveStreamJob } from '../helpers/redisStreams';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -115,7 +116,7 @@ describe('Streams reservations', () => {
 	});
 });
 
-describe('RedisStreamsQueue replay', () => {
+describe('RedisStreamsQueue retryFailedJob', () => {
 	test('requires a replay identity from its namespace and preserves the supplied one', async () => {
 		const { client, key } = redisFixture();
 
@@ -134,16 +135,26 @@ describe('RedisStreamsQueue replay', () => {
 		cleanups.push(() => queue.close());
 
 		for (const invalid of ['', 'original-job-id']) {
-			await expect(queue.replay(job, { value: 1 }, invalid)).rejects.toThrow(
-				'Replay identity does not belong to this Streams namespace',
-			);
+			await expect(
+				queue.retryFailedJob(
+					job,
+					failedJobRecord({ job_name: 'test.redis.replay', job_id: invalid }),
+				),
+			).rejects.toThrow('Replay identity does not belong to this Streams namespace');
 		}
 
 		expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
 
 		const identity = `${streamQueueKey(key)}/${crypto.randomUUID()}`;
 
-		await queue.replay(job, { value: 2 }, identity);
+		await queue.retryFailedJob(
+			job,
+			failedJobRecord({
+				job_name: 'test.redis.replay',
+				job_id: identity,
+				payload: { value: 2 },
+			}),
+		);
 		const entries = (await client.send('XRANGE', [streamQueueKey(key), '-', '+'])) as Array<
 			[string, string[]]
 		>;

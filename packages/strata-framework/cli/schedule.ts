@@ -1,7 +1,7 @@
 import type { OwnedScheduledRuns } from '#bootstrap/schedule';
 import { resolveShutdownTimeoutMs, resolveSupervisorPid } from '#core/lifecycle/gracefulShutdown';
 import { nextScheduleRun } from '#core/scheduler/osCron';
-import { runDueScheduledTasks, type Schedule, schedulerFailures } from '#core/scheduler/schedule';
+import { runDueScheduledTasks, type Schedule, SchedulerRunError } from '#core/scheduler/schedule';
 
 import { type LongCommandProcess, runLongCommand, stopApplication } from './longCommand';
 import { bootCommand } from './projectCommands.ts';
@@ -108,9 +108,9 @@ function createScheduleRunCommand(
 				try {
 					await run(stopping);
 				} catch (error) {
-					const diagnostics = schedulerFailures(error);
+					if (error instanceof SchedulerRunError) {
+						const { diagnostics } = error;
 
-					if (diagnostics) {
 						console.error(JSON.stringify({ message: 'Scheduled tasks failed', diagnostics }));
 					}
 

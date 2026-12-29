@@ -11,6 +11,7 @@ import { RedisStreamsQueue } from '#core/queue/redisStreams';
 
 import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
 import { runWithWorkspace } from '../../src/core/workspace/workspaceContext';
+import { failedJobRecord } from '../helpers/failedJobRecord';
 
 const redisUrl = `${process.env.REDIS_URL ?? 'redis://redis:6379'}/15`;
 
@@ -40,14 +41,6 @@ test('tracking a job names an otherwise unregistered job instance', () => {
 	expect(registry.resolveName(job)).toBeUndefined();
 	expect(registry.track('orders.ship', job)).toBe(job);
 	expect(registry.resolveName(job)).toBe('orders.ship');
-});
-
-test('the production factory rejects an unknown driver name', () => {
-	const registry = new JobRegistry();
-
-	expect(() => createProductionQueue('async' as never, { failedJobs, registry })).toThrow(
-		'QUEUE_DRIVER must be sync or redis.',
-	);
 });
 
 test('the redis driver requires a redis url', () => {
@@ -118,7 +111,7 @@ test('workspace job identity is bound to the payload at Redis admission and reta
 
 	try {
 		await runWithWorkspace({ id: 9, slug: 'nine' }, async () => {
-			await queue.capabilities.dispatcher.dispatch(job, { id: 5 });
+			await queue.dispatch(job, { id: 5 });
 			await queue.dispatch(job, { id: 6 });
 		});
 		await queue.dispatch(job, { id: 7 });
@@ -133,8 +126,16 @@ test('workspace job identity is bound to the payload at Redis admission and reta
 		expect(handoff.verify(messages[1]).workspace?.id).toBe(9);
 		expect(handoff.verify(messages[2]).workspace).toBeUndefined();
 		expect(() => handoff.verify({ ...messages[0], payload: { id: 99 } })).toThrow('handoff');
-		await runWithWorkspace({ id: 3, slug: 'three' }, async () =>
-			queue.replay(job, { id: 5 }, messages[0].jobId, { handoff: messages[0].handoff }),
+		await runWithWorkspace({ id: 3, slug: 'three' }, () =>
+			queue.retryFailedJob(
+				job,
+				failedJobRecord({
+					job_name: 'orders.ship',
+					job_id: messages[0].jobId,
+					handoff: messages[0].handoff,
+					payload: { id: 5 },
+				}),
+			),
 		);
 		const [[, last]] = await client.send('XREVRANGE', [key, '+', '-', 'COUNT', '1']);
 

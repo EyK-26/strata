@@ -19,7 +19,7 @@ function assertConsumerSurface(container: ServiceContainer) {
 	// @ts-expect-error Dispatch consumers do not own queue shutdown.
 	container.resolve(QUEUE_TOKEN).close();
 	// @ts-expect-error Dispatch consumers do not own failed-job replay.
-	container.resolve(QUEUE_TOKEN).replay(new ExampleJob(), {}, 'id');
+	container.resolve(QUEUE_TOKEN).retryFailedJob;
 	// @ts-expect-error Policy consumers do not own policy registration.
 	container.resolve(CORE_POLICY_GATE_TOKEN).register('example', new Policy());
 }

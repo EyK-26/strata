@@ -5,16 +5,10 @@ import {
 } from '../runtime/redisCommandChannel';
 import { currentTraceparent } from '../tracing/traceContext';
 
-import type {
-	ApplicationQueue,
-	FailedJobReplayer,
-	Job,
-	QueueCapabilities,
-	QueueDispatchOptions,
-} from './index';
+import type { ApplicationQueue, Job, QueueDispatchOptions } from './index';
 import { serializeQueueJobEnvelope } from './jobEnvelope';
 import type { JobRegistry } from './jobRegistry';
-import { DEFAULT_QUEUE_COMMAND_TIMEOUT_MS, readQueueCommandTimeoutMs } from './queueConfig';
+import { DEFAULT_QUEUE_COMMAND_TIMEOUT_MS } from './queueConfig';
 import { snapshotQueuePayload } from './queuePayload';
 import { queueRedisDeadline } from './redisCodes';
 import {
@@ -25,22 +19,17 @@ import {
 } from './redisQueueKeys';
 import type { FailedJobRecord } from './types';
 
-class RedisStreamsQueue implements ApplicationQueue, FailedJobReplayer {
-	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
+class RedisStreamsQueue implements ApplicationQueue {
+	readonly driver = 'redis';
 	private readonly channel: RedisCommandChannel;
 	constructor(
 		redisUrl: string,
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 		private readonly defer?: (work: () => Promise<void>) => boolean,
-		commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
+		timeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 		private readonly captureIdentity?: import('./queueHandoff').CaptureQueueIdentity,
 	) {
-		this.queueKeys = Object.freeze([...queueKeys]);
-		const timeoutMs = readQueueCommandTimeoutMs({
-			QUEUE_COMMAND_TIMEOUT_MS: String(commandTimeoutMs),
-		});
-
 		this.channel = createRedisCommandChannel({
 			redisUrl,
 			timeoutMs,
@@ -52,11 +41,6 @@ class RedisStreamsQueue implements ApplicationQueue, FailedJobReplayer {
 					{ code: queueRedisDeadline },
 				),
 			closedError: () => new Error('Redis Streams queue is closed.'),
-		});
-		this.capabilities = Object.freeze({
-			driver: 'redis',
-			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
-			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
 		});
 	}
 	close(): void {
@@ -76,12 +60,17 @@ class RedisStreamsQueue implements ApplicationQueue, FailedJobReplayer {
 	): Promise<void> {
 		await this.admit(job, payload, undefined, options?.handoff, options?.immediate !== true);
 	}
-	async replay<TPayload extends object>(
+	/** A failed job is replayed under its recorded logical ID. */
+	async retryFailedJob<TPayload extends object>(
 		job: Job<TPayload>,
-		payload: TPayload,
-		jobId: string,
-		options?: QueueDispatchOptions,
-	): Promise<void> {
+		record: FailedJobRecord,
+	): Promise<boolean> {
+		if (this.registry.resolveName(job) !== record.job_name) {
+			throw new Error('Replay job does not match the failed-job record.');
+		}
+
+		const jobId = record.job_id;
+
 		const prefix = this.queueKeys.find((key) => jobId.startsWith(`${streamQueueKey(key)}/`));
 
 		if (
@@ -93,23 +82,10 @@ class RedisStreamsQueue implements ApplicationQueue, FailedJobReplayer {
 			throw new Error('Replay identity does not belong to this Streams namespace');
 		}
 
-		await this.admit(job, payload, jobId, options?.handoff);
-	}
-	/** A failed job is replayed under its recorded logical ID. */
-	async retryFailedJob<TPayload extends object>(
-		job: Job<TPayload>,
-		record: FailedJobRecord,
-	): Promise<boolean> {
-		if (this.registry.resolveName(job) !== record.job_name) {
-			throw new Error('Replay job does not match the failed-job record.');
-		}
-
 		// A record's payload is checked again on admission, like every dispatched payload.
 		const recorded: Job = job;
 
-		const options = record.handoff == null ? undefined : { handoff: record.handoff };
-
-		await this.replay(recorded, record.payload, record.job_id, options);
+		await this.admit(recorded, record.payload, jobId, record.handoff ?? undefined);
 
 		return true;
 	}

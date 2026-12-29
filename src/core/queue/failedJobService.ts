@@ -1,27 +1,9 @@
 import { RecordNotFoundError } from '../database/errors';
 import type { DatabaseSession } from '../database/session';
+import { storableText } from '../database/storableText';
 
 import { failedJobTable } from './failedJobTable';
-import type { FailedJobId, FailedJobRecord } from './types';
-
-/** Reject rounded numeric inputs while accepting the complete positive PostgreSQL BIGINT range. */
-function assertFailedJobId(id: unknown): asserts id is FailedJobId {
-	if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-		return;
-	}
-
-	if (
-		typeof id === 'string' &&
-		/^[1-9]\d{0,18}$/u.test(id) &&
-		BigInt(id) <= 9_223_372_036_854_775_807n
-	) {
-		return;
-	}
-
-	throw new TypeError(
-		'Failed job id must be a positive safe integer or PostgreSQL bigint decimal string.',
-	);
-}
+import type { FailedJobRecord } from './types';
 
 const reasons = {
 	workspace: 'Workspace resolution failed',
@@ -63,7 +45,7 @@ class FailedJobService {
 			...(input.handoff === undefined ? {} : { handoff: input.handoff }),
 			...(input.deliveryKey === undefined ? {} : { delivery_key: input.deliveryKey }),
 			payload: input.payload,
-			exception: input.exception,
+			exception: storableText(input.exception),
 			failed_at: new Date(),
 		};
 
@@ -84,19 +66,17 @@ class FailedJobService {
 
 	/** Refresh an inline retry's recovery record without replacing its row identity or payload. */
 	async recordRetryFailure(
-		id: FailedJobRecord['id'],
+		id: number,
 		input: Parameters<FailedJobService['recordFailure']>[0],
 	): Promise<FailedJobRecord> {
-		assertFailedJobId(id);
-
 		const record = await this.database.table(failedJobTable).updateById(id, {
 			job_id: input.jobId,
-			exception: input.exception,
+			exception: storableText(input.exception),
 			failed_at: new Date(),
 		});
 
 		if (!record) {
-			throw new RecordNotFoundError(`failed_job ${String(id)} was not found.`);
+			throw new RecordNotFoundError(`failed_job ${id} was not found.`);
 		}
 
 		return record;
@@ -111,8 +91,8 @@ class FailedJobService {
 	}
 
 	/** The id of the newest record, to end a walk over those that exist now. */
-	async newestId(): Promise<FailedJobId | undefined> {
-		const [row] = await this.database.execute<{ id: FailedJobId | null }>({
+	async newestId(): Promise<number | undefined> {
+		const [row] = await this.database.execute<{ id: number | null }>({
 			text: 'SELECT max(id) AS id FROM failed_job',
 			params: [],
 		});
@@ -121,8 +101,8 @@ class FailedJobService {
 	}
 
 	/** The next hundred ids after `after` up to `through`, oldest first. */
-	async idsAfter(after: FailedJobId, through: FailedJobId): Promise<FailedJobId[]> {
-		const rows = await this.database.execute<{ id: FailedJobId }>({
+	async idsAfter(after: number, through: number): Promise<number[]> {
+		const rows = await this.database.execute<{ id: number }>({
 			text: 'SELECT id FROM failed_job WHERE id > $1 AND id <= $2 ORDER BY id LIMIT 100',
 			params: [after, through],
 		});
@@ -132,10 +112,8 @@ class FailedJobService {
 
 	/** Look up diagnostic fields without reading the recovery payload or handoff. */
 	async findFailure(
-		id: FailedJobId,
+		id: number,
 	): Promise<Pick<FailedJobRecord, 'id' | 'job_name' | 'job_id' | 'failed_at' | 'exception'>> {
-		assertFailedJobId(id);
-
 		const [record] = await this.database
 			.table(failedJobTable)
 			.where({ id })
@@ -150,14 +128,12 @@ class FailedJobService {
 
 	/** Delete only after admission succeeds; false retains a failed inline replay's record. */
 	async retry(
-		id: FailedJobId,
+		id: number,
 		enqueue: (record: FailedJobRecord) => Promise<void> | Promise<boolean>,
 	): Promise<FailedJobRecord> {
 		if (typeof enqueue !== 'function') {
 			throw new Error('Failed-job retry requires an admission callback.');
 		}
-
-		assertFailedJobId(id);
 
 		const failedJob = await this.database.table(failedJobTable).findById(id);
 
@@ -172,9 +148,7 @@ class FailedJobService {
 		return failedJob;
 	}
 
-	async delete(id: FailedJobId): Promise<void> {
-		assertFailedJobId(id);
-
+	async delete(id: number): Promise<void> {
 		const deleted = await this.database.table(failedJobTable).deleteById(id);
 
 		if (!deleted) {
@@ -189,5 +163,5 @@ class FailedJobService {
 }
 
 export type { FailureStage };
-export { assertFailedJobId, FailedJobService, failedJobReason, reasons as jobFailureReasons };
+export { FailedJobService, failedJobReason, reasons as jobFailureReasons };
 export default FailedJobService;

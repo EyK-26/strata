@@ -5,34 +5,19 @@ type TaskDiagnostic = {
 	codes: string[];
 };
 
-const reports = new WeakMap<Error, TaskDiagnostic[]>();
-
-function schedulerFailures(error: unknown): readonly TaskDiagnostic[] | undefined {
-	return Error.isError(error) ? reports.get(error) : undefined;
-}
-
-function failedSchedule(
-	errors: unknown[],
-	names: string[],
-	diagnostics: TaskDiagnostic[],
-): SchedulerRunError {
-	const error = new SchedulerRunError(errors, names);
-
-	reports.set(error, diagnostics);
-
-	return error;
-}
-
 /** One task name per original error, including secondary release failures. */
 class SchedulerRunError extends AggregateError {
 	declare readonly failedTasks: readonly string[];
-	constructor(errors: unknown[], names: string[]) {
+	/** What `schedule:run` prints of each failure. Not enumerable, like the names. */
+	declare readonly diagnostics: readonly TaskDiagnostic[];
+	constructor(errors: unknown[], names: string[], diagnostics: TaskDiagnostic[]) {
 		super(errors, `Scheduled tasks failed: ${[...new Set(names)].join(', ')}.`);
-		const failedTasks = Object.freeze(names);
-
-		Object.defineProperty(this, 'failedTasks', { value: failedTasks });
+		Object.defineProperties(this, {
+			failedTasks: { value: Object.freeze(names) },
+			diagnostics: { value: Object.freeze(diagnostics) },
+		});
 	}
 }
 
 export type { TaskDiagnostic };
-export { SchedulerRunError, schedulerFailures, failedSchedule };
+export { SchedulerRunError };

@@ -4,6 +4,8 @@ import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import { createApplication } from '#core/runtime/application';
 
+import { FAILED_JOB_STATEMENT } from '../../src/core/database/migrations/frameworkSchema';
+
 import {
 	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
@@ -38,13 +40,7 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 			work: (database: import('#core/database/session').DatabaseSession) => T | Promise<T>,
 		) => owner.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
 
-		await run((db) =>
-			db.execute({
-				// The shape of fixture migration 0008.
-				text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT NOT NULL,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-				params: [],
-			}),
-		);
+		await run((db) => db.execute({ text: FAILED_JOB_STATEMENT, params: [] }));
 		const invoke: import('#core/queue/queueServices').QueueInvocation = (envelope, work, options) =>
 			owner.run(
 				envelope,

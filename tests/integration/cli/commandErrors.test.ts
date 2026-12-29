@@ -3,6 +3,10 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import { serializeQueueJobEnvelope } from '#core/queue/jobEnvelope';
+import { streamDeadLetterKey } from '#core/queue/redisStreamsProtocol';
+
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
@@ -155,6 +159,45 @@ test('a worker whose Redis user may not run scripts says that a right is missing
 		});
 	} finally {
 		await redis.send('ACL', ['DELUSER', user]);
+		redis.close();
+	}
+});
+
+test('a recovery whose records are refused names the missing grant and keeps the messages', async () => {
+	const redis = new RedisClient(app.env.REDIS_URL);
+
+	const key = streamDeadLetterKey(`${app.env.APP_KEY_PREFIX}:queue:default`);
+
+	try {
+		for (const sourceId of ['1-0', '2-0']) {
+			await redis.send('XADD', [
+				key,
+				'*',
+				'sourceId',
+				sourceId,
+				'payload',
+				serializeQueueJobEnvelope({
+					name: InvalidateCacheTagsJob.jobName,
+					jobId: crypto.randomUUID(),
+					attempts: 0,
+					payload: { tags: ['orders'] },
+				}),
+				'reason',
+				'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
+			]);
+		}
+
+		await withFailedJobRead(async () => {
+			const stderr = await failing(['queue:recover-quarantined', '--force']);
+
+			expect(stderr).toStartWith(
+				`2 quarantined message(s) could not be recorded as failed jobs.\nPostgreSQL permission denied for table failed_job (SQLSTATE 42501): the login "${app.roles.operations}" (OPERATIONS_DATABASE_URL) lacks a required privilege. Grant it as described in `,
+			);
+			expect(stderr).toContain(HINT);
+		});
+		expect(await redis.send('XLEN', [key])).toBe(2);
+	} finally {
+		await redis.del(key);
 		redis.close();
 	}
 });

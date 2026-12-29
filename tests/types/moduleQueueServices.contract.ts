@@ -39,7 +39,7 @@ export function moduleQueueServicesContract(context: { services: ModuleServices 
 	// @ts-expect-error Dispatch consumers do not own queue shutdown.
 	context.services.queue.close();
 	// @ts-expect-error Replay belongs to deliberate command recovery, never controllers.
-	context.services.queue.replay(new SendReceipt(), { orderId: 7 }, 'stored-id');
+	context.services.queue.retryFailedJob;
 	// @ts-expect-error Composition owns the selected service, not controllers.
 	context.services.queue = queue;
 }

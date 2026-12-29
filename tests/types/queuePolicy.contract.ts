@@ -3,7 +3,6 @@ import {
 	type QueueConfig,
 	type QueueRetryPolicy,
 	resolveQueueConfig,
-	snapshotQueueRetryPolicy,
 } from '#core/queue/queueConfig';
 
 export function queuePolicyContract(): QueueRetryPolicy {
@@ -13,9 +12,9 @@ export function queuePolicyContract(): QueueRetryPolicy {
 		QUEUE_BACKOFF_MS: '0',
 	});
 
-	const policy: QueueRetryPolicy = snapshotQueueRetryPolicy(configuration);
+	const policy: QueueRetryPolicy = configuration;
 
-	// @ts-expect-error Captured retry policies cannot be mutated by consumers.
+	// @ts-expect-error A resolved retry policy cannot be changed.
 	policy.maxAttempts = 1;
 
 	return policy;

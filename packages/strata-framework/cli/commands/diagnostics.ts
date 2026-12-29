@@ -70,13 +70,13 @@ function redisSnapshot(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot
 
 	const { queueKeys } = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: app.config.appKeyPrefix });
 
-	return readSnapshot(redisUrl, { queueKeys });
+	return readSnapshot({ redisUrl, queueKeys });
 }
 
 async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
 	const failed = await app.queueServices.countForMetrics();
 
-	if (app.queueCapabilities.driver !== 'redis') {
+	if (app.queueTransport.driver !== 'redis') {
 		return { failed, transport: 'inline', unfinished: 0 };
 	}
 
@@ -344,7 +344,7 @@ async function checkRunning(
 			project,
 			environment,
 			tables,
-			app.queueCapabilities.driver === 'redis' ? () => redisSnapshot(app, readSnapshot) : undefined,
+			app.queueTransport.driver === 'redis' ? () => redisSnapshot(app, readSnapshot) : undefined,
 		);
 	} catch (error) {
 		report = {

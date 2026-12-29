@@ -6,6 +6,7 @@ import type { ServiceDeclaration } from '#core/contracts/services';
 import type { DatabaseSession } from '#core/database/session';
 import { type ApplicationThrottles, validateThrottles } from '#core/http/throttleMiddleware';
 import type { MailDriver } from '#core/mail/mailer';
+import type { SampleOptions } from '#core/metrics/sampleCollector';
 import type { DatabaseNotificationStore, NotificationChannels } from '#core/notifications/types';
 import { findApplicationRoot } from '#core/runtime/appEnv';
 import type { AuthEventLogger } from '#core/security/securityEvents';
@@ -18,7 +19,6 @@ import type { AppModule } from '../contracts';
 import { importApplicationFile, type RegisteredDeclarations } from '../discovery';
 import type { IntegrationSelection } from '../integrations/compose';
 import type { LanguageSetting } from '../language';
-import type { MetricsRoutesOptions } from '../metricsRoutes';
 import type { ApplicationHttpExtensions } from '../persistenceContracts';
 import { readDefinition } from '../router/define';
 
@@ -52,9 +52,10 @@ export interface ApplicationWorkspaces {
 
 /** What `metrics` collects beside HTTP; the application supplies the read-only session. */
 type ApplicationMetrics = {
-	readonly queue?: MetricsRoutesOptions['queue'];
-	readonly outbox?: Omit<NonNullable<MetricsRoutesOptions['outbox']>, 'observeReadOnly'>;
-	readonly failedJobs?: Omit<NonNullable<MetricsRoutesOptions['failedJobs']>, 'observeReadOnly'>;
+	/** The jobs waiting in the application's Redis queue; the `sync` driver keeps none. */
+	readonly queue?: boolean;
+	readonly outbox?: Omit<SampleOptions, 'observeReadOnly'>;
+	readonly failedJobs?: Omit<SampleOptions, 'observeReadOnly'>;
 };
 
 export interface ApplicationInput extends ApplicationDriverFactories, IntegrationSelection {

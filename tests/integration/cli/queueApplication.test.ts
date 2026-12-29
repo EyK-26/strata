@@ -5,7 +5,6 @@ import { listen, RedisClient, SQL } from 'bun';
 import type { AppModule } from '#bootstrap/contracts';
 import { defineJob } from '#bootstrap/jobs';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
-import { FAILED_JOB_SERVICE_TOKEN } from '#core/contracts/serviceTokens';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
 import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
@@ -404,7 +403,6 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		expect(() => DB.table(effects)).toThrow('active model scope');
 		expect(app.worker).toBeUndefined();
 		expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
-		expect(app.queueServices).toBe(app.context.container.resolve(FAILED_JOB_SERVICE_TOKEN));
 		await schema(database);
 		await app.context.invoke({ kind: 'command' }, async () => {
 			expect(await DB.table(effects).count()).toBe(0);
@@ -569,15 +567,14 @@ redisTest(
 				expect(failed.exception).toContain('record-run failure sentinel');
 				expect(failed.payload).toEqual({ id: 2, fail: true });
 				expect(failed.job_id.startsWith(`${prefix}:queue:default:stream/`)).toBe(true);
-				const replayer = app.queueCapabilities.failedJobs;
-
-				if (!replayer) {
-					throw new Error('Actual Streams queue lacks failed-job replay');
-				}
+				const { queueTransport } = app;
 
 				await app.queueServices.retry(failed.id, async (row) => {
 					expect(row.job_id).toBe(failed.job_id);
-					await replayer.retryFailedJob(new RecordRunJob(), { ...row, payload: { id: 2 } });
+					await queueTransport.retryFailedJob(new RecordRunJob(), {
+						...row,
+						payload: { id: 2 },
+					});
 				});
 				expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
 				expect(await app.queueServices.listRecent()).toEqual([]);

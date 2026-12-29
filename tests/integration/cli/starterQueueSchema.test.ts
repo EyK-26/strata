@@ -23,13 +23,13 @@ async function failedJobSchema(): Promise<string> {
 	return statement;
 }
 
-test('generated queue schema declares nullable text handoff alongside its JSONB payload', async () => {
+test('generated queue schema declares nullable text handoff alongside its JSON payload', async () => {
 	const statement = await failedJobSchema();
 
 	expect(statement).toMatch(/\n\s+job_id TEXT NOT NULL,\n/);
 	expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
 	expect(statement).not.toMatch(/handoff TEXT NOT NULL/);
-	expect(statement).toContain('payload JSONB NOT NULL');
+	expect(statement).toContain('payload JSON NOT NULL');
 	expect(statement).toContain('delivery_key TEXT UNIQUE');
 });
 

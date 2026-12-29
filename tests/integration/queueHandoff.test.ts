@@ -299,11 +299,11 @@ describe('authenticated queue identity handoff', () => {
 				}),
 			);
 			fail = false;
-			await services.retry(stored.id, (record) =>
-				queue.replay(job, record.payload, defined(record.job_id), {
-					handoff: defined(record.handoff),
-				}),
-			);
+			await services.retry(stored.id, (record) => {
+				expect(record.handoff).toBe(stored.handoff);
+
+				return queue.retryFailedJob(job, record);
+			});
 			expect(ids[0]).toBe(ids[1]);
 			expect(await services.listRecent()).toEqual([]);
 			const attempts = seen.filter((entry) => entry.kind === 'job');
