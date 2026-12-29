@@ -1,23 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AbilityChecker } from '#core/auth/abilityChecker';
-import { type AuthUser, runWithAuthUser } from '#core/auth/authContext';
-import { absentAuth, AuthManager } from '#core/auth/guard';
-import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { passwordConfirmOptionsFromEnvironment } from '#core/auth/passwordConfirmCookie';
-import { PolicyGate } from '#core/auth/policy';
 import { ForbiddenError } from '#core/errors/http';
-import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import { createFlashCookie } from '#core/http/flashSession';
 import { composeMiddleware, type Middleware } from '#core/http/middleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
-import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
-import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
-import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
 
 import { bodyLimit } from '../helpers/bodyLimit';
 import { csrfProtection } from '../helpers/csrf';
@@ -195,26 +187,6 @@ describe('composeMiddleware holes', () => {
 });
 
 describe('requireAbilityMiddleware error paths', () => {
-	const denying: AbilityChecker = {
-		tokenCan: () => false,
-		requireAbility() {
-			throw new ForbiddenError('Token ability required.');
-		},
-	};
-
-	test('browser requests rethrow denials for the HTML error page when views are enabled', async () => {
-		const middleware = createRequireAbilityMiddleware(denying, true)('projects:delete');
-
-		await expect(
-			runWithAuthUser({ isActive: true, authVersion: 0, id: 1 }, () =>
-				middleware(
-					new Request('http://example.test/projects/1', { headers: { accept: 'text/html' } }),
-					async () => new Response('must not run'),
-				),
-			),
-		).rejects.toThrow(new ForbiddenError('Token ability required.'));
-	});
-
 	test('non-authorization checker failures propagate unchanged', async () => {
 		const failure = new Error('ability catalog offline');
 
@@ -225,11 +197,11 @@ describe('requireAbilityMiddleware error paths', () => {
 					throw failure;
 				},
 			},
-			false,
-		)('projects:delete');
+			'projects:delete',
+		);
 
 		await expect(
-			runWithAuthUser({ isActive: true, authVersion: 0, id: 1 }, () =>
+			runWithAuthContext({ isActive: true, authVersion: 0, id: 1 }, null, () =>
 				middleware(
 					new Request('http://example.test/api/projects/1'),
 					async () => new Response('must not run'),
@@ -239,15 +211,16 @@ describe('requireAbilityMiddleware error paths', () => {
 	});
 });
 
-describe('requirePasswordConfirmMiddleware guests', () => {
+describe('requirePasswordConfirmMiddleware', () => {
 	test('uses the configured safe fallback after a non-GET request', async () => {
 		const options = {
 			...passwordConfirmOptionsFromEnvironment(process.env),
 			fallbackPath: '/account/mfa',
 		};
 
-		const response = await runWithAuthUser(
+		const response = await runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 1, role: 'member' },
+			null,
 			() =>
 				createRequirePasswordConfirmMiddleware(options)(
 					new Request('http://example.test/account/mfa', { method: 'POST' }),
@@ -258,8 +231,9 @@ describe('requirePasswordConfirmMiddleware guests', () => {
 		expect(response.status).toBe(302);
 		expect(response.headers.get('location')).toBe('/confirm-password?redirect=%2Faccount%2Fmfa');
 
-		const unsafe = await runWithAuthUser(
+		const unsafe = await runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 1, role: 'member' },
+			null,
 			() =>
 				createRequirePasswordConfirmMiddleware({ ...options, fallbackPath: '//example.net' })(
 					new Request('http://example.test/account/mfa', { method: 'POST' }),
@@ -268,93 +242,5 @@ describe('requirePasswordConfirmMiddleware guests', () => {
 		);
 
 		expect(unsafe.headers.get('location')).toBe('/confirm-password?redirect=%2F');
-	});
-
-	test('redirects unauthenticated browser requests to the login page', async () => {
-		const response = await runWithAuthUser(null, () =>
-			createRequirePasswordConfirmMiddleware(passwordConfirmOptionsFromEnvironment(process.env))(
-				new Request('http://example.test/settings/security', {
-					headers: { accept: 'text/html' },
-				}),
-				async () => new Response('must not run'),
-			),
-		);
-
-		expect(response.status).toBe(302);
-		expect(response.headers.get('location')).toBe('/login?redirect=%2Fsettings%2Fsecurity');
-	});
-});
-
-describe('every admission refusal of a JSON client', () => {
-	const auth = new AuthManager({ authenticate: () => absentAuth });
-
-	const member = { id: 4, role: 'member', isActive: true, authVersion: 0 };
-
-	const intended = intendedUrlCookieOptionsFromEnvironment(process.env);
-
-	const refusals: [string, Middleware, AuthUser | null, number, string, string][] = [
-		['sign-in', createRequireAuthMiddleware(auth), null, 401, 'Unauthorized', 'unauthorized'],
-		[
-			'policy',
-			createAuthorizeMiddleware(new PolicyGate(), auth, 'fixture', 'view'),
-			member,
-			403,
-			'Forbidden',
-			'forbidden',
-		],
-		[
-			'global administrator',
-			createRequireGlobalAdminMiddleware(),
-			member,
-			403,
-			'Platform admin access required.',
-			'forbidden',
-		],
-		[
-			'verified address',
-			createRequireVerifiedMiddleware(auth, true, intended),
-			member,
-			403,
-			'Your email address is not verified.',
-			'email_unverified',
-		],
-	];
-
-	test.each(refusals)(
-		'%s: names the reason, is not stored and stops the request',
-		async (_name, middleware, user, status, error, code) => {
-			let handled = false;
-
-			const handle = () =>
-				middleware(
-					new Request('https://app.example.test/private', {
-						headers: { accept: 'application/json' },
-					}),
-					async () => {
-						handled = true;
-
-						return new Response('must not run');
-					},
-				);
-
-			const response = await (user ? runWithAuthUser(user, handle) : handle());
-
-			expect(response.status).toBe(status);
-			expect(await response.json()).toEqual({ error, code });
-			expect(response.headers.get('cache-control')).toBe('no-store');
-			expect(handled).toBe(false);
-		},
-	);
-
-	test('an admitted request takes no cache policy from the admission', async () => {
-		const response = await runWithAuthUser({ ...member, role: 'admin' }, () =>
-			createRequireGlobalAdminMiddleware()(
-				new Request('https://app.example.test/private'),
-				async () => new Response('admitted'),
-			),
-		);
-
-		expect(response.status).toBe(200);
-		expect(response.headers.get('cache-control')).toBeNull();
 	});
 });

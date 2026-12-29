@@ -8,7 +8,7 @@ import {
 	runWithRequestMeta,
 } from '../http/requestMetaContext';
 
-import { appLogger, Logger, type LogWriter, runWithLogger } from './logger';
+import { Logger, type LogWriter, runWithLogger } from './logger';
 
 const methods = new Set([
 	'GET',
@@ -25,7 +25,7 @@ const methods = new Set([
 // Claim the transport receipt so it does not fall back to another writer.
 const skipLog = () => {};
 
-function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middleware {
+function createRequestLoggingMiddleware(logger: LogWriter): Middleware {
 	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
 

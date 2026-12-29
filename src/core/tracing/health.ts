@@ -4,8 +4,6 @@ import type { SpanExporter } from '@opentelemetry/sdk-trace';
 import { requireTelemetry } from './packages';
 
 interface TracingMetricsSnapshot {
-	enabled: boolean;
-	exporterConfigured: boolean;
 	active: boolean;
 	queueSize: number | null;
 	queueCapacity: number | null;
@@ -31,10 +29,8 @@ function observeExportDeadline(state: TracingMetricsSnapshot, timeoutMillis: num
 }
 
 /** A fixed projection of SDK self-observations, not a general metric registry. */
-function createTracingHealth(enabled: boolean, exporterConfigured: boolean, timeoutMillis: number) {
+function createTracingHealth(timeoutMillis: number) {
 	const state: TracingMetricsSnapshot = {
-		enabled,
-		exporterConfigured,
 		active: true,
 		queueSize: null,
 		queueCapacity: null,
@@ -186,15 +182,11 @@ function createTracingHealth(enabled: boolean, exporterConfigured: boolean, time
 }
 
 function renderTracingMetrics(snapshot: TracingMetricsSnapshot): string {
-	for (const key of ['enabled', 'exporterConfigured', 'active'] as const) {
-		if (typeof snapshot[key] !== 'boolean') {
-			throw new TypeError('Invalid tracing metrics.');
-		}
+	if (typeof snapshot.active !== 'boolean') {
+		throw new TypeError('Invalid tracing metrics.');
 	}
 
 	const values = {
-		strata_tracing_enabled: Number(snapshot.enabled),
-		strata_tracing_exporter_configured: Number(snapshot.exporterConfigured),
 		strata_tracing_active: Number(snapshot.active),
 		strata_tracing_queue_size: snapshot.queueSize,
 		strata_tracing_queue_capacity: snapshot.queueCapacity,

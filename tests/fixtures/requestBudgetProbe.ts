@@ -6,7 +6,6 @@ import { heapStats } from 'bun:jsc';
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { defineRoutes, get, post } from '#bootstrap/routes';
@@ -27,6 +26,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
+import { bindHttpOptions } from '../helpers/httpOptions';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
@@ -63,7 +63,7 @@ config.appUrl = 'https://probe.example';
 container.set(APPLICATION_SETTINGS, config);
 container.set(LOGGER_TOKEN, logger);
 container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
-container.set(HTTP_PERSISTENCE_OPTIONS, {
+bindHttpOptions(container, {
 	// Only the signed-in workload presents a credential, so only it reaches this.
 	metadata: Object.assign(
 		() => ({

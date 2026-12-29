@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { runWithWorkspace } from '#core/workspace/workspaceContext';
@@ -213,8 +213,9 @@ describe('bounded middleware admission', () => {
 			routeTemplate = '/items/:id',
 		) =>
 			runWithWorkspace({ id, slug: 'workspace' }, () =>
-				runWithAuthUser(
+				runWithAuthContext(
 					{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: token },
+					null,
 					() =>
 						runWithRequestMeta({ ipAddress: null, userAgent: null, routeTemplate }, () =>
 							middleware(
@@ -265,7 +266,7 @@ describe('bounded middleware admission', () => {
 		).toBe(503);
 	});
 
-	test('saturation shares an overflow bucket, invalid policies fail closed, disposal stays local', async () => {
+	test('saturation shares an overflow bucket, a quota of zero refuses, disposal stays local', async () => {
 		const first = createMemoryThrottleMiddleware({
 			maxAttempts: 1,
 			decaySeconds: 60,
@@ -283,8 +284,9 @@ describe('bounded middleware admission', () => {
 		const next = async () => new Response('ok');
 
 		const asUser = (id: number) =>
-			runWithAuthUser(
+			runWithAuthContext(
 				{ isActive: true, authVersion: 0, id, role: 'member' },
+				null,
 				async () => (await first(request, next)).status,
 			);
 
@@ -297,27 +299,15 @@ describe('bounded middleware admission', () => {
 		first.dispose();
 		expect((await second(request, next)).status).toBe(200);
 		second.dispose();
-		for (const [quotaPolicy, status] of [
-			[() => 0, 429],
-			[() => NaN, 503],
-			[
-				() => {
-					throw new Error('private');
-				},
-				503,
-			],
-		] as const) {
-			const policy = createMemoryThrottleMiddleware({
-				maxAttempts: 1,
-				decaySeconds: 60,
-				quotaPolicy,
-			});
 
-			const response = await policy(request, next);
+		const exhausted = createMemoryThrottleMiddleware({
+			maxAttempts: 1,
+			decaySeconds: 60,
+			quotaPolicy: () => 0,
+		});
 
-			expect(response.status).toBe(status);
-			policy.dispose();
-		}
+		expect((await exhausted(request, next)).status).toBe(429);
+		exhausted.dispose();
 
 		expect(() => createMemoryThrottleMiddleware({ maxAttempts: -1, decaySeconds: 60 })).toThrow(
 			'maxAttempts',

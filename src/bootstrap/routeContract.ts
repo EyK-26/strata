@@ -153,7 +153,7 @@ function queryValueSchema(schema: unknown): OpenApiSchema {
 function describeContract(
 	/** An opaque token identifies its user here. */
 	admitsTokens: boolean,
-	http: HttpPersistenceOptions | undefined,
+	{ csrf, features, invalidSessionCookie, workspaces }: HttpPersistenceOptions,
 	declared: HttpRouteContract | undefined,
 	/** Only a member of the workspace is admitted. */
 	member: boolean,
@@ -257,27 +257,25 @@ function describeContract(
 		);
 	}
 
-	const cookie = http?.invalidSessionCookie?.name;
+	const cookie = invalidSessionCookie?.name;
 
-	const csrf = http?.csrf?.token?.cookieName;
+	const csrfCookie = csrf?.token?.cookieName;
 
 	const accepts = (source: 'bearer' | 'basic' | 'session') =>
 		credentialSources === undefined || credentialSources.includes(source);
 
 	const credentials: RouteCredentials = {
-		bearer: accepts('bearer') && admitsTokens && http?.features?.tokenEnabled !== false,
-		basic: accepts('basic') && http?.features?.basicEnabled,
+		bearer: accepts('bearer') && admitsTokens && features.tokenEnabled,
+		basic: accepts('basic') && features.basicEnabled,
 		sessionCookies:
-			!accepts('session') || http?.features?.sessionEnabled === false || !cookie
-				? undefined
-				: cookieNames(cookie),
-		csrfCookies: csrf ? cookieNames(csrf) : undefined,
-		workspace: !http?.workspaces ? undefined : member ? 'required' : 'account',
+			accepts('session') && features.sessionEnabled && cookie ? cookieNames(cookie) : undefined,
+		csrfCookies: csrfCookie ? cookieNames(csrfCookie) : undefined,
+		workspace: !workspaces ? undefined : member ? 'required' : 'account',
 	};
 
 	const contract: RouteContract = immutableCopy({
 		...(Object.keys(openApi).length ? { openApi } : {}),
-		...(http ? { credentials } : {}),
+		credentials,
 	});
 
 	// Looked for in the copy, which has no cycles.

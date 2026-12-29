@@ -63,7 +63,12 @@ beforeAll(() => {
 	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, {
 		closed: false,
 		resolve: () => ({
-			async attempt() {
+			async attempt(_key, { scope }) {
+				// The routes beside the one under test count against the API limit.
+				if (scope !== 'route-throttle:notes') {
+					return 'allowed' as const;
+				}
+
 				steps.push('throttle');
 				passed.resolve();
 

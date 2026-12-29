@@ -31,19 +31,14 @@ import {
 	CORE_HTTP_THROTTLES_TOKEN,
 } from './config';
 import type { AppDependencies } from './contracts';
-import type { resolveHttpResponseSettings } from './httpResponseComposition';
-import type { resolveHttpResponsePolicy } from './httpResponsePolicy';
-
-type ResponsePolicy = ReturnType<typeof resolveHttpResponseSettings>['responsePolicy'];
+import type { HttpResponsePolicy } from './httpResponsePolicy';
 
 /** How the application's throttle store is opened: in Redis when the settings name one. */
 export function throttleStoreFactory(
 	container: AppDependencies['container'],
 	memory: Parameters<typeof createMemoryThrottleStore>[0],
 ): () => ThrottleStore {
-	const redisUrl = container.has(APPLICATION_SETTINGS)
-		? container.resolve(APPLICATION_SETTINGS).redisUrl.trim()
-		: '';
+	const redisUrl = container.resolve(APPLICATION_SETTINGS).redisUrl.trim();
 
 	return () =>
 		redisUrl ? createRedisThrottleStore({ redisUrl }) : createMemoryThrottleStore(memory);
@@ -51,22 +46,20 @@ export function throttleStoreFactory(
 
 export function createHttpThrottles(
 	container: AppDependencies['container'],
-	policy: ResponsePolicy,
+	policy: HttpResponsePolicy,
 ) {
-	/** A kernel without configuration has no API limit. */
-	const configured = container.has(APPLICATION_SETTINGS);
-
 	const apiPolicy = { maxAttempts: policy.rateLimitPerMinute, decaySeconds: 60 };
 
 	// A throttle misconfiguration fails here, at boot, not on the first request.
-	if (configured) {
-		assertThrottlePolicy(apiPolicy);
-		assertMemoryThrottleStoreOptions(policy.memoryThrottle);
-	}
+	assertThrottlePolicy(apiPolicy);
+	assertMemoryThrottleStoreOptions(policy.memoryThrottle);
+
+	/** One frozen snapshot of the application's own limits serves every route. */
+	const throttles: ApplicationThrottles = container.has(CORE_HTTP_THROTTLES_TOKEN)
+		? validateThrottles(container.resolve(CORE_HTTP_THROTTLES_TOKEN))
+		: {};
 
 	let shared: SharedThrottleStore | undefined;
-
-	let settings: ApplicationThrottles | undefined;
 
 	let apiLimit: ThrottleAdmission | undefined;
 
@@ -81,31 +74,20 @@ export function createHttpThrottles(
 	const counted = (limit: ThrottlePolicy) =>
 		createThrottleAdmission(store(), { ...limit, namespace: policy.namespace }, closed);
 
-	/** One validated, frozen snapshot of the application's settings serves every route. */
-	const declared = (): ApplicationThrottles => {
-		settings ??= container.has(CORE_HTTP_THROTTLES_TOKEN)
-			? validateThrottles(container.resolve(CORE_HTTP_THROTTLES_TOKEN))
-			: Object.freeze({});
+	/** Set up on the first request that needs it; while the store cannot open, requests are refused. */
+	const api: ThrottleAdmission = (request) => {
+		try {
+			apiLimit ??= counted({
+				...apiPolicy,
+				overflow: true,
+				quotaPolicy: throttles.api?.quota,
+			});
+		} catch {
+			return throttleUnavailableResponse();
+		}
 
-		return settings;
+		return apiLimit(request);
 	};
-
-	/** Set up on the first request that needs it; a failure refuses that request. */
-	const api: ThrottleAdmission | undefined = configured
-		? (request) => {
-				try {
-					apiLimit ??= counted({
-						...apiPolicy,
-						overflow: true,
-						quotaPolicy: declared().api?.quota,
-					});
-				} catch {
-					return throttleUnavailableResponse();
-				}
-
-				return apiLimit(request);
-			}
-		: undefined;
 
 	/** The registration limit of the account routes. */
 	const register = (): ThrottleAdmission =>
@@ -113,7 +95,7 @@ export function createHttpThrottles(
 
 	return Object.freeze({
 		/** The limit of every API route without one of its own. */
-		api: () => api,
+		api,
 
 		register,
 
@@ -122,8 +104,6 @@ export function createHttpThrottles(
 			if (name === 'register') {
 				return register();
 			}
-
-			const throttles = declared();
 
 			const setting = Object.hasOwn(throttles, name) ? throttles[name] : undefined;
 
@@ -160,10 +140,7 @@ export function createHttpThrottles(
  */
 export function applicationCredentialAdmission(
 	services: ServiceResolver,
-	policy: Pick<
-		ReturnType<typeof resolveHttpResponsePolicy>,
-		'loginRateLimit' | 'memoryThrottle' | 'namespace'
-	>,
+	policy: Pick<HttpResponsePolicy, 'loginRateLimit' | 'memoryThrottle' | 'namespace'>,
 ): CredentialAdmission {
 	assertThrottlePolicy(policy.loginRateLimit);
 

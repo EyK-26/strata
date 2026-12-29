@@ -1,11 +1,9 @@
-import { PrometheusRegistry } from '../metrics/prometheus';
+import type { PrometheusRegistry } from '../metrics/prometheus';
 
 import type { Middleware } from './middleware';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
 
-function createMetricsMiddleware(
-	registry: PrometheusRegistry = new PrometheusRegistry(),
-): Middleware {
+function createMetricsMiddleware(registry: PrometheusRegistry): Middleware {
 	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
 

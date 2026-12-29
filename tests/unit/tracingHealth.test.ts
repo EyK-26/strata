@@ -60,7 +60,7 @@ test('SDK queue self-observations report occupancy, overflow and draining withou
 });
 
 test('export callback deadline is distinct from a later success and duplicate callbacks', async () => {
-	const health = createTracingHealth(true, true, 10);
+	const health = createTracingHealth(10);
 
 	let acknowledge: Parameters<SpanExporter['export']>[1] = () => {};
 
@@ -178,48 +178,8 @@ test('authenticated opt-in scrapes observe existing runtime without exporting or
 	}
 });
 
-test('missing exporter and SDK-disabled configurations omit unavailable queue measurements', async () => {
-	const previous = {
-		endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
-		traces: process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
-		disabled: process.env.OTEL_SDK_DISABLED,
-	};
-
-	try {
-		delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
-		delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
-		const runtime = createTracingRuntime({ env: process.env });
-
-		expect(runtime.metrics().exporterConfigured).toBe(false);
-		expect(runtime.metrics().enabled).toBe(true);
-		expect(renderTracingMetrics(runtime.metrics())).not.toContain('strata_tracing_queue_size');
-		await runtime.shutdown();
-		process.env.OTEL_SDK_DISABLED = 'true';
-		const disabled = createTracingRuntime({
-			env: process.env,
-			exporter: new InMemorySpanExporter(),
-		});
-
-		expect(disabled.metrics().enabled).toBe(false);
-		expect(disabled.metrics().exporterConfigured).toBe(false);
-		await disabled.shutdown();
-	} finally {
-		for (const [name, value] of Object.entries({
-			OTEL_EXPORTER_OTLP_ENDPOINT: previous.endpoint,
-			OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: previous.traces,
-			OTEL_SDK_DISABLED: previous.disabled,
-		})) {
-			if (value === undefined) {
-				delete process.env[name];
-			} else {
-				process.env[name] = value;
-			}
-		}
-	}
-});
-
 test('projection ignores unknown SDK instruments, bounds callbacks and rejects invalid snapshots', () => {
-	const health = createTracingHealth(true, true, 10);
+	const health = createTracingHealth(10);
 
 	const meter = health.meterProvider.getMeter('sdk');
 
@@ -236,8 +196,8 @@ test('projection ignores unknown SDK instruments, bounds callbacks and rejects i
 	expect(health.snapshot().queueSize).toBeNull();
 	const valid = health.snapshot();
 
-	for (const enabled of ['true', null]) {
-		expect(() => renderTracingMetrics({ ...valid, enabled } as never)).toThrow(
+	for (const active of ['true', null]) {
+		expect(() => renderTracingMetrics({ ...valid, active } as never)).toThrow(
 			'Invalid tracing metrics',
 		);
 	}
@@ -254,9 +214,9 @@ test('SDK no-op meter remains untouched across multiple runtime projections', ()
 
 	const before = noop.createCounter;
 
-	const first = createTracingHealth(true, true, 10);
+	const first = createTracingHealth(10);
 
-	const second = createTracingHealth(true, true, 10);
+	const second = createTracingHealth(10);
 
 	first.meterProvider
 		.getMeter('sdk')

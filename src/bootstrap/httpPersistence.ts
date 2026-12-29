@@ -253,9 +253,12 @@ export interface RouteAdmission<T extends Request = Request> {
 	readonly verifiedWorkspace?: VerifiedWorkspaceResolver<T> | undefined;
 }
 
+/** The options that decide who a request is and where it works, not how it is answered. */
+type RequestPersistenceOptions = Omit<HttpPersistenceOptions, 'features' | 'responsePolicy'>;
+
 /** What every request of the application is identified with. */
 interface IdentificationSetup {
-	readonly options: HttpPersistenceOptions;
+	readonly options: RequestPersistenceOptions;
 	readonly invalidSessionCookie: HttpPersistenceOptions['invalidSessionCookie'];
 	readonly developmentHeaders: {
 		readonly production: boolean;
@@ -624,7 +627,7 @@ function enter<T extends Request>(
 
 export function createHttpPersistence(
 	invoke: PersistenceInvocation,
-	options: HttpPersistenceOptions,
+	options: RequestPersistenceOptions,
 ) {
 	if (typeof options.workspaces !== 'boolean') {
 		throw new TypeError('HTTP workspaces must be true or false.');

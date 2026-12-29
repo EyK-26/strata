@@ -1,4 +1,4 @@
-/** A process pays for OpenTelemetry only when it has a collector or a request to identify. */
+/** A process loads OpenTelemetry only for a collector; its requests have ids either way. */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,8 @@ interface Report {
 	readonly requested: readonly string[];
 	readonly successful: boolean;
 	readonly headers: Readonly<Record<string, string>>;
+	/** Whether `/metrics` reports the state of the exporter. */
+	readonly traced: boolean;
 }
 
 const COLLECTOR = { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1' };
@@ -70,6 +72,7 @@ beforeAll(async () => {
 				boot('command', 'command'),
 				boot('worker', 'worker'),
 				boot('server', 'http'),
+				boot('disabled server', 'http', { ...COLLECTOR, OTEL_SDK_DISABLED: 'true' }),
 			]);
 			await Promise.all([
 				boot('worker with a collector', 'worker', COLLECTOR),
@@ -83,19 +86,31 @@ beforeAll(async () => {
 
 describe('OpenTelemetry', () => {
 	test.each(['command', 'worker'])('a %s without a collector never loads it', (name) => {
-		expect(report(name)).toEqual({ booted: [], requested: [], successful: true, headers: {} });
+		expect(report(name)).toEqual({
+			booted: [],
+			requested: [],
+			successful: true,
+			headers: {},
+			traced: false,
+		});
 	});
 
-	test('a server without a collector loads it for its first request, whose answer has its ids', () => {
-		const { booted, requested, successful, headers } = report('server');
+	test.each(['server', 'disabled server', 'server with a collector'])(
+		'a %s answers with ids',
+		(name) => {
+			const { requested, successful, headers, traced } = report(name);
 
-		expect(booted).toEqual([]);
-		expect(requested).toContain('@opentelemetry/sdk-trace');
-		expect(successful).toBe(true);
-		expect(headers['x-trace-id']).toMatch(/^(?!0+$)[0-9a-f]{32}$/);
-		expect(headers['x-span-id']).toMatch(/^(?!0+$)[0-9a-f]{16}$/);
-		expect(headers.traceparent).toBe(`00-${headers['x-trace-id']}-${headers['x-span-id']}-01`);
-	});
+			const collected = name === 'server with a collector';
+
+			expect(requested.length > 0).toBe(collected);
+			expect(traced).toBe(collected);
+			// Nothing listens at the collector's address, so that server loses its last span.
+			expect(successful).toBe(!collected);
+			expect(headers['x-trace-id']).toMatch(/^(?!0+$)[0-9a-f]{32}$/);
+			expect(headers['x-span-id']).toMatch(/^(?!0+$)[0-9a-f]{16}$/);
+			expect(headers.traceparent).toBe(`00-${headers['x-trace-id']}-${headers['x-span-id']}-01`);
+		},
+	);
 
 	test.each(['worker with a collector', 'server with a collector'])(
 		'a %s has it ready when it starts',

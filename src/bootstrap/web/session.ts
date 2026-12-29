@@ -192,20 +192,11 @@ export class CookieSessionStore {
 	hasCredential(request: Request): boolean {
 		// Check presence before decoding/signature validation: malformed supplied cookies
 		// are invalid credentials, never an excuse to try a weaker guard.
-		return (
-			readRequestCookie(request, this.browserCookieName()) !== null ||
-			(request.headers
-				.get('cookie')
-				?.split(';')
-				.some((part) => {
-					const separator = part.indexOf('=');
+		const name = this.browserCookieName();
 
-					return (
-						(separator === -1 ? part : part.slice(0, separator)).trim() === this.browserCookieName()
-					);
-				}) ??
-				false)
-		);
+		return (request.headers.get('cookie') ?? '')
+			.split(';')
+			.some((part) => part.split('=', 1)[0]?.trim() === name);
 	}
 
 	sessionIdFromRequest(request: Request): string | null {

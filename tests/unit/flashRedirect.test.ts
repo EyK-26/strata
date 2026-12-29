@@ -1,13 +1,19 @@
 /** `redirect(path, { flash })`: the next page shows the message once. */
 import { expect, test } from 'bun:test';
 
+import { createLayoutData } from '#bootstrap/layoutData';
 import { defineRoutes, get, post, redirect, view } from '#bootstrap/routes';
 import { absentAuth } from '#core/auth/authOutcome';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { CORE_POLICY_GATE_TOKEN } from '#core/contracts/serviceTokens';
+import { NotFoundError } from '#core/errors/http';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
+import { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+import { createWebErrorView } from '#core/view/webErrorView';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { pageResponses } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { moduleRoutes } from '../helpers/compileRoutes';
@@ -16,6 +22,9 @@ import { inProcess } from '../helpers/openServer';
 import { createMockDependencies, defaultTestWorkspace } from './testHelpers';
 
 const flash = flashSessionOptionsFromEnvironment(process.env);
+
+/** Nobody may do anything. */
+class TaskPolicy extends Policy<unknown> {}
 
 function TasksPage(_props: object) {
 	return null;
@@ -28,6 +37,20 @@ const web = defineRoutes({
 		redirect('/tasks', { flash: { level: 'error', message: 'Not now.' }, status: 302 }),
 	),
 	plain: post('/plain', () => redirect('/tasks', 302)),
+	gone: get('/gone', () => {
+		throw new NotFoundError();
+	}),
+	closed: get('/closed', () => new Response('open'), {
+		policy: { resource: 'tasks', action: 'viewAny' },
+	}),
+	slow: get(
+		'/slow',
+		({ request }) =>
+			new Promise<Response>((_, reject) => {
+				request.signal.addEventListener('abort', () => reject(request.signal.reason));
+			}),
+		{ request: { deadlineMs: 20 } },
+	),
 });
 
 const api = defineRoutes({
@@ -59,7 +82,25 @@ function application() {
 		pageResponses(async () => JSON.stringify(currentRequestMeta().flash ?? null)),
 	);
 
+	const layout = createLayoutData(
+		{ csrf: csrfTokenOptionsFromEnvironment(process.env), flash },
+		{},
+	);
+
+	container.set(
+		CORE_WEB_ERROR_VIEW_TOKEN,
+		createWebErrorView({ render: ({ request }) => JSON.stringify(layout(request).flash) }),
+	);
+
+	const gate = new PolicyGate();
+
+	gate.register('tasks', new TaskPolicy());
+	container.set(CORE_POLICY_GATE_TOKEN, gate);
+
+	const kernel = createHttpKernel(dependencies);
+
 	const handle = inProcess({
+		respond: (request, work) => kernel.respond(request, work),
 		routes: moduleRoutes(dependencies, {
 			surfaces: ['api', 'web'],
 			modules: [{ name: 'application', routes: api, webRoutes: web }],
@@ -109,6 +150,35 @@ test('the message of a redirect is shown by the next page and gone from the one 
 
 	expect(await after.text()).toContain('null');
 	expect(flashCookie(after)).toEqual([]);
+});
+
+test.each([
+	['a handler that throws', '/gone', 404],
+	['a guard that refuses', '/closed', 403],
+])('the error page of %s shows the waiting message once', async (_name, path, status) => {
+	const { send, flashCookie } = application();
+
+	const [held] = flashCookie(await send('POST', '/tasks'));
+
+	const page = await send('GET', path, held?.split(';')[0]);
+
+	expect(page.status).toBe(status);
+	expect(await page.text()).toBe('{"level":"success","message":"Task created."}');
+	expect(flashCookie(page)).toEqual([expect.stringContaining('Max-Age=0')]);
+
+	const plain = await send('GET', path);
+
+	expect([await plain.text(), flashCookie(plain)]).toEqual(['null', []]);
+});
+
+test('a page that runs out of time leaves the waiting message for the next one', async () => {
+	const { send, flashCookie } = application();
+
+	const [held] = flashCookie(await send('POST', '/tasks'));
+
+	const late = await send('GET', '/slow', held?.split(';')[0]);
+
+	expect([late.status, flashCookie(late)]).toEqual([504, []]);
 });
 
 test('a level and status are kept, and a new message survives the one being consumed', async () => {

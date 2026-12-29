@@ -164,7 +164,7 @@ function cookieOptions({ container }: AppDependencies) {
 function responsePolicy({ container }: AppDependencies) {
 	const http = container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS);
 
-	return Object.freeze({ etagEnabled: http.features?.etagEnabled !== false });
+	return Object.freeze({ etagEnabled: http.features.etagEnabled });
 }
 
 /**

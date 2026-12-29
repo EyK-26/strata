@@ -13,11 +13,16 @@ import { defineRoutes, get, post } from '#bootstrap/routes';
 import { openWebServer } from '#bootstrap/web/server';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { CORE_HTTP_THROTTLE_STORE_TOKEN, LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import {
+	CORE_HTTP_METRICS_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	LOGGER_TOKEN,
+} from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { Logger } from '#core/logging/logger';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
@@ -38,10 +43,18 @@ container.set(APPLICATION_SETTINGS, {
 	appUrl: 'https://bench.example',
 });
 container.set(LOGGER_TOKEN, logger);
+container.set(CORE_HTTP_METRICS_TOKEN, new PrometheusRegistry());
 
 const throttles = createMemoryThrottleStore();
 
 container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { closed: false, resolve: () => throttles });
+
+const policy = resolveHttpResponsePolicy({
+	APP_ENV: 'production',
+	FRONTEND_MODE: 'api',
+	APP_URL: 'https://bench.example',
+});
+
 const options: HttpPersistenceOptions = {
 	metadata: Object.assign(
 		(): never => {
@@ -52,10 +65,15 @@ const options: HttpPersistenceOptions = {
 	workspaces: false,
 	production: true,
 	allowWorkspaceDevHeaders: false,
-	responsePolicy: {
-		rateLimitPerMinute: 10_000_000,
-		securityHeaders: { production: true, frontendMode: 'api' },
+	features: {
+		emailVerificationRequired: false,
+		viewsEnabled: false,
+		etagEnabled: true,
+		sessionEnabled: true,
+		tokenEnabled: true,
+		basicEnabled: false,
 	},
+	responsePolicy: { ...policy, rateLimitPerMinute: 10_000_000 },
 };
 
 container.set(HTTP_PERSISTENCE_OPTIONS, options);
@@ -101,11 +119,7 @@ const { server } = openWebServer({
 	port: 0,
 	hostname: '127.0.0.1',
 	logger,
-	policy: resolveHttpResponsePolicy({
-		APP_ENV: 'production',
-		FRONTEND_MODE: 'api',
-		APP_URL: 'https://bench.example',
-	}),
+	policy,
 	routes: compileRoutes(
 		buildModuleRoutes(dependencies, {
 			kernel: createHttpKernel(dependencies),

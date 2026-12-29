@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { redactAuditPayload } from '../../src/core/audit/auditPayload';
 import { type AuditExportSql, createAuditExporter } from '../../src/core/audit/exportAuditLogs';
 import { writeAuditEvent } from '../../src/core/audit/writeAuditEvent';
-import { runWithAuthUser } from '../../src/core/auth/authContext';
+import { runWithAuthContext } from '../../src/core/auth/authContext';
 import type { DatabaseSession, SqlStatement } from '../../src/core/database/session';
 
 function rejectingSession(onExecute: (statement: SqlStatement) => never): DatabaseSession {
@@ -67,7 +67,7 @@ describe('audit boundary validation without a database', () => {
 
 		const event = { action: 'task.updated', subjectType: 'task' };
 
-		await runWithAuthUser({ isActive: true, authVersion: 0, id: 91 }, async () => {
+		await runWithAuthContext({ isActive: true, authVersion: 0, id: 91 }, null, async () => {
 			await expect(writeAuditEvent(selected, event, { userId: 0 })).rejects.toThrow(
 				'Audit identifiers must be positive safe integers or null.',
 			);

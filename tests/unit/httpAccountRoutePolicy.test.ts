@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import * as membershipService from '#bootstrap/membershipService';
-import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { getRouteInventory } from '#bootstrap/routeCompiler';
 import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
 import { createPasswordConfirmCookie } from '#core/auth/passwordConfirmCookie';
@@ -19,16 +18,14 @@ import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileMap } from '../helpers/compileRoutes';
 import { enterTransport } from '../helpers/enterTransport';
+import type { HttpOptionChanges } from '../helpers/httpOptions';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 import { byId } from '../helpers/recordFinders';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
-function kernel(
-	options: Partial<HttpPersistenceOptions>,
-	container: ServiceContainer = new ServiceContainer(),
-) {
+function kernel(options: HttpOptionChanges, container: ServiceContainer = new ServiceContainer()) {
 	const invoke: PersistenceInvocation = (envelope, work) =>
 		withPolicyPersistence({ unsafe: async () => [] }, work, { envelope });
 
@@ -176,7 +173,7 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 });
 
 test('documents a bearer credential unless the application turned API tokens off', () => {
-	for (const tokenEnabled of [undefined, false]) {
+	for (const tokenEnabled of [true, false]) {
 		const routes = kernel({
 			features: {
 				sessionEnabled: false,
@@ -193,7 +190,7 @@ test('documents a bearer credential unless the application turned API tokens off
 
 		const [route] = getRouteInventory(compileMap({ '/test': { GET: handler } }));
 
-		expect(route?.record?.credentials?.bearer).toBe(tokenEnabled !== false);
+		expect(route?.record?.credentials?.bearer).toBe(tokenEnabled);
 	}
 });
 
@@ -273,13 +270,14 @@ test('describes the request, response and actual credentials together at the rou
 });
 
 test('model binding publishes lookup errors and respects its method-specific ETag policy', () => {
-	const routes = kernel({
-		features: {
-			etagEnabled: true,
-			viewsEnabled: false,
-			emailVerificationRequired: false,
-		},
-	});
+	const container = new ServiceContainer();
+
+	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
+
+	const routes = kernel(
+		{ features: { etagEnabled: true, viewsEnabled: false, emailVerificationRequired: false } },
+		container,
+	);
 
 	const resolve = async (id: number) => ({ id });
 

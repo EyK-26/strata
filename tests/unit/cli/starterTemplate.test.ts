@@ -54,7 +54,9 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(docs).toContain('CORS_ADDITIONAL_ALLOWED_HEADERS');
 	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/httpResponsePolicy');
 
-	const { createCorsMiddleware, resolveCorsConfig } = await import('#core/http/corsMiddleware');
+	const { resolveCorsConfig } = await import('#core/http/corsMiddleware');
+
+	const { corsAnswers } = await import('../../helpers/cors');
 
 	const defaults = resolveHttpResponsePolicy({
 		APP_ENV: 'production',
@@ -63,7 +65,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 
 	expect(defaults.cors?.allowedOrigins).toEqual(['https://owner.test']);
 	expect(defaults.cors?.additionalAllowedHeaders).toEqual([]);
-	const denied = await createCorsMiddleware(defaults.cors)(
+	const denied = await corsAnswers(defaults.cors)(
 		new Request('https://owner.test/resource', { headers: { origin: 'https://other.test' } }),
 		async () => new Response('ok'),
 	);

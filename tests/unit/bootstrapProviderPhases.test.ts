@@ -4,7 +4,12 @@ import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import type { RuntimeDefinition } from '#core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
-import { CACHE_TOKEN, CORE_HTTP_METRICS_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
+import {
+	CACHE_TOKEN,
+	CORE_HTTP_METRICS_TOKEN,
+	LOGGER_TOKEN,
+	STORAGE_TOKEN,
+} from '#core/contracts/serviceTokens';
 import { resourceService, valueService } from '#core/contracts/services';
 import { createDeferredServices, createServiceToken } from '#core/contracts/token';
 import { appLogger, type LogContext, type LogWriter } from '#core/logging/logger';
@@ -18,6 +23,8 @@ import {
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { HEALTH_PROBES_TOKEN, type HealthProbeRuntime } from '../../src/bootstrap/health';
+import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
+import { httpOptions } from '../helpers/httpOptions';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
 /** A context over an in-memory cache and storage, which every application publishes. */
@@ -196,6 +203,8 @@ test('metrics drain before any resource is flushed or closed', async () => {
 				noted(events),
 				valueService(HEALTH_PROBES_TOKEN, probes),
 				valueService(APPLICATION_SETTINGS, runtimeSettings()),
+				valueService(HTTP_PERSISTENCE_OPTIONS, httpOptions()),
+				valueService(LOGGER_TOKEN, appLogger),
 				valueService(CORE_HTTP_METRICS_TOKEN, new PrometheusRegistry()),
 			],
 		},

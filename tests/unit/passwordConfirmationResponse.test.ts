@@ -1,45 +1,16 @@
 import { expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmOptionsFromEnvironment,
 } from '#core/auth/passwordConfirmCookie';
-import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
-for (const authenticated of [false, true]) {
-	test(`explicit API password confirmation stays JSON for HTMX headers (authenticated=${authenticated})`, async () => {
-		const response = await runWithRequestMeta(
-			{ ipAddress: null, userAgent: null, errorFormat: 'json' },
-			() =>
-				runWithAuthUser(
-					authenticated ? { isActive: true, id: 1, role: 'member', authVersion: 0 } : null,
-					() =>
-						createRequirePasswordConfirmMiddleware(
-							passwordConfirmOptionsFromEnvironment(process.env),
-						)(
-							new Request('http://example.test/api/v1/auth/mfa', {
-								method: 'POST',
-								headers: { 'HX-Request': 'true', accept: 'text/html' },
-							}),
-							async () => new Response('must not run'),
-						),
-				),
-		);
-
-		expect(response.status).toBe(authenticated ? 423 : 401);
-		expect(response.headers.get('location')).toBeNull();
-		expect(response.headers.get('cache-control')).toContain('no-store');
-		expect(await response.json()).toEqual({
-			code: authenticated ? 'password_confirmation_required' : 'unauthorized',
-			error: authenticated ? 'Password confirmation required.' : 'Authentication required.',
-		});
-	});
-}
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 for (const authVersion of [0, 5]) {
-	test(`a a session cookie cannot replace password confirmation (authVersion=${authVersion})`, async () => {
+	test(`a session cookie cannot replace password confirmation (authVersion=${authVersion})`, async () => {
 		const environment = {
 			APP_ENV: 'production',
 			SESSION_SECRET: 'shared-session-and-confirmation-regression-secret',
@@ -58,10 +29,11 @@ for (const authVersion of [0, 5]) {
 
 		const requireConfirmation = createRequirePasswordConfirmMiddleware(confirmationOptions);
 
-		const authenticate = (request: Request) =>
-			runWithAuthUser({ id: 7, isActive: true, authVersion }, () =>
+		const authenticate = withJsonErrorHandling((request: Request) =>
+			runWithAuthContext({ id: 7, isActive: true, authVersion }, null, () =>
 				requireConfirmation(request, async () => new Response('protected export')),
-			);
+			),
+		);
 
 		const substituted = await authenticate(request);
 

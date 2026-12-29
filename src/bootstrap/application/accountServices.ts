@@ -29,9 +29,9 @@ export interface ApplicationAuthServices {
 	readonly config: {
 		readonly enterpriseLinkTarget?: IdentityLinking['target'];
 		readonly signatureSecret: string;
-		readonly sessionEnabled?: boolean;
-		readonly tokenEnabled?: boolean;
-		readonly basicEnabled?: boolean;
+		readonly sessionEnabled: boolean;
+		readonly tokenEnabled: boolean;
+		readonly basicEnabled: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
 		readonly scimWorkspaceForToken?: (token: string) => number | null;
 		/** `false` when accounts need no verified address. */

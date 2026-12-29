@@ -1,12 +1,10 @@
 import { currentAuthUser } from '../auth/authContext';
-import type { AuthReader } from '../auth/authReader';
 import { hasVerifiedEmail } from '../auth/emailVerification';
 import { createIntendedUrlCookieFromRequest } from '../auth/intendedUrlCookie';
 import { ForbiddenError } from '../errors/http';
 
 import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';
-import { errorResponse } from './response';
 
 const UNVERIFIED_MESSAGE = 'Your email address is not verified.';
 
@@ -15,23 +13,17 @@ const UNVERIFIED_CODE = 'email_unverified';
 const VERIFY_NOTICE_PATH = '/email/verify';
 
 function createRequireVerifiedMiddleware(
-	auth: AuthReader | undefined,
-	required: boolean,
 	intendedOptions: import('../auth/intendedUrlCookie').IntendedUrlCookieOptions,
 ): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
-		if (!required) {
-			return await next();
-		}
+		const user = currentAuthUser();
 
-		const user = currentAuthUser() ?? (auth ? await auth.resolve(request) : null);
-
-		if (!user || hasVerifiedEmail(user)) {
+		if (user && hasVerifiedEmail(user)) {
 			return await next();
 		}
 
 		if (requestPrefersJson(request)) {
-			return errorResponse(new ForbiddenError(UNVERIFIED_MESSAGE, UNVERIFIED_CODE));
+			throw new ForbiddenError(UNVERIFIED_MESSAGE, UNVERIFIED_CODE);
 		}
 
 		const headers = new Headers({ Location: VERIFY_NOTICE_PATH });

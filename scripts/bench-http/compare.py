@@ -54,6 +54,7 @@ def verify(port):
                 response.status == 200 and response.getheader("X-Request-Id") == "http-benchmark"
             ), (path, response.status, response.getheaders(), response.read())
             assert response.getheader("Content-Type").startswith("application/json")
+            assert len(response.getheader("X-Trace-Id")) == 32
             assert response.getheader("X-Content-Type-Options") == "nosniff"
             assert response.getheader("X-Frame-Options") == "DENY"
             assert response.getheader("Strict-Transport-Security")

@@ -7,7 +7,7 @@ import {
 	createAuditExporter,
 	writeAuditEvent,
 } from '#core/audit/exportAuditLogs';
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { createServiceToken } from '#core/contracts/token';
 import type { SqlStatement } from '#core/database/driverPorts';
 import type { DatabaseSession } from '#core/database/session';
@@ -195,7 +195,7 @@ for (const workspaces of [false, true]) {
 				const ids: number[] = [];
 
 				ids.push(
-					await runWithAuthUser({ isActive: true, authVersion: 0, id: 2147483648 }, () =>
+					await runWithAuthContext({ isActive: true, authVersion: 0, id: 2147483648 }, null, () =>
 						runWithWorkspace({ id: 1, slug: 'first' }, () =>
 							runWithRequestMeta({ ipAddress: '127.0.0.1', userAgent: 'Audit fixture' }, () =>
 								runWithTraceContext({ traceId: 'trace-one', spanId: 'span-one' }, () =>

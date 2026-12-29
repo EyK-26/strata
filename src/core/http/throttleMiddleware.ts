@@ -158,7 +158,9 @@ function resolveThrottleQuota(
 		: options.maxAttempts;
 
 	if (!Number.isSafeInteger(limit) || limit < 0) {
-		throw new Error('Invalid application quota.');
+		throw new TypeError(
+			`The quota of the "api" throttle must return a whole number of requests, not ${String(limit)}.`,
+		);
 	}
 
 	return limit;
@@ -197,13 +199,8 @@ function createThrottleAdmission(
 
 		const identity = resolveThrottleIdentity();
 
-		let maxAttempts: number;
-
-		try {
-			maxAttempts = resolveThrottleQuota(request, policy, identity);
-		} catch {
-			return throttleUnavailableResponse();
-		}
+		// Outside the store's boundary: a quota that fails is an error of the application.
+		const maxAttempts = resolveThrottleQuota(request, policy, identity);
 
 		const key = redisThrottleKey(request, prefix, identity, undefined, policy.namespace);
 

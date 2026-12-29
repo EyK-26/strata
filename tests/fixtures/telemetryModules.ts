@@ -15,7 +15,11 @@ const loaded = () => [
 ];
 
 const app = await composeApplication(
-	{ name: 'telemetry', routes: { api: defineRoutes({ here: get('/here', () => 'here') }) } },
+	{
+		name: 'telemetry',
+		metrics: {},
+		routes: { api: defineRoutes({ here: get('/here', () => 'here') }) },
+	},
 	{ root },
 ).boot({
 	mode: mode as BootMode,
@@ -24,7 +28,12 @@ const app = await composeApplication(
 
 const booted = loaded();
 
-const response = app.mode === 'http' && (await fetch(new URL('/api/v1/here', app.server.url)));
+const ask = async (path: string) =>
+	app.mode === 'http' && (await fetch(new URL(path, app.server.url)));
+
+const response = await ask('/api/v1/here');
+
+const metrics = await ask('/metrics');
 
 const requested = loaded();
 
@@ -36,5 +45,6 @@ console.log(
 		requested,
 		successful,
 		headers: response ? Object.fromEntries(response.headers) : {},
+		traced: metrics ? (await metrics.text()).includes('strata_tracing_active 1') : false,
 	}),
 );

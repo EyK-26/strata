@@ -1,5 +1,4 @@
 import type { AuthUser } from '#core/auth/authContext';
-import { establishedAuthReader } from '#core/auth/authReader';
 import { hasVerifiedEmail } from '#core/auth/emailVerification';
 import { RECORD_POLICY_ACTIONS, type RoutePolicy } from '#core/auth/policy';
 import { resolveAbilityChecker } from '#core/contracts/serviceTokens';
@@ -8,7 +7,7 @@ import type { createCsrfCheck } from '#core/http/csrfProtection';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import { composeMiddleware, type Middleware } from '#core/http/middleware';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
-import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
+import { requireAuthMiddleware } from '#core/http/requireAuthMiddleware';
 import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
@@ -81,9 +80,7 @@ type FormCheck = ReturnType<typeof createCsrfCheck>;
 
 interface RouteServices {
 	readonly dependencies: AppDependencies;
-	readonly http?: HttpPersistenceOptions;
-	readonly viewsEnabled: boolean;
-	readonly emailVerificationRequired: boolean;
+	readonly http: HttpPersistenceOptions;
 	readonly csrf: FormCheck;
 	readonly exempt: FormCheck;
 }
@@ -124,7 +121,9 @@ function compileHttpRoute<T extends Request>(
 	/** A policy decides for the record the route binds. */
 	checksRecord: boolean,
 ) {
-	const { dependencies, http, viewsEnabled, emailVerificationRequired } = services;
+	const { dependencies, http } = services;
+
+	const { emailVerificationRequired, viewsEnabled } = http.features;
 
 	const surface = options.surface ?? 'api';
 
@@ -158,7 +157,7 @@ function compileHttpRoute<T extends Request>(
 
 	const web = surface === 'web';
 
-	const stateless = !web && http?.features?.sessionEnabled === false;
+	const stateless = !web && !http.features.sessionEnabled;
 
 	const exempt = options.csrf === 'exempt' || stateless;
 
@@ -170,7 +169,7 @@ function compileHttpRoute<T extends Request>(
 
 	const checks: Middleware[] = [];
 
-	const { passwordConfirmation, signatureSecret, intendedUrl, flash } = http ?? {};
+	const { passwordConfirmation, signatureSecret, intendedUrl, flash } = http;
 
 	if (options.passwordConfirm && !passwordConfirmation) {
 		throw new Error('Explicit password confirmation configuration is required.');
@@ -239,20 +238,12 @@ function compileHttpRoute<T extends Request>(
 
 	if (required) {
 		gate.push(
-			web && intendedUrl
-				? createRequireWebAuthMiddleware(establishedAuthReader, intendedUrl)
-				: createRequireAuthMiddleware(establishedAuthReader),
+			web && intendedUrl ? createRequireWebAuthMiddleware(intendedUrl) : requireAuthMiddleware,
 		);
 	}
 
-	if (verified && intendedUrl) {
-		gate.push(
-			createRequireVerifiedMiddleware(
-				establishedAuthReader,
-				emailVerificationRequired,
-				intendedUrl,
-			),
-		);
+	if (verified && intendedUrl && emailVerificationRequired) {
+		gate.push(createRequireVerifiedMiddleware(intendedUrl));
 	}
 
 	if (options.signed && signatureSecret) {
@@ -260,7 +251,7 @@ function compileHttpRoute<T extends Request>(
 			createValidateSignatureMiddleware({
 				secret: signatureSecret,
 				alternatePaths: Array.isArray(options.signed) ? options.signed : undefined,
-				workspaceBound: http?.workspaces,
+				workspaceBound: http.workspaces,
 			}),
 		);
 	}
@@ -270,22 +261,20 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.admin) {
-		gate.push(createRequireGlobalAdminMiddleware(http?.authEvents));
+		gate.push(createRequireGlobalAdminMiddleware(http.authEvents));
 	}
 
 	if (options.ability !== undefined) {
 		const check = resolveAbilityChecker(dependencies.container);
 
-		abilities.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
+		abilities.push(createRequireAbilityMiddleware(check, options.ability));
 	}
 
 	if (options.tokenAbility !== undefined) {
 		const check = resolveAbilityChecker(dependencies.container);
 
 		abilities.push(
-			createRequireAbilityMiddleware(check, viewsEnabled)(options.tokenAbility, {
-				tokensOnly: true,
-			}),
+			createRequireAbilityMiddleware(check, options.tokenAbility, { tokensOnly: true }),
 		);
 	}
 
@@ -297,7 +286,6 @@ function compileHttpRoute<T extends Request>(
 		checks.push(
 			createAuthorizeMiddleware(
 				dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),
-				establishedAuthReader,
 				resource,
 				action,
 			),

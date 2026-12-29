@@ -30,6 +30,7 @@ import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStore
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { applicationServices } from '../helpers/applicationServices';
+import { httpOptions } from '../helpers/httpOptions';
 import { pageRoot } from '../helpers/pageRoot';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 import { startServices } from '../helpers/startServices';
@@ -151,6 +152,9 @@ const auth: ApplicationAuthServices = {
 	},
 	config: {
 		signatureSecret: 'fixture-signature-secret',
+		sessionEnabled: true,
+		tokenEnabled: true,
+		basicEnabled: false,
 		sessionCookie: { cookieName: 'fixture_session', production: false },
 		passwordConfirmation: {
 			secret: 'fixture-password-secret',
@@ -180,6 +184,8 @@ function frameworkServices(
 	env: Readonly<Record<string, string | undefined>>,
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 ) {
+	const http = httpOptions({ metadata: auth.metadata });
+
 	return createFrameworkServices({
 		definition: definition(root),
 		serving: false,
@@ -188,13 +194,8 @@ function frameworkServices(
 		auth,
 		appConfig,
 		workspaceSelection: undefined,
-		http: {
-			metadata: auth.metadata,
-			workspaces: false,
-			production: false,
-			allowWorkspaceDevHeaders: false,
-		},
-		responsePolicy: {},
+		http,
+		responsePolicy: http.responsePolicy,
 		policies: new Map(),
 		services: { has: () => false, resolve: unusedService },
 	});

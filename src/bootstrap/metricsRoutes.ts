@@ -1,5 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
-
 import {
 	type DatabasePoolMetrics,
 	renderDatabasePoolMetrics,
@@ -24,24 +22,13 @@ import {
 	type QueueWorkerTransport,
 	renderQueueWorkerMetrics,
 } from '#core/queue/queueWorkerTransport';
+import { timingSafeCompareString } from '#core/security/timingSafeCompare';
 import { renderTracingMetrics, type TracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type {
 	AccountMailDispatchSnapshot,
 	ObservedAccountMailDispatcher,
 } from './auth/mailDispatcher';
-
-function tokensMatch(left: string, right: string): boolean {
-	const leftBuffer = Buffer.from(left);
-
-	const rightBuffer = Buffer.from(right);
-
-	if (leftBuffer.length !== rightBuffer.length) {
-		return false;
-	}
-
-	return timingSafeEqual(leftBuffer, rightBuffer);
-}
 
 function authorizeMetrics(
 	request: Request,
@@ -56,7 +43,7 @@ function authorizeMetrics(
 		: '';
 
 	if (expected) {
-		return presented.length > 0 && tokensMatch(presented, expected);
+		return presented.length > 0 && timingSafeCompareString(presented, expected);
 	}
 
 	if (policy.production) {

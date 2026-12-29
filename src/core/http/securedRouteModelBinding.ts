@@ -3,7 +3,6 @@ import type { AuthReader } from '../auth/authReader';
 import { COLLECTION_POLICY_ACTIONS } from '../auth/policy';
 import { isModel } from '../database/modelAccess.ts';
 import { isLockedModel, withLockedModel } from '../database/modelPersistence';
-import type { TransactionSession } from '../database/session';
 import { concealableRefusal, NotFoundError, PreconditionFailedError } from '../errors/http';
 
 import {
@@ -29,6 +28,9 @@ type RouteModelAuthorization = (
 	readonly etag?: boolean;
 };
 
+/** Checked, with the concealment decided; `prepareModelAuthorization` makes it. */
+type PreparedAuthorization = RouteModelAuthorization & { readonly conceal: boolean };
+
 type ModelResponsePolicy = Pick<RouteModelAuthorization, 'action' | 'etag' | 'requireIfMatch'>;
 
 /** Every write to a bound record is checked against the validators the client sends. */
@@ -40,40 +42,19 @@ function mayApplyModelEtag(authorization: ModelResponsePolicy, method: string): 
 	return authorization.etag === true && (method === 'GET' || method === 'HEAD');
 }
 
-interface RouteModelBindingPorts {
+/** What one request hands to its record: who is calling, and the scope the record is read in. */
+interface RecordScope {
 	readonly auth: Pick<AuthReader, 'resolve'>;
-	readonly authorize: (
-		resource: string,
-		action: string,
-		user: AuthUser | null,
-		model: unknown,
-	) => void | Promise<void>;
-	readonly etagEnabled: boolean;
+	readonly database: object;
 }
 
-function snapshotPorts(ports: RouteModelBindingPorts): RouteModelBindingPorts {
-	const auth = ports?.auth,
-		resolve = auth?.resolve,
-		authorize = ports?.authorize,
-		etagEnabled = ports?.etagEnabled;
-
-	if (
-		typeof resolve !== 'function' ||
-		typeof authorize !== 'function' ||
-		typeof etagEnabled !== 'boolean'
-	) {
-		throw new TypeError(
-			'Secured model binding requires explicit auth, authorization and ETag policy.',
-		);
-	}
-
-	return Object.freeze({
-		auth: Object.freeze({ resolve: (request?: Request) => resolve.call(auth, request) }),
-		authorize: (...args: Parameters<RouteModelBindingPorts['authorize']>) =>
-			authorize.call(ports, ...args),
-		etagEnabled,
-	});
-}
+type AuthorizeRecord<Scope extends RecordScope> = (
+	resource: string,
+	action: string,
+	user: AuthUser | null,
+	model: unknown,
+	scope: Scope,
+) => void | Promise<void>;
 
 function enforceWritePrecondition(
 	request: Request,
@@ -116,22 +97,25 @@ interface BoundRecord<TModel> {
 	readonly parent?: object | undefined;
 }
 
-interface RecordBinding<TRequest extends Request, TModel> {
+interface RecordBinding<TRequest extends Request, TModel, Scope extends RecordScope> {
 	/** The path parameter that names the record. */
 	readonly param: string;
 	/** `key` is the segment as the request has it: one that is no key of a record finds none. */
 	readonly find: (
 		key: string,
 		request: TRequest,
-		database?: TransactionSession,
+		scope: Scope,
 	) => Promise<BoundRecord<TModel> | null | undefined>;
-	readonly authorization: RouteModelAuthorization;
+	readonly authorization: PreparedAuthorization;
+	readonly authorize: AuthorizeRecord<Scope>;
+	/** Conditional requests are answered. */
+	readonly conditional: boolean;
 }
 
-type BoundHandler<TRequest extends Request, TModel> = (
+type BoundHandler<TRequest extends Request, TModel, Scope> = (
 	request: TRequest,
 	record: NonNullable<TModel>,
-	database?: TransactionSession,
+	scope: Scope,
 	parent?: object,
 ) => Response | Promise<Response>;
 
@@ -139,33 +123,7 @@ function isReboundModel<M extends object>(original: M, rebound: object): rebound
 	return original.constructor === rebound.constructor;
 }
 
-async function authorizeBoundModel(
-	request: Request,
-	model: unknown,
-	authorization: RouteModelAuthorization,
-	ports: RouteModelBindingPorts,
-) {
-	if ('open' in authorization) {
-		return;
-	}
-
-	const user = await ports.auth.resolve(request);
-
-	try {
-		await ports.authorize(authorization.resource, authorization.action, user, model);
-	} catch (error) {
-		// Someone who only has to set up their account is told so, not that the record is missing.
-		if (authorization.conceal && concealableRefusal(error)) {
-			throw new NotFoundError();
-		}
-
-		throw error;
-	}
-}
-
-function prepareModelAuthorization(
-	authorization: RouteModelAuthorization,
-): RouteModelAuthorization {
+function prepareModelAuthorization(authorization: RouteModelAuthorization): PreparedAuthorization {
 	const { action } = authorization;
 
 	if (typeof action !== 'string' || !action || COLLECTION_POLICY_ACTIONS.has(action)) {
@@ -176,27 +134,43 @@ function prepareModelAuthorization(
 }
 
 /** Find the record, ask its policy and check the validators of a write, then run the handler. */
-function bindRecord<TRequest extends Request & { readonly params: object }, TModel>(
-	binding: RecordBinding<TRequest, TModel>,
-	handler: BoundHandler<TRequest, TModel>,
-	ports: RouteModelBindingPorts,
+function bindRecord<
+	TRequest extends Request & { readonly params: object },
+	TModel,
+	Scope extends RecordScope,
+>(
+	{ param, find, authorization, authorize, conditional }: RecordBinding<TRequest, TModel, Scope>,
+	handler: BoundHandler<TRequest, TModel, Scope>,
 ) {
-	const { param, find } = binding;
-
-	const selected = snapshotPorts(ports);
-
-	const authorization = prepareModelAuthorization(binding.authorization);
-
-	const lookup = async (request: TRequest, database?: TransactionSession) => {
+	const lookup = async (request: TRequest, scope: Scope) => {
 		const key = String(Reflect.get(request.params, param) ?? '');
 
-		const found = key ? await find(key, request, database) : undefined;
+		const found = key ? await find(key, request, scope) : undefined;
 
 		return found?.record == null ? undefined : { model: found.record, parent: found.parent };
 	};
 
-	return async (request: TRequest): Promise<Response> => {
-		const bound = await lookup(request);
+	const permit = async (request: TRequest, model: unknown, scope: Scope) => {
+		if ('open' in authorization) {
+			return;
+		}
+
+		const user = await scope.auth.resolve(request);
+
+		try {
+			await authorize(authorization.resource, authorization.action, user, model, scope);
+		} catch (error) {
+			// Someone who only has to set up their account is told so, not that the record is missing.
+			if (authorization.conceal && concealableRefusal(error)) {
+				throw new NotFoundError();
+			}
+
+			throw error;
+		}
+	};
+
+	return async (request: TRequest, scope: Scope): Promise<Response> => {
+		const bound = await lookup(request, scope);
 
 		if (!bound) {
 			throw new NotFoundError();
@@ -204,18 +178,17 @@ function bindRecord<TRequest extends Request & { readonly params: object }, TMod
 
 		const { model, parent } = bound;
 
-		await authorizeBoundModel(request, model, authorization, selected);
+		await permit(request, model, scope);
 
-		if (
-			selected.etagEnabled &&
-			enforceWritePrecondition(request, model, authorization) &&
-			isModel(model)
-		) {
+		if (conditional && enforceWritePrecondition(request, model, authorization) && isModel(model)) {
 			const conflict = () => new PreconditionFailedError('Resource changed before the write.');
 
 			return withLockedModel(
 				model,
 				async (locked, database, latest) => {
+					const held: Scope =
+						database === scope.database ? scope : Object.freeze({ ...scope, database });
+
 					if (latest) {
 						const tag = etagFromModel(latest);
 
@@ -227,7 +200,7 @@ function bindRecord<TRequest extends Request & { readonly params: object }, TMod
 						}
 
 						// A record that moved out of reach has changed, as far as this write can tell.
-						const refreshed = await lookup(request, database);
+						const refreshed = await lookup(request, held);
 
 						if (
 							!refreshed ||
@@ -237,26 +210,26 @@ function bindRecord<TRequest extends Request & { readonly params: object }, TMod
 							throw conflict();
 						}
 
-						await authorizeBoundModel(request, refreshed.model, authorization, selected);
+						await permit(request, refreshed.model, held);
 						enforceWritePrecondition(request, refreshed.model, authorization);
 
-						return handler(request, refreshed.model, database, refreshed.parent);
+						return handler(request, refreshed.model, held, refreshed.parent);
 					}
 
 					if (!isReboundModel(model, locked)) {
 						throw new TypeError('Locked model does not match the authorized model class.');
 					}
 
-					return handler(request, locked, database, parent);
+					return handler(request, locked, held, parent);
 				},
 				conflict,
 			);
 		}
 
-		const response = await handler(request, model, undefined, parent);
+		const response = await handler(request, model, scope, parent);
 
 		if (
-			selected.etagEnabled &&
+			conditional &&
 			authorization.etag !== false &&
 			response.status === 200 &&
 			(request.method === 'GET' || request.method === 'HEAD')
@@ -273,7 +246,7 @@ function bindRecord<TRequest extends Request & { readonly params: object }, TMod
 	};
 }
 
-export type { BoundRecord, RecordBinding, RouteModelAuthorization, RouteModelBindingPorts };
+export type { BoundRecord, RecordBinding, RouteModelAuthorization };
 export {
 	bindRecord,
 	checksModelPrecondition,

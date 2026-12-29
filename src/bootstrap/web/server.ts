@@ -7,7 +7,7 @@ import type { CleanupContext, ResourceSpec } from '#core/contracts/application';
 import type { AppRouteMap } from '#core/contracts/di';
 import { InternalServerError, NotFoundError } from '#core/errors/http';
 import { requestPrefersJson } from '#core/http/contentNegotiation';
-import { createCorsMiddleware, resolveCorsConfig } from '#core/http/corsMiddleware';
+import { createCorsPreflight } from '#core/http/corsMiddleware';
 import {
 	currentRequestMeta,
 	type JsonErrorRenderer,
@@ -330,7 +330,7 @@ function convertRoutes(
 
 	const native: Record<string, NativeBunRoute> = Object.create(null);
 
-	const middleware = createCorsMiddleware(cors);
+	const answerPreflight = createCorsPreflight(cors);
 
 	const defaultBudget = budgets.resolve();
 
@@ -353,11 +353,8 @@ function convertRoutes(
 	for (const [path, handler] of Object.entries(routes)) {
 		const plain: EnteredRoute = { budget: defaultBudget, template: path };
 
-		// The CORS middleware answers every OPTIONS request itself; the 404 is only its fallback.
 		const preflight = serve(plain, (request) =>
-			budgets.present(request, () =>
-				middleware(request, missingRouteResponse.bind(undefined, request)),
-			),
+			budgets.present(request, async () => answerPreflight(request)),
 		);
 
 		/** A refusal of the transport, written the way the route writes its own. */
@@ -510,9 +507,6 @@ export function createTransport(
 	owner: { socket: boolean; active: Set<Promise<unknown>>; isStopping(): boolean },
 ) {
 	const { policy, respond, missingPage, errorView } = options;
-
-	// A supplied policy may come from untyped code.
-	resolveCorsConfig(policy.cors);
 
 	const budgets = createRequestBudgets({
 		maxBodyBytes: policy.maxBodyBytes,

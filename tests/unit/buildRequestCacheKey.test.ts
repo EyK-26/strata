@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { buildRequestCacheKey } from '#core/http/validation';
 import { runWithWorkspace } from '#core/workspace/workspaceContext';
 
@@ -18,8 +18,9 @@ describe('buildRequestCacheKey', () => {
 
 		expect(guestWorkspaceKey).toBe('guest|w:4|/projects?page=1');
 
-		const memberKey = runWithAuthUser(
+		const memberKey = runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 2, role: 'member', abilities: [] },
+			null,
 			() =>
 				runWithWorkspace({ id: 3, slug: 'isolated' }, () =>
 					buildRequestCacheKey('/projects', request),

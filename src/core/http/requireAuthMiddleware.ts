@@ -1,19 +1,14 @@
-import type { AuthReader } from '../auth/authReader';
+import { currentAuthUser } from '../auth/authContext';
 import { UnauthorizedError } from '../errors/http';
 
 import type { Middleware } from './middleware';
-import { negotiatedErrorResponse } from './response';
 
-function createRequireAuthMiddleware(auth: Pick<AuthReader, 'resolve'>): Middleware {
-	return async (request: Request, next: () => Promise<Response>) => {
-		if (!(await auth.resolve(request))) {
-			const error = new UnauthorizedError();
+const requireAuthMiddleware: Middleware = async (_request, next) => {
+	if (!currentAuthUser()) {
+		throw new UnauthorizedError();
+	}
 
-			return negotiatedErrorResponse(error, request);
-		}
+	return await next();
+};
 
-		return await next();
-	};
-}
-
-export { createRequireAuthMiddleware };
+export { requireAuthMiddleware };

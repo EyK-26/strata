@@ -3,17 +3,6 @@ import { PreconditionFailedError } from '../errors/http';
 
 import { addVary } from './vary';
 
-interface EtagVersioned {
-	id?: number | string;
-	updated_at?: Date | string | null;
-	created_at?: Date | string | null;
-}
-
-/** Parse an explicit entrypoint value; omission retains the enabled default. */
-function isEtagEnabled(value?: string): boolean {
-	return value !== 'false';
-}
-
 function entityTagDigest(text: string | undefined): string {
 	return `"${Bun.CryptoHasher.hash('sha256', text ?? '', 'base64url')}"`;
 }
@@ -52,24 +41,13 @@ function trimOws(value: string): string {
 	return value.replace(/^[ \t]+|[ \t]+$/g, '');
 }
 
-function etagValuesMatch(
-	left: string,
-	right: string,
-	comparison: 'strong' | 'weak' = 'strong',
-): boolean {
-	const a = trimOws(left);
-
-	const b = trimOws(right);
-
-	if (!ENTITY_TAG.test(a) || !ENTITY_TAG.test(b)) {
-		return false;
-	}
-
+/** Compare two valid tags. */
+function etagValuesMatch(left: string, right: string, comparison: 'strong' | 'weak'): boolean {
 	if (comparison === 'weak') {
-		return a.replace(/^W\//, '') === b.replace(/^W\//, '');
+		return left.replace(/^W\//, '') === right.replace(/^W\//, '');
 	}
 
-	return a.startsWith('"') && a === b;
+	return left.startsWith('"') && left === right;
 }
 
 function parseEtagList(header: string): '*' | string[] {
@@ -113,7 +91,9 @@ function matchesRequestHeader(
 ): boolean {
 	const header = request.headers.get(headerName);
 
-	if (header === null || etag === null || !ENTITY_TAG.test(trimOws(etag))) {
+	const current = trimOws(etag ?? '');
+
+	if (header === null || !ENTITY_TAG.test(current)) {
 		return false;
 	}
 
@@ -122,7 +102,7 @@ function matchesRequestHeader(
 	return (
 		candidates === '*' ||
 		candidates.some((tag) =>
-			etagValuesMatch(tag, etag, headerName === 'if-match' ? 'strong' : 'weak'),
+			etagValuesMatch(tag, current, headerName === 'if-match' ? 'strong' : 'weak'),
 		)
 	);
 }
@@ -182,19 +162,8 @@ function notModifiedResponse(etag: string, previous = new Headers()): Response {
 	return new Response(null, { status: 304, headers });
 }
 
-function applyConditionalGet(
-	request: Request,
-	response: Response,
-	etag: string,
-	policy?: Readonly<{ etagEnabled: boolean }>,
-): Response {
-	const enabled = policy === undefined ? isEtagEnabled() : policy.etagEnabled;
-
-	if (typeof enabled !== 'boolean') {
-		throw new TypeError('Conditional GET requires a boolean ETag policy.');
-	}
-
-	if (!enabled || response.status !== 200 || !['GET', 'HEAD'].includes(request.method)) {
+function applyConditionalGet(request: Request, response: Response, etag: string): Response {
+	if (response.status !== 200 || !['GET', 'HEAD'].includes(request.method)) {
 		return response;
 	}
 
@@ -227,14 +196,11 @@ function applyConditionalGet(
 	});
 }
 
-export type { EtagVersioned };
 export {
 	applyConditionalGet,
 	assertIfMatch,
 	etagFromJsonText,
 	etagFromModel,
-	etagValuesMatch,
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
-	isEtagEnabled,
 };

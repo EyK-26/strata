@@ -16,7 +16,7 @@ import { APPLICATION_SETTINGS } from '../config';
 import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
 import { createHealthRoutes, HEALTH_PROBES_TOKEN } from '../health';
 import { createHttpKernel, type HttpKernel } from '../httpKernel';
-import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import type { HttpResponsePolicy } from '../httpResponsePolicy';
 import type { createMetricsRoutes, MetricsRoutesOptions } from '../metricsRoutes';
 import { compileRoutes, type RouteSource } from '../routeCompiler';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
@@ -32,7 +32,7 @@ interface HttpAssemblyOptions {
 	production: boolean;
 	root: string;
 	logger: LogWriter;
-	responsePolicy: ReturnType<typeof resolveHttpResponsePolicy>;
+	responsePolicy: HttpResponsePolicy;
 	renderJsonError?: JsonErrorRenderer;
 	serverOptions: BootstrapOptions['server'];
 	createMetrics?: (

@@ -6,8 +6,8 @@ import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { NotFoundError, PreconditionFailedError } from '#core/errors/http';
 import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import { etagFromModel } from '#core/http/etag';
-import { bindRecord, type RouteModelBindingPorts } from '#core/http/securedRouteModelBinding';
 
+import { bindTestRecord, type RecordPorts } from '../helpers/boundRecord';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
@@ -33,7 +33,7 @@ class WidgetPolicy extends Policy {
 
 type WidgetParams = { id: string };
 
-function bootstrapPolicyGate(): RouteModelBindingPorts {
+function bootstrapPolicyGate(): RecordPorts {
 	const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
 
 	const gate = new PolicyGate();
@@ -55,7 +55,7 @@ describe('bindRecord', () => {
 	test('authorizes against the resolved model before running the handler', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async (id) => ({
@@ -100,7 +100,7 @@ describe('bindRecord', () => {
 	test.each([undefined, true])(
 		'concealment %s renders policy denial as a missing record',
 		async (conceal) => {
-			const handler = bindRecord(
+			const handler = bindTestRecord(
 				{
 					param: 'id',
 					find: byId(async (id) => ({ id })),
@@ -121,7 +121,7 @@ describe('bindRecord', () => {
 	test('propagates resolver failures before authorization runs', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async (id) => {
@@ -155,7 +155,7 @@ describe('bindRecord', () => {
 
 		const etag = etagFromModel(model);
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async () => model),
@@ -178,7 +178,7 @@ describe('bindRecord', () => {
 	test('rejects update when If-Match does not match', async () => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async (id) => ({
@@ -210,7 +210,7 @@ describe('bindRecord', () => {
 	])('a write %s If-Match as the route declares', async (_case, requireIfMatch) => {
 		const ports = bootstrapPolicyGate();
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async (id) => ({
@@ -241,21 +241,14 @@ describe('bindRecord', () => {
 	});
 });
 
-test('rejects invalid model ports and unchecked actions before resolving data', () => {
+test('rejects an action that decides for no record before resolving data', () => {
 	const resolve = async (id: number) => ({ id });
 
 	const handle = async () => new Response('unreachable');
 
-	expect(() =>
-		bindRecord(
-			{ param: 'id', find: byId(resolve), authorization: { resource: 'widget', action: 'view' } },
-			handle,
-			{} as RouteModelBindingPorts,
-		),
-	).toThrow('Secured model binding requires explicit auth, authorization and ETag policy.');
 	for (const action of ['viewAny', 'create', '', 1]) {
 		expect(() =>
-			bindRecord(
+			bindTestRecord(
 				{
 					param: 'id',
 					find: byId(resolve),
@@ -271,7 +264,7 @@ test('rejects invalid model ports and unchecked actions before resolving data', 
 test('an explicit ETag opt-out serves matching conditional requests without a validator', async () => {
 	const model = { id: 1, name: 'Widget', updated_at: '2026-02-01T00:00:00.000Z' };
 
-	const bound = bindRecord(
+	const bound = bindTestRecord(
 		{
 			param: 'id',
 			find: byId(async () => model),
@@ -311,7 +304,7 @@ test('relationships and appended data use the complete application representatio
 			params: { id: '15' },
 		});
 
-	const untagged = bindRecord(
+	const untagged = bindTestRecord(
 		{ param: 'id', find: byId(async () => order), authorization },
 		() => Response.json(representation()),
 		ports,
@@ -322,7 +315,7 @@ test('relationships and appended data use the complete application representatio
 	expect(response.status).toBe(200);
 	expect(response.headers.has('etag')).toBe(false);
 
-	const bodyTag = bindRecord(
+	const bodyTag = bindTestRecord(
 		{ param: 'id', find: byId(async () => order), authorization },
 		(request) => conditionalJsonResponse(request, representation(), { etagEnabled: true }),
 		ports,

@@ -29,6 +29,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { runWithLogger } from '../../src/core/logging/logger';
 import { moduleRoutes } from '../helpers/compileRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { enterTransport } from '../helpers/enterTransport';
@@ -239,6 +240,49 @@ describe('API throttle composition', () => {
 			const route = kernel.route(async () => new Response('ok'));
 
 			expect(await statuses(route, 2)).toEqual([503, 503]);
+		}
+	});
+
+	test("an error of the application's quota is a logged 500, and the route is not reached", async () => {
+		for (const [quota, logged] of [
+			[
+				() => {
+					throw new Error('plan lookup failed');
+				},
+				'plan lookup failed',
+			],
+			[() => Number.NaN, 'must return a whole number of requests, not NaN'],
+		] satisfies [() => number, string][]) {
+			const errors: string[] = [];
+
+			const ignore = () => {};
+
+			const error = (message: string, context?: unknown) =>
+				void errors.push(`${message} ${Bun.inspect(context)}`);
+
+			const container = new ServiceContainer();
+
+			container.set(CORE_HTTP_THROTTLES_TOKEN, { api: { quota } });
+
+			const kernel = createHttpKernel(throttledDependencies(container));
+
+			let handled = false;
+
+			const route = kernel.route(async () => {
+				handled = true;
+
+				return new Response('ok');
+			});
+
+			const response = await runWithLogger(
+				{ debug: ignore, info: ignore, warn: ignore, error },
+				() => enterTransport(route)(new Request('https://api.test/widgets')),
+			);
+
+			expect(response.status).toBe(500);
+			expect(await response.json()).toMatchObject({ code: 'internal_error' });
+			expect(errors).toEqual([expect.stringContaining(logged)]);
+			expect(handled).toBe(false);
 		}
 	});
 

@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
-import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import {
 	createPasswordConfirmCookie,
@@ -10,11 +9,11 @@ import {
 } from '#core/auth/passwordConfirmCookie';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { appLogger } from '#core/logging/logger';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
@@ -22,13 +21,14 @@ import {
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
 import { enterTransport } from '../helpers/enterTransport';
+import type { HttpOptionChanges } from '../helpers/httpOptions';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 import { createMockDependencies } from '../unit/testHelpers';
 
 function dependencies(
-	http?: Partial<HttpPersistenceOptions>,
+	http?: HttpOptionChanges,
 	config?: RuntimeSettings,
 	throttles = sharedThrottles(),
 ): AppDependencies {
@@ -47,7 +47,7 @@ function dependencies(
 		new CacheRepository(new SimpleCache(60_000, 20)),
 		undefined,
 		undefined,
-		http as HttpPersistenceOptions | undefined,
+		http,
 	);
 }
 
@@ -109,30 +109,16 @@ describe('HttpKernel explicit configuration guards', () => {
 		);
 	});
 
-	test('running a route requires explicit HTTP persistence composition', async () => {
-		const config = runtimeSettings();
+	test('a kernel is not built without the HTTP options and the settings of its application', () => {
+		const { container, ...rest } = dependencies();
 
-		const base = dependencies();
+		const incomplete = new ServiceContainer();
 
-		const container = new ServiceContainer();
+		const build = () => createHttpKernel({ ...rest, container: incomplete });
 
-		container.set(APPLICATION_SETTINGS, config);
-		const kernel = createHttpKernel({ ...base, container });
-
-		const logged = spyOn(appLogger, 'error').mockImplementation(() => {});
-
-		try {
-			const response = await enterTransport(kernel.route(handler))(
-				new Request('http://example.test/'),
-			);
-
-			expect(response.status).toBe(500);
-			expect(String(logged.mock.calls[0]?.[1]?.error)).toContain(
-				'Explicit HTTP persistence composition is required.',
-			);
-		} finally {
-			logged.mockRestore();
-		}
+		expect(build).toThrow('is not registered');
+		incomplete.set(HTTP_PERSISTENCE_OPTIONS, container.resolve(HTTP_PERSISTENCE_OPTIONS));
+		expect(build).toThrow('Service "application.settings" is not registered.');
 	});
 
 	test('rejects unknown route surfaces and invalid identity declarations', () => {

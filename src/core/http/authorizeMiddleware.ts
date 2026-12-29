@@ -1,10 +1,7 @@
 import { currentAuthUser } from '../auth/authContext';
-import type { AuthReader } from '../auth/authReader';
 import { PolicyDeniedError } from '../auth/policy';
-import { policyRefusal } from '../errors/http';
 
 import type { Middleware } from './middleware';
-import { negotiatedErrorResponse } from './response';
 
 /** The decision a route policy needs: an action checked with the user alone. */
 interface RoutePolicyDecider {
@@ -13,17 +10,14 @@ interface RoutePolicyDecider {
 
 function createAuthorizeMiddleware(
 	gate: RoutePolicyDecider,
-	auth: Pick<AuthReader, 'resolve'>,
 	resource: string,
 	action: string,
 ): Middleware {
-	return async (request: Request, next: () => Promise<Response>) => {
-		const user = currentAuthUser() ?? (await auth.resolve(request));
+	return async (_request, next) => {
+		const user = currentAuthUser();
 
 		if (!(await gate.allows(resource, action, user))) {
-			const error = policyRefusal(new PolicyDeniedError(user));
-
-			return negotiatedErrorResponse(error, request);
+			throw new PolicyDeniedError(user);
 		}
 
 		return await next();

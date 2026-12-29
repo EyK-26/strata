@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import {
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
@@ -18,8 +18,9 @@ import { createThrottleMiddleware } from '../helpers/throttleMiddleware';
 
 describe('resolveThrottleIdentity', () => {
 	test('prefers token id for bearer-authenticated requests', () => {
-		const identity = runWithAuthUser(
+		const identity = runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 1, role: 'admin', tokenId: 42 },
+			null,
 			() => resolveThrottleIdentity(),
 		);
 
@@ -27,8 +28,9 @@ describe('resolveThrottleIdentity', () => {
 	});
 
 	test('falls back to user id when no token id is present', () => {
-		const identity = runWithAuthUser(
+		const identity = runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 7, role: 'member' },
+			null,
 			() => resolveThrottleIdentity(),
 		);
 
@@ -312,8 +314,9 @@ describe('application-owned quota policy', () => {
 				const response = await runWithWorkspace(
 					{ id: 9, slug: 'acme', metadata: { entitlement } },
 					() =>
-						runWithAuthUser(
+						runWithAuthContext(
 							{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: 42 },
+							null,
 							() =>
 								runWithRequestMeta(
 									{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:id' },
@@ -333,7 +336,7 @@ describe('application-owned quota policy', () => {
 		}
 	});
 
-	test('broken policy fails closed without accessing Redis or leaking details', async () => {
+	test('a quota that fails or is no count is an error, and nothing is counted or served', async () => {
 		for (const quotaPolicy of [
 			() => Number.NaN,
 			() => Infinity,
@@ -347,30 +350,24 @@ describe('application-owned quota policy', () => {
 			(() => null) as unknown as () => number,
 			(async () => 10) as unknown as () => number,
 		]) {
-			let consumed = false;
+			const reached: string[] = [];
 
 			const middleware = createThrottleMiddleware({
 				redisUrl: 'redis://unused',
 				maxAttempts: 1,
 				decaySeconds: 60,
 				quotaPolicy,
-				redisClient: {
-					send: async () => {
-						consumed = true;
-
-						return 1;
-					},
-				},
+				redisClient: { send: async () => reached.push('store') },
 			});
 
-			const response = await middleware(
-				new Request('http://example.test/a'),
-				async () => new Response('bypass'),
-			);
+			await expect(
+				middleware(new Request('http://example.test/a'), async () => {
+					reached.push('handler');
 
-			expect(response.status).toBe(503);
-			expect(await response.text()).not.toContain('private');
-			expect(consumed).toBe(false);
+					return new Response('ok');
+				}),
+			).rejects.toThrow(/private policy data|must return a whole number of requests/);
+			expect(reached).toEqual([]);
 		}
 	});
 

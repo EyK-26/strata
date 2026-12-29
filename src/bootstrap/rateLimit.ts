@@ -41,7 +41,7 @@ const rateLimitEnvSchema = defineEnvSchema({
 	REGISTER_RATE_LIMIT_WINDOW_SECONDS: windowSeconds,
 });
 
-function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
+function resolveLoginRateLimit(env: RateLimitEnvironment): LoginRateLimitConfig {
 	const defaults = isProductionEnv(env) ? PRODUCTION_LOGIN_RATE_LIMIT : LOCAL_LOGIN_RATE_LIMIT;
 
 	const values = resolveEnv(rateLimitEnvSchema, env);
@@ -52,7 +52,7 @@ function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitCo
 	};
 }
 
-function resolveRegisterRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
+function resolveRegisterRateLimit(env: RateLimitEnvironment): LoginRateLimitConfig {
 	const defaults = isProductionEnv(env)
 		? { maxAttempts: 10, decaySeconds: 60 }
 		: { maxAttempts: 100, decaySeconds: 60 };
@@ -66,7 +66,7 @@ function resolveRegisterRateLimit(env: RateLimitEnvironment = {}): LoginRateLimi
 }
 
 /** Requests per minute for the API throttle. */
-function resolveApiRateLimitPerMinute(env: RateLimitEnvironment = {}): number {
+function resolveApiRateLimitPerMinute(env: RateLimitEnvironment): number {
 	return resolveEnv(rateLimitEnvSchema, env).RATE_LIMIT_PER_MINUTE;
 }
 

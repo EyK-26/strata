@@ -2,7 +2,6 @@ import { afterEach } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
 import type { AppDependencies } from '#bootstrap/contracts';
-import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
@@ -26,6 +25,7 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import type { ServiceContainer } from '../../src/core/contracts/container';
 import { csrfOptionsFromEnvironment } from '../helpers/csrf';
+import { bindHttpOptions, type HttpOptionChanges } from '../helpers/httpOptions';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { sharedThrottles } from '../helpers/sharedThrottles';
 
@@ -99,7 +99,7 @@ function createMockDependencies(
 		createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
 	),
 	explicitInvoke?: PersistenceInvocation,
-	http?: Partial<HttpPersistenceOptions>,
+	http?: HttpOptionChanges,
 	emailVerificationRequired = true,
 ): AppDependencies & { container: ServiceContainer } {
 	const owner: {
@@ -160,13 +160,7 @@ function createMockDependencies(
 
 		const passwordSecret = secret(['SESSION_SECRET', 'OAUTH_STATE_SECRET'], 'session-secret');
 
-		const options: HttpPersistenceOptions = {
-			responsePolicy: resolveHttpResponsePolicy(environment),
-			features: {
-				emailVerificationRequired,
-				viewsEnabled: environment.FRONTEND_MODE === 'react',
-				etagEnabled: environment.FEATURE_ETAG !== 'false',
-			},
+		bindHttpOptions(container, {
 			intendedUrl: intendedUrlCookieOptionsFromEnvironment(environment),
 			cookies: cookieJarOptionsFromEnvironment(environment),
 			...(passwordSecret ? { flash: flashSessionOptionsFromEnvironment(environment) } : {}),
@@ -183,9 +177,6 @@ function createMockDependencies(
 						}),
 					}
 				: {}),
-			workspaces: false,
-			production: false,
-			allowWorkspaceDevHeaders: false,
 			metadata: () => ({
 				authenticate: async (request) => {
 					const manager = container.has(CORE_AUTH_TOKEN)
@@ -198,9 +189,15 @@ function createMockDependencies(
 				workspaceAbilities: () => [],
 				workspace: async (id) => (id === defaultTestWorkspace.id ? defaultTestWorkspace : null),
 			}),
-		};
-
-		container.set(HTTP_PERSISTENCE_OPTIONS, Object.freeze({ ...options, ...http }));
+			...http,
+			features: {
+				emailVerificationRequired,
+				viewsEnabled: environment.FRONTEND_MODE === 'react',
+				etagEnabled: environment.FEATURE_ETAG !== 'false',
+				...http?.features,
+			},
+			responsePolicy: { ...resolveHttpResponsePolicy(environment), ...http?.responsePolicy },
+		});
 	}
 
 	return { container, cache, storage, invoke };

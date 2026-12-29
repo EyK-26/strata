@@ -14,7 +14,7 @@ Add `--quick` for a smoke test. Its short samples are unsuitable for comparisons
 
 ## What runs
 
-Both builds use the same fixture in a temporary directory inside each checkout, against its sources. The anonymous API keeps production response policy, deadlines, logging at error level, metrics and in-memory quotas. It makes no SQL queries. The POST route explicitly exempts CSRF in this benchmark only. It validates and echoes a positive integer and short name. The harness checks the error response for invalid input, representative policy headers and zero database acquisitions. The Linux client checks every status, response length and payload. The servers listen only on loopback.
+Both builds use the same fixture in a temporary directory inside each checkout, against its sources. The anonymous API keeps production response policy, deadlines, logging at error level, metrics, in-memory quotas and the tracing step of an application without a collector. It makes no SQL queries. The POST route explicitly exempts CSRF in this benchmark only. It validates and echoes a positive integer and short name. The harness checks the error response for invalid input, representative policy headers and zero database acquisitions. The Linux client checks every status, response length and payload. The servers listen only on loopback.
 
 Each runner pins the two server processes to one CPU and the load generator to another. One server handles requests at a time. Each workload warms both servers for 1.2 seconds each, then measures six pairs with alternating first position.
 

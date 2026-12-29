@@ -59,7 +59,7 @@ export default defineApplication({
 | `strata_queue_failed_jobs_sample`        | Rows in `failed_job`.                            |
 | `..._collector_success`                  | 0 when that data could not be read. Alert on it. |
 
-A value with `capped` set to 1 is a lower bound. Queue and table numbers are shared: take `max` over your copies, not the sum. The outbox metrics need the outbox tables; on PostgreSQL the failed-job metrics need a `failed_job` table without row-level security.
+A value with `capped` set to 1 is a lower bound. Queue and table numbers are shared: take `max` over your copies, not the sum. The outbox metrics need the outbox tables; the failed-job metrics need a `failed_job` table without row-level security.
 
 Two Prometheus alert rules to start from:
 
@@ -72,11 +72,11 @@ Two Prometheus alert rules to start from:
   for: 5m
 ```
 
-`queue:work` serves `/metrics` only with `QUEUE_METRICS_PORT`, on `127.0.0.1` unless `QUEUE_METRICS_HOST` says otherwise. Production then requires `METRICS_TOKEN`, and a refused scrape gets 401.
+`queue:work` serves `/metrics` only with `QUEUE_METRICS_PORT`, on `127.0.0.1` unless `QUEUE_METRICS_HOST` says otherwise. Production requires `METRICS_TOKEN`, and a refused scrape gets 401.
 
 ## Traces
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector (Strata adds `/v1/traces`), or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full URL. Each request gets a span, named after the route pattern. Database, queue and outbound calls get none; add your own with OpenTelemetry's `trace.getSpan(context.active())`.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector (Strata adds `/v1/traces`), or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full URL. Each request then gets a span, named after the route pattern. Database, queue and outbound calls get none; add yours with OpenTelemetry's `trace.getSpan(context.active())`.
 
 | Setting                      | Default                         |
 | ---------------------------- | ------------------------------- |
@@ -86,4 +86,4 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector (Strata adds `/v1/traces`), 
 | `OTEL_TRACES_SAMPLER_ARG`    | 1                               |
 | `OTEL_SDK_DISABLED`          | `false`                         |
 
-An incoming `traceparent` continues the trace. Responses carry `x-trace-id` and `x-span-id`. Without an endpoint nothing is sent, and only a request loads OpenTelemetry.
+An incoming `traceparent` continues the trace. Responses carry `x-trace-id` and `x-span-id`. Without an endpoint, or when disabled, requests keep these ids but have no span.

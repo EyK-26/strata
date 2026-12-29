@@ -17,10 +17,7 @@ import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createMetadataAuthManager } from '../../src/bootstrap/auth/metadataAuthManager';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import {
-	createHttpPersistence,
-	HTTP_PERSISTENCE_OPTIONS,
-} from '../../src/bootstrap/httpPersistence';
+import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { ownedHttpRoute } from '../../src/bootstrap/ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
@@ -30,6 +27,7 @@ import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvo
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authDirectory } from '../helpers/authDirectory';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { bindHttpOptions, type HttpOptionChanges } from '../helpers/httpOptions';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -75,7 +73,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 	const container = new ServiceContainer();
 
-	const options: HttpPersistenceOptions = {
+	const options: HttpOptionChanges = {
 		workspaces: true,
 		production: false,
 		allowWorkspaceDevHeaders: false,
@@ -133,7 +131,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		},
 	};
 
-	container.set(HTTP_PERSISTENCE_OPTIONS, {
+	bindHttpOptions(container, {
 		csrf: csrfOptionsFromEnvironment(process.env),
 		...options,
 	});
@@ -513,7 +511,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 	}
 });
 
-async function compositionFixture(options: HttpPersistenceOptions, afterMetadata?: () => void) {
+async function compositionFixture(options: HttpOptionChanges, afterMetadata?: () => void) {
 	const { app, database } = await isolatedApplication();
 
 	await startIsolatedPostgresApplication(app, [database]);
@@ -534,7 +532,7 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 
 	const container = new ServiceContainer();
 
-	container.set(HTTP_PERSISTENCE_OPTIONS, {
+	bindHttpOptions(container, {
 		csrf: csrfOptionsFromEnvironment(process.env),
 		...options,
 	});
@@ -1038,7 +1036,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 
 	const container = new ServiceContainer();
 
-	container.set(HTTP_PERSISTENCE_OPTIONS, {
+	bindHttpOptions(container, {
 		csrf: csrfOptionsFromEnvironment(process.env),
 		workspaces: false,
 		production: false,
@@ -1055,7 +1053,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 			workspaceAbilities: () => [],
 			workspace: async () => null,
 		}),
-	} satisfies HttpPersistenceOptions);
+	});
 	const kernel = createHttpKernel({
 		invoke,
 		container,

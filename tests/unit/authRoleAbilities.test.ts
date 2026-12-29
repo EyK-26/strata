@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { type AuthUser, runWithAuthContext, runWithAuthUser } from '#core/auth/authContext';
+import { type AuthUser, runWithAuthContext } from '#core/auth/authContext';
 import {
 	absentAuth,
 	authenticatedAuth,
@@ -202,7 +202,7 @@ test('ambient bearer principals retain their credential capability limits', asyn
 	}
 
 	expect(principal.abilities).toEqual(['*']);
-	await runWithAuthUser(null, async () => expect(await auth.resolve()).toBeNull());
+	await runWithAuthContext(null, null, async () => expect(await auth.resolve()).toBeNull());
 });
 
 test('role grants are refreshed outside the cached one-use Basic proof', async () => {

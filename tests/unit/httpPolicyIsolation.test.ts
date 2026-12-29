@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { readClientIp } from '#core/http/clientIp';
-import { createCorsMiddleware } from '#core/http/corsMiddleware';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
@@ -11,6 +10,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { corsAnswers } from '../helpers/cors';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { enterTransport } from '../helpers/enterTransport';
 import { serve } from '../helpers/openServer';
@@ -246,16 +246,16 @@ test('native HTTP preflights retain independent owner policies after ambient env
 });
 
 test('core CORS defaults grant no ambient cross-origin access and reject malformed explicit origins', async () => {
-	const middleware = createCorsMiddleware();
+	const answer = corsAnswers();
 
 	expect(
-		(await middleware(request('https://ambient.test'), async () => new Response('ok'))).headers.get(
+		(await answer(request('https://ambient.test'), async () => new Response('ok'))).headers.get(
 			'access-control-allow-origin',
 		),
 	).toBeNull();
 	for (const allowedOrigins of ['*', [1], null]) {
-		expect(() =>
-			createCorsMiddleware({ allowedOrigins: allowedOrigins as unknown as string[] }),
-		).toThrow(TypeError);
+		expect(() => corsAnswers({ allowedOrigins: allowedOrigins as unknown as string[] })).toThrow(
+			TypeError,
+		);
 	}
 });

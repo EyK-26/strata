@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { type AuthUser, runWithAuthUser } from '#core/auth/authContext';
+import { type AuthUser, runWithAuthContext } from '#core/auth/authContext';
+import { ForbiddenError } from '#core/errors/http';
 import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
 import { AuthEvents } from '#core/security/securityEvents';
 
@@ -12,8 +13,9 @@ describe('createRequireGlobalAdminMiddleware', () => {
 
 		const middleware = createRequireGlobalAdminMiddleware(new AuthEvents({ info: () => {}, warn }));
 
-		const response = await runWithAuthUser(
+		const response = await runWithAuthContext(
 			{ isActive: true, authVersion: 0, id: 1, role: 'admin', abilities: ['*'] },
+			null,
 			() => middleware(request, async () => new Response('admin area')),
 		);
 
@@ -44,13 +46,9 @@ describe('createRequireGlobalAdminMiddleware', () => {
 					return new Response('admin area');
 				});
 
-			const response = await (user ? runWithAuthUser(user, handle) : handle());
-
-			expect(response.status).toBe(403);
-			expect(await response.json()).toEqual({
-				code: 'forbidden',
-				error: 'Platform admin access required.',
-			});
+			await expect(user ? runWithAuthContext(user, null, handle) : handle()).rejects.toThrow(
+				new ForbiddenError('Platform admin access required.'),
+			);
 			expect(admitted).toBe(false);
 			expect(warn.mock.calls).toEqual([
 				['Security event', { event: 'privilege_escalation_blocked', outcome: 'denied' }],

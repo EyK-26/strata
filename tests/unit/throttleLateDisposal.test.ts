@@ -14,6 +14,7 @@ import {
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpThrottles, type HttpThrottles } from '../../src/bootstrap/httpThrottles';
 import { defined } from '../helpers/defined';
+import { httpOptions } from '../helpers/httpOptions';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { scimOverRedis } from '../helpers/scimThrottle';
 import { sharedThrottles } from '../helpers/sharedThrottles';
@@ -39,11 +40,8 @@ function kernelThrottles(shared: SharedThrottleStore): HttpThrottles {
 	container.set(CORE_HTTP_THROTTLES_TOKEN, { uploads: { maxAttempts: 5, decaySeconds: 60 } });
 
 	return createHttpThrottles(container, {
-		cors: undefined,
-		securityHeaders: { production: false, frontendMode: 'api' },
-		maxBodyBytes: 1024,
+		...httpOptions().responsePolicy,
 		rateLimitPerMinute: 5,
-		memoryThrottle: {},
 		namespace: 'late-disposal',
 		loginRateLimit: { maxAttempts: 5, decaySeconds: 60 },
 		registerRateLimit: { maxAttempts: 5, decaySeconds: 60 },
@@ -159,7 +157,7 @@ describe('throttle disposal racing a successful store reply', () => {
 	});
 
 	for (const [name, limit] of [
-		['API', (throttles: HttpThrottles) => defined(throttles.api())],
+		['API', (throttles: HttpThrottles) => throttles.api],
 		['registration', (throttles: HttpThrottles) => throttles.register()],
 		['named', (throttles: HttpThrottles) => throttles.named('uploads')],
 	] as const) {

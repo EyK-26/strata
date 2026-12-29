@@ -2,8 +2,11 @@ import { afterAll, afterEach, expect, test } from 'bun:test';
 
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
-import { createTracingRuntime, type TracingRuntime } from '#core/tracing/otel';
+import { captureTracingOptions, type TracingRuntime } from '#core/tracing/otel';
+
+import { collectedTracing } from '../helpers/collectedTracing';
 
 const runtimes: TracingRuntime[] = [];
 
@@ -29,7 +32,7 @@ afterAll(() => {
 });
 
 async function exportOneSpan(env: Record<string, string>): Promise<void> {
-	const runtime = createTracingRuntime({ env, scheduledDelayMillis: 60_000 });
+	const runtime = collectedTracing({ env, scheduledDelayMillis: 60_000 });
 
 	runtimes.push(runtime);
 	runtime.tracer.startSpan('probe').end();
@@ -44,11 +47,11 @@ test('a base OTLP endpoint gets the traces path appended once', async () => {
 });
 
 test('an unparseable collector endpoint is rejected', () => {
-	expect(() => createTracingRuntime({ env: {}, endpoint: 'not a url' })).toThrow(
+	expect(() => captureTracingOptions({ env: {}, endpoint: 'not a url' })).toThrow(
 		new TypeError('Invalid tracing collector endpoint.'),
 	);
 	expect(() =>
-		createTracingRuntime({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: 'collector:4318' } }),
+		captureTracingOptions({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: 'collector:4318' } }),
 	).toThrow(new TypeError('Invalid tracing collector endpoint.'));
 });
 
@@ -66,7 +69,7 @@ test('an application-installed context manager is kept and the framework one is 
 	expect(context.setGlobalContextManager(application)).toBe(true);
 
 	try {
-		const runtime = createTracingRuntime({ env: {} });
+		const runtime = collectedTracing({ env: {}, exporter: new InMemorySpanExporter() });
 
 		runtimes.push(runtime);
 		const marker = ROOT_CONTEXT.setValue(Symbol('marker'), 1);

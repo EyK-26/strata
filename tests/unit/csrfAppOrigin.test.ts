@@ -1,19 +1,15 @@
 import { expect, test } from 'bun:test';
 
 import { passkeyOrigin } from '#bootstrap/auth/passkeyOrigin';
-import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
-import { resolveHttpResponseSettings } from '#bootstrap/httpResponseComposition';
+import { createFormPolicy } from '#bootstrap/httpResponseComposition';
 import { createCsrfSourceCheck } from '#core/http/csrfOriginPolicy';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '#core/http/csrfToken';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
-import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import { ServiceContainer } from '../../src/core/contracts/container';
 import { csrfProtection } from '../helpers/csrf';
+import { httpOptions } from '../helpers/httpOptions';
 import { runtimeSettings } from '../helpers/runtimeSettings';
-
-import { createMockDependencies } from './testHelpers';
 
 const token = csrfTokenOptionsFromEnvironment({
 	APP_ENV: 'local',
@@ -60,35 +56,22 @@ test('an app origin is accepted alongside the request origin, never instead of a
 	);
 });
 
-function settings(production: boolean, values: Partial<RuntimeSettings>) {
-	const container = new ServiceContainer();
-
-	const config = runtimeSettings();
-
-	Object.assign(config, values);
-
-	container.set(APPLICATION_SETTINGS, config);
-
-	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
-		production,
-	});
-
-	return () =>
-		resolveHttpResponseSettings(dependencies, container.resolve(HTTP_PERSISTENCE_OPTIONS));
+function formPolicy(production: boolean, values: Partial<RuntimeSettings>) {
+	return () => createFormPolicy({ ...runtimeSettings(), ...values }, httpOptions({ production }));
 }
 
 test('production derives the CSRF source origin from APP_URL only without an explicit target', () => {
-	expect(settings(true, { appUrl: 'https://app.example.test/base' })).not.toThrow();
-	expect(settings(false, { appUrl: 'not a url' })).not.toThrow();
+	expect(formPolicy(true, { appUrl: 'https://app.example.test/base' })).not.toThrow();
+	expect(formPolicy(false, { appUrl: 'not a url' })).not.toThrow();
 	expect(
-		settings(true, {
+		formPolicy(true, {
 			appUrl: 'not a url',
 			csrfTargetOrigin: 'https://app.example.test',
 		}),
 	).not.toThrow();
-	expect(settings(true, {})).not.toThrow();
+	expect(formPolicy(true, {})).not.toThrow();
 	for (const appUrl of ['not a url', 'ftp://app.example.test']) {
-		expect(settings(true, { appUrl: appUrl }), appUrl).toThrow(
+		expect(formPolicy(true, { appUrl: appUrl }), appUrl).toThrow(
 			'Production CSRF needs CSRF_TARGET_ORIGIN or an HTTP(S) APP_URL to know the public origin.',
 		);
 	}
@@ -165,4 +148,35 @@ test('the forwarded host is the source only when the proxy that sends it is trus
 	// Spoofed by a peer that is not a trusted proxy.
 	expect(sent(false, 'https://acme.example.test')).toBe(false);
 	expect(sent(false, 'https://internal:3000')).toBe(true);
+});
+
+test('a form redirects only to a page of the configured public origin', () => {
+	const { forms } = createFormPolicy(
+		runtimeSettings(),
+		httpOptions({
+			flash: { secret: 'a-secret-of-sufficient-length', cookieName: 'flash', production: true },
+			csrf: { targetOrigin: 'https://public.test/' },
+		}),
+	);
+
+	const request = new Request('http://internal.test/profile');
+
+	expect(forms?.acceptsOrigin(request, 'https://public.test')).toBe(true);
+	expect(forms?.acceptsOrigin(request, 'http://internal.test')).toBe(false);
+});
+
+test('a page of the public origin of production is a page of this application', () => {
+	const { forms } = createFormPolicy(
+		runtimeSettings(),
+		httpOptions({
+			flash: { secret: 'a-secret-of-sufficient-length', cookieName: 'flash', production: true },
+			csrf: { appOrigin: 'https://public.test' },
+		}),
+	);
+
+	const request = new Request('http://internal.test/profile');
+
+	expect(forms?.acceptsOrigin(request, 'https://public.test')).toBe(true);
+	expect(forms?.acceptsOrigin(request, 'http://internal.test')).toBe(true);
+	expect(forms?.acceptsOrigin(request, 'https://evil.test')).toBe(false);
 });

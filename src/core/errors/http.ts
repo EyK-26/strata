@@ -197,7 +197,6 @@ export {
 	NotFoundError,
 	PayloadTooLargeError,
 	PreconditionFailedError,
-	policyRefusal,
 	ServiceUnavailableError,
 	toHttpError,
 	UnauthorizedError,

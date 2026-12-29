@@ -10,8 +10,6 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
-import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
-import { composeMiddleware } from '#core/http/middleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -42,53 +40,6 @@ function createKernelDependencies(): AppDependencies {
 
 	return createMockDependencies(container, new CacheRepository(new SimpleCache(60_000, 20)));
 }
-
-describe('createAuthorizeMiddleware', () => {
-	let previousHeaders: string | undefined;
-
-	beforeEach(() => {
-		previousHeaders = enableDevAuthHeaders();
-	});
-	afterEach(() => {
-		restoreDevAuthHeaders(previousHeaders);
-	});
-	test('returns 403 when the policy rejects the action', async () => {
-		const gate = new PolicyGate();
-
-		const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
-
-		gate.register('project', new ProjectPolicy());
-		const handler = composeMiddleware(
-			createAuthorizeMiddleware(gate, auth, 'project', 'archiveAll'),
-		)(async () => Response.json({ ok: true }));
-
-		const response = await handler(new Request('http://example.test/projects/1'));
-
-		expect(response.status).toBe(403);
-	});
-
-	test('allows authorized users through', async () => {
-		const gate = new PolicyGate();
-
-		const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
-
-		gate.register('project', new ProjectPolicy());
-		const handler = composeMiddleware(
-			createAuthorizeMiddleware(gate, auth, 'project', 'archiveAll'),
-		)(async () => Response.json({ ok: true }));
-
-		const response = await handler(
-			new Request('http://example.test/projects/1', {
-				headers: {
-					'x-authenticated-user-id': '1',
-					'x-authenticated-user-role': 'member',
-				},
-			}),
-		);
-
-		expect(response.status).toBe(200);
-	});
-});
 
 describe('HttpKernel policy routes', () => {
 	let previousHeaders: string | undefined;

@@ -1445,7 +1445,7 @@ test('account and ability refusals answer with their status and code', async () 
 
 	const asking = () => new Request(page('/notes'), { headers: { accept: 'application/json' } });
 
-	const requireAbility = createRequireAbilityMiddleware(createTokenAbilityChecker());
+	const requireAbility = createRequireAbilityMiddleware(createTokenAbilityChecker(), 'notes:write');
 
 	const unverified = { ...user, emailVerifiedAt: null };
 
@@ -1458,14 +1458,14 @@ test('account and ability refusals answer with their status and code', async () 
 		[
 			403,
 			'token_ability_missing',
-			() => invoke((request) => requireAbility('notes:write')(request, next), asking(), 'bearer'),
+			() => invoke((request) => requireAbility(request, next), asking(), 'bearer'),
 		],
 		[
 			403,
 			'email_unverified',
 			() =>
 				invoke(
-					(request) => createRequireVerifiedMiddleware(undefined, true, intended)(request, next),
+					(request) => createRequireVerifiedMiddleware(intended)(request, next),
 					asking(),
 					'session',
 					unverified,

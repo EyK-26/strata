@@ -204,6 +204,7 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 		'strata_session=',
 		'strata_session=invalid',
 		'strata_session',
+		'theme=dark; strata_session=%ZZ',
 	]) {
 		const proof = new Request('http://example.test/', {
 			headers: { cookie, 'x-authenticated-user-id': '2' },

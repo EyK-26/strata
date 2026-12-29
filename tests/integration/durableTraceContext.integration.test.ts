@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { RedisClient } from 'bun';
 
 import { Logger, runWithLogger } from '#core/logging/logger';
@@ -23,7 +24,11 @@ import {
 	runWithTraceparent,
 	validTraceparent,
 } from '#core/tracing/traceContext';
-import { createTracingMiddleware, createTracingRuntime } from '#core/tracing/tracingMiddleware';
+import {
+	createCorrelationMiddleware,
+	createTracingMiddleware,
+	createTracingRuntime,
+} from '#core/tracing/tracingMiddleware';
 
 import { createIdentityQueue } from '../helpers/identityQueue';
 import { redisTest } from '../helpers/infrastructure';
@@ -146,30 +151,36 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 		);
 
 		try {
-			for (const sampleRatio of [0, 1]) {
-				const runtime = createTracingRuntime({ env: {}, sampleRatio });
+			for (const [marker, sampleRatio] of [
+				['not sampled', 0],
+				['sampled', 1],
+				['no collector', undefined],
+			] as const) {
+				const runtime =
+					sampleRatio === undefined
+						? undefined
+						: createTracingRuntime({ env: {}, exporter: new InMemorySpanExporter(), sampleRatio });
 
 				try {
-					const response = await createTracingMiddleware(runtime)(
-						new Request('http://fixture/jobs'),
-						async () => {
-							await identityQueue.dispatch(job, { marker: String(sampleRatio) });
+					const response = await (
+						runtime ? createTracingMiddleware(runtime) : createCorrelationMiddleware()
+					)(new Request('http://fixture/jobs'), async () => {
+						await identityQueue.dispatch(job, { marker });
 
-							return new Response();
-						},
-					);
+						return new Response();
+					});
 
 					const parent = response.headers.get('traceparent') ?? undefined;
 
 					expect(validTraceparent(parent)).toBe(true);
-					expect(parent?.slice(-2)).toBe(sampleRatio ? '01' : '00');
+					expect(parent?.slice(-2)).toBe(sampleRatio === 0 ? '00' : '01');
 					await runWithTraceContext(unrelated, async () => {
 						await expect(worker.processNext()).resolves.toBe(true);
 						expect(currentTraceId()).toBe(unrelated.traceId);
 					});
-					expect(seen.at(-1)).toEqual({ marker: String(sampleRatio), parent });
+					expect(seen.at(-1)).toEqual({ marker, parent });
 				} finally {
-					await runtime.shutdown();
+					await runtime?.shutdown();
 				}
 			}
 
@@ -380,6 +391,21 @@ test('outbox preserves optional origin through retries of the worker and an oper
 					parent: sampled.slice(0, -2) + (traceFlags ? '01' : '00'),
 				});
 			}
+
+			const response = await createCorrelationMiddleware()(
+				new Request('http://fixture/orders'),
+				async () => {
+					await fixture.publish(outbox, 'request');
+
+					return new Response();
+				},
+			);
+
+			await process();
+			expect(seen.at(-1)).toEqual({
+				id: 'request',
+				parent: response.headers.get('traceparent') ?? '',
+			});
 
 			await fixture.publish(outbox, 'invalid');
 			await fixture.db.unsafe(

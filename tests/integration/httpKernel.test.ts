@@ -97,7 +97,7 @@ describe('HttpKernel', () => {
 	afterEach(() => {
 		restoreDevAuthHeaders(previousHeaders);
 	});
-	test('response tracing uses only the runtime installed in this application container', async () => {
+	test('a request is traced by the runtime of its own application, or without one only gets ids', async () => {
 		const exporterA = new InMemorySpanExporter();
 
 		const exporterB = new InMemorySpanExporter();
@@ -151,7 +151,9 @@ describe('HttpKernel', () => {
 				new Request('http://untraced', { headers: { 'x-request-id': 'local-correlation' } }),
 			);
 
-			expect(untracedResponse.headers.get('x-trace-id')).toBeNull();
+			expect(untracedResponse.headers.get('x-trace-id')).toHaveLength(32);
+			await runtimeB.forceFlush();
+			expect(exporterB.getFinishedSpans()).toHaveLength(2);
 			expect(untracedResponse.headers.get('x-request-id')).toBe('local-correlation');
 		} finally {
 			await Promise.allSettled([runtimeA.shutdown(), runtimeB.shutdown()]);
@@ -806,34 +808,17 @@ describe('HttpKernel', () => {
 	});
 });
 
-for (const views of ['without HTTP persistence options', 'with explicit views features'] as const) {
-	test(`web error boundaries redact production errors ${views}`, async () => {
-		const config = runtimeSettings();
+for (const viewsEnabled of [false, true]) {
+	test(`web error boundaries redact production errors (views=${viewsEnabled})`, async () => {
+		const dependencies = createKernelDependencies(runtimeSettings());
 
-		const dependencies = createKernelDependencies(config);
+		const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
-		if (views === 'with explicit views features') {
-			// Views and production come only from the HTTP options the caller passes.
-			const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
-
-			dependencies.container.set(
-				HTTP_PERSISTENCE_OPTIONS,
-				Object.freeze({
-					...http,
-					production: true,
-					features: {
-						emailVerificationRequired: false,
-						etagEnabled: true,
-						...http.features,
-						viewsEnabled: true,
-					},
-				}),
-			);
-		} else {
-			// Without HTTP options the kernel assumes production and has no views.
-			dependencies.container = new ServiceContainer();
-			dependencies.container.set(APPLICATION_SETTINGS, config);
-		}
+		dependencies.container.set(HTTP_PERSISTENCE_OPTIONS, {
+			...http,
+			production: true,
+			features: { ...http.features, viewsEnabled },
+		});
 
 		const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('#core/view/tokens');
 
@@ -856,7 +841,7 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 		expect(response.status).toBe(500);
 		const body = await response.text();
 
-		if (views === 'with explicit views features') {
+		if (viewsEnabled) {
 			expect(body).toContain('fixture error view');
 		} else {
 			expect(JSON.parse(body)).toEqual({

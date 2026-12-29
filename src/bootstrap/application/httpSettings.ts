@@ -49,7 +49,7 @@ export function httpSettings({
 			etagEnabled: env.FEATURE_ETAG !== 'false',
 		},
 		csrf:
-			auth.config.sessionEnabled !== false || views
+			auth.config.sessionEnabled || views
 				? {
 						token: csrfTokenOptionsFromEnvironment(env),
 						allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',

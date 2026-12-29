@@ -1,5 +1,4 @@
-import { runWithAuthUser } from '../auth/authContext';
-import type { AuthReader } from '../auth/authReader';
+import { currentAuthUser } from '../auth/authContext';
 import { createIntendedUrlCookieFromRequest } from '../auth/intendedUrlCookie';
 import { UnauthorizedError } from '../errors/http';
 
@@ -24,14 +23,11 @@ function signInRedirect(
 }
 
 function createRequireWebAuthMiddleware(
-	auth: AuthReader,
 	intendedOptions: import('../auth/intendedUrlCookie').IntendedUrlCookieOptions,
 ): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
-		const user = await auth.resolve(request);
-
-		if (user) {
-			return await runWithAuthUser(user, () => next());
+		if (currentAuthUser()) {
+			return await next();
 		}
 
 		if (requestPrefersJson(request)) {

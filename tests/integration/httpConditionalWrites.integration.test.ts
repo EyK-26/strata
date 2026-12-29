@@ -7,13 +7,12 @@ import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
 import type { Model } from '#core/database/model';
 import { defineModel, field } from '#core/database/modelAuthoring';
-import type { TransactionSession } from '#core/database/session';
 import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
-import { bindRecord } from '#core/http/securedRouteModelBinding';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { bindTestRecord } from '../helpers/boundRecord';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { enterTransport } from '../helpers/enterTransport';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
@@ -554,15 +553,15 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 			let selected = partial;
 
 			const handler = mock(
-				async (_request: Request, model: ArchivedEntry, transaction?: TransactionSession) => {
-					expect(transaction?.model(ArchivedEntry)).toBeDefined();
+				async (_request: Request, model: ArchivedEntry, scope: { readonly database: object }) => {
+					expect(scope.database).toHaveProperty('model');
 					expect(await model.forceDelete()).toBe(true);
 
 					return new Response(null, { status: 204 });
 				},
 			);
 
-			const route = bindRecord(
+			const route = bindTestRecord(
 				{
 					param: 'id',
 					find: byId(async () => selected),

@@ -3,28 +3,27 @@ import {
 	type CorsConfig,
 	type CorsOptions,
 	type CorsOptions as RootCorsOptions,
-	createCorsMiddleware,
+	createCorsPreflight,
 	resolveCorsConfig,
 } from '#core/http/corsMiddleware';
-import type { Middleware } from '#core/http/middleware';
 
 export function corsContractFixtures(): void {
 	const names = ['Idempotency-Key'] as const;
 
 	const options: CorsOptions & RootCorsOptions = { additionalAllowedHeaders: names };
 
-	const middleware: Middleware = createCorsMiddleware(options);
+	const preflight: (request: Request) => Response = createCorsPreflight(options);
 
 	const config: CorsConfig = resolveCorsConfig(options);
 
-	void middleware;
+	void preflight;
 	void config;
 	// @ts-expect-error Header names are strings, not arbitrary metadata.
-	createCorsMiddleware({ additionalAllowedHeaders: [42] });
+	createCorsPreflight({ additionalAllowedHeaders: [42] });
 	// @ts-expect-error A comma-separated setting belongs to env, not the typed array API.
-	createCorsMiddleware({ additionalAllowedHeaders: 'X-Key' });
+	createCorsPreflight({ additionalAllowedHeaders: 'X-Key' });
 	// @ts-expect-error null is not an explicit header policy.
-	createCorsMiddleware({ additionalAllowedHeaders: null });
+	createCorsPreflight({ additionalAllowedHeaders: null });
 }
 
 import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';

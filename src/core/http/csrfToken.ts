@@ -1,9 +1,8 @@
-import { timingSafeEqual } from 'node:crypto';
-
 import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
 import { browserCookieName, cookieHeader } from '../security/cookie';
 import { purposeKey } from '../security/purposeKey';
+import { timingSafeCompareString } from '../security/timingSafeCompare';
 
 import { receiveBody } from './bodySizeLimitMiddleware';
 import { readRequestCookie } from './cookies.ts';
@@ -46,18 +45,6 @@ function csrfVerifyOptions(options: CsrfTokenOptions) {
 
 function verifyCsrfTokenValue(token: string, options: CsrfTokenOptions): boolean {
 	return Bun.CSRF.verify(token, csrfVerifyOptions(options));
-}
-
-function tokensMatch(left: string, right: string): boolean {
-	const leftBuffer = Buffer.from(left);
-
-	const rightBuffer = Buffer.from(right);
-
-	if (leftBuffer.length !== rightBuffer.length) {
-		return false;
-	}
-
-	return timingSafeEqual(leftBuffer, rightBuffer);
 }
 
 function createCsrfTokenCookie(options: CsrfTokenOptions): { token: string; cookie: string } {
@@ -141,7 +128,7 @@ function verifyCsrfToken(
 		return false;
 	}
 
-	if (!tokensMatch(submittedToken, cookieValue)) {
+	if (!timingSafeCompareString(submittedToken, cookieValue)) {
 		return false;
 	}
 

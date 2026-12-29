@@ -1,4 +1,3 @@
-import type { Middleware } from './middleware';
 import { addVary } from './vary';
 
 interface CorsConfig {
@@ -72,28 +71,16 @@ function resolveCorsConfig(options: CorsOptions = {}): CorsConfig {
 	};
 }
 
-function createCorsMiddleware(
-	options: CorsOptions = {},
-	{ handlePreflight = true }: { handlePreflight?: boolean } = {},
-): Middleware {
+/** The answer to an OPTIONS request of a route that has no handler of its own for it. */
+function createCorsPreflight(options: CorsOptions = {}): (request: Request) => Response {
 	const applyHeaders = createCorsResponseHeaders(options);
 
-	return async (request: Request, next: () => Promise<Response>) => {
-		if (handlePreflight && request.method === 'OPTIONS') {
-			const response = new Response(null, { status: 204 });
+	return (request) => {
+		const response = new Response(null, { status: 204 });
 
-			applyHeaders(request, response.headers);
+		applyHeaders(request, response.headers);
 
-			return response;
-		}
-
-		const response = await next();
-
-		const result = new Response(response.body, response);
-
-		applyHeaders(request, result.headers);
-
-		return result;
+		return response;
 	};
 }
 
@@ -144,4 +131,4 @@ function createCorsResponseHeaders(options: CorsOptions = {}) {
 }
 
 export type { CorsConfig, CorsOptions };
-export { createCorsMiddleware, createCorsResponseHeaders, resolveCorsConfig };
+export { createCorsPreflight, createCorsResponseHeaders, resolveCorsConfig };

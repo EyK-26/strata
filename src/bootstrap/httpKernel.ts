@@ -1,5 +1,3 @@
-import type { AuthReader } from '#core/auth/authReader';
-import type { TransactionSession } from '#core/database/session';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
 import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import type { RouteRequest } from '#core/http/route';
@@ -9,17 +7,13 @@ import {
 	checksModelPrecondition,
 	prepareModelAuthorization,
 	type RouteModelAuthorization,
-	type RouteModelBindingPorts,
 } from '#core/http/securedRouteModelBinding';
 import type { RouteModelContract, RouteRecord } from '#core/openapi/registeredRoute';
 
-import { CORE_POLICY_GATE_TOKEN } from './config';
+import { APPLICATION_SETTINGS, CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
-import {
-	createHttpResponseMiddleware,
-	resolveHttpResponseSettings,
-} from './httpResponseComposition';
+import { createFormPolicy, createHttpResponseMiddleware } from './httpResponseComposition';
 import { compileHttpRoute, type HttpRouteOptions, type RouteServices } from './httpRoutePolicy';
 import { createHttpThrottles, type HttpThrottles } from './httpThrottles';
 import type { ComposedRouteHandler } from './ownedHttpRoute';
@@ -33,7 +27,6 @@ import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
-	RecordPolicyContext,
 	RouteEntry,
 } from './persistenceContracts';
 import { checkedRouteRequestPolicy } from './requestPolicy';
@@ -65,18 +58,18 @@ class HttpKernel {
 	private readonly routeServices: RouteServices;
 	private readonly etagEnabled: boolean;
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
-	private readonly persistence: ReturnType<typeof createHttpPersistence> | undefined;
+	private readonly persistence: ReturnType<typeof createHttpPersistence>;
 	private readonly beforeAuthentication: Middleware | undefined;
 	/** The response policy of a public answer, which opens no persistence. */
 	private readonly publicStack: (request: Request, work: RouteHandler) => Promise<Response>;
 	constructor(private readonly dependencies: AppDependencies) {
-		const http = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
-			? dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS)
-			: undefined;
+		const { container } = dependencies;
 
-		const settings = resolveHttpResponseSettings(dependencies, http);
+		const http = container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS);
 
-		const beforeAuthentication = http?.extensions?.beforeAuthentication;
+		const forms = createFormPolicy(container.resolve(APPLICATION_SETTINGS), http);
+
+		const beforeAuthentication = http.extensions?.beforeAuthentication;
 
 		if (beforeAuthentication) {
 			this.beforeAuthentication = async ({ headers, method, url, signal }, next) => {
@@ -95,46 +88,23 @@ class HttpKernel {
 			};
 		}
 
-		this.etagEnabled = settings.etagEnabled;
-		this.throttles = createHttpThrottles(dependencies.container, settings.responsePolicy);
+		this.etagEnabled = http.features.etagEnabled;
+		this.throttles = createHttpThrottles(container, http.responsePolicy);
 		this.routeServices = {
 			dependencies,
 			http,
-			viewsEnabled: settings.viewsEnabled,
-			emailVerificationRequired: settings.emailVerificationRequired,
-			csrf: settings.csrfCheck,
-			exempt: settings.exemptCsrfCheck,
+			csrf: forms.check,
+			exempt: forms.exemptCheck,
 		};
 		this.responses = Object.freeze({
-			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
-			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
+			json: Object.freeze(createHttpResponseMiddleware(container, http, forms, 'json')),
+			web: Object.freeze(createHttpResponseMiddleware(container, http, forms, 'web')),
 		});
 		this.publicStack = composeMiddleware(...this.responses.web)(
 			(request: Request, work: RouteHandler) => work(request),
 		);
 
-		this.persistence = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
-			? createHttpPersistence(
-					dependencies.invoke,
-					dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS),
-				)
-			: undefined;
-	}
-
-	routeModelBindingPorts(
-		auth: Pick<AuthReader, 'resolve'>,
-		context?: RecordPolicyContext,
-	): RouteModelBindingPorts {
-		const gate = this.dependencies.container.resolve(CORE_POLICY_GATE_TOKEN);
-
-		const authorize = gate.authorizeRecord;
-
-		return Object.freeze({
-			auth,
-			authorize: (...args: Parameters<RouteModelBindingPorts['authorize']>) =>
-				authorize.call(gate, ...args, context),
-			etagEnabled: this.etagEnabled,
-		});
+		this.persistence = createHttpPersistence(dependencies.invoke, http);
 	}
 
 	/** Declare a record route. Lookup, policy and controller receive the same request scope. */
@@ -147,41 +117,33 @@ class HttpKernel {
 
 		const conditional = this.etagEnabled && policy.precondition !== false;
 
-		const bind = (request: RouteRequest<Params>, ports: BusinessRequestPorts) => {
-			const actionPorts = (database?: TransactionSession) =>
-				database && database !== ports.database ? Object.freeze({ ...ports, database }) : ports;
+		const gate = this.dependencies.container.resolve(CORE_POLICY_GATE_TOKEN);
 
-			return bindSecuredRecord<RouteRequest<Params>, Model>(
-				{
-					param,
-					authorization: policy,
-					find: (key, req, database) => find(key, req, actionPorts(database)),
-				},
-				(req, record, database, parent) => handler(req, record, actionPorts(database), parent),
-				{
-					...this.routeModelBindingPorts(ports.auth, { database: ports.database }),
-					etagEnabled: conditional,
-				},
-			)(request);
-		};
+		const bound = bindSecuredRecord<RouteRequest<Params>, Model, BusinessRequestPorts>(
+			{
+				param,
+				find,
+				authorization: policy,
+				conditional,
+				authorize: (resource, action, user, record, { database }) =>
+					gate.authorizeRecord(resource, action, user, record, { database }),
+			},
+			handler,
+		);
 
 		const bindRequest: BusinessRouteHandler<RouteRequest<Params>> = (request, ports) => {
-			const database = ports.database;
+			const { database } = ports;
 
-			if (
-				conditional &&
+			// Run the lookup, authorization and action together so the bound model and any aliases
+			// the handler resolves use the transaction that owns the lock.
+			return conditional &&
 				checksModelPrecondition(request.method) &&
 				(request.headers.has('if-match') || request.headers.has('if-none-match')) &&
 				!('requestRollback' in database)
-			) {
-				// Run the lookup, authorization and action together so the bound model and
-				// any aliases the handler resolves use the transaction that owns the lock.
-				return database.transaction((selected) =>
-					bind(request, Object.freeze({ ...ports, database: selected })),
-				);
-			}
-
-			return bind(request, ports);
+				? database.transaction((selected) =>
+						bound(request, Object.freeze({ ...ports, database: selected })),
+					)
+				: bound(request, ports);
 		};
 
 		const model = Object.freeze({
@@ -279,7 +241,7 @@ class HttpKernel {
 			throttle === undefined
 				? undefined
 				: throttle === 'api'
-					? this.throttles.api()
+					? this.throttles.api
 					: this.throttles.named(throttle);
 
 		const limit = admit && Object.freeze({ admit, page: compiled.refusedPage });
@@ -313,9 +275,7 @@ class HttpKernel {
 				? [this.beforeAuthentication]
 				: []),
 			...(scim ?? []),
-		)((request: T, entry: RouteEntry<T>) =>
-			this.requirePersistence()(request, entry, record, admission),
-		);
+		)((request: T, entry: RouteEntry<T>) => this.persistence(request, entry, record, admission));
 
 		const route = ownedHttpRoute(compiled.entry, (request, entry) =>
 			scim
@@ -326,14 +286,6 @@ class HttpKernel {
 		writeRouteRecord(route, record);
 
 		return route;
-	}
-
-	private requirePersistence() {
-		if (!this.persistence) {
-			throw new Error('Explicit HTTP persistence composition is required.');
-		}
-
-		return this.persistence;
 	}
 
 	/** Render the page no route serves for its visitor, so a signed-in visitor stays signed in. */

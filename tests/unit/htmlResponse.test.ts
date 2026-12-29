@@ -32,12 +32,4 @@ describe('html response helpers', () => {
 		expect(html).not.toContain('href="/assets/app.css"');
 		expect(html).toContain('Not Found');
 	});
-
-	test('custom not-found bodies are non-storeable without changing their content', async () => {
-		const response = await notFoundHtmlResponse('<p>Private fixture detail</p>');
-
-		expect(response.status).toBe(404);
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(await response.text()).toBe('<p>Private fixture detail</p>');
-	});
 });

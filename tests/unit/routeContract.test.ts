@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
 
 import { getRouteInventory } from '#bootstrap/routeCompiler';
+import { PolicyGate } from '#core/auth/policy';
 import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import { rule } from '#core/validation/rules';
 
+import { CORE_POLICY_GATE_TOKEN } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileMap } from '../helpers/compileRoutes';
@@ -120,7 +122,10 @@ test('route declarations reject ambiguous request bodies and statuses without a 
 });
 
 test('string-key model bindings preserve the key through route compilation and OpenAPI', () => {
-	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+	const container = new ServiceContainer();
+
+	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
+	const kernel = createHttpKernel(createMockDependencies(container));
 
 	const view = kernel.bindRecord(
 		{

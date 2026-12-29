@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { NotFoundError } from '#core/errors/http';
-import { bindRecord } from '#core/http/securedRouteModelBinding';
 
+import { bindTestRecord } from '../helpers/boundRecord';
 import { byKey } from '../helpers/recordFinders';
 
 class PublicForumPolicy extends Policy {
@@ -24,7 +24,7 @@ describe('bindRecord by a string key', () => {
 			etagEnabled: true,
 		};
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'slug',
 				find: byKey(async (slug) => ({ slug })),
@@ -58,7 +58,7 @@ describe('bindRecord by a string key', () => {
 			etagEnabled: true,
 		};
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'slug',
 				find: byKey(async () => null),
@@ -88,7 +88,7 @@ describe('bindRecord by a string key', () => {
 			etagEnabled: true,
 		};
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'slug',
 				find: byKey(async (slug) => ({ category: 'general', slug })),

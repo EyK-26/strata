@@ -34,10 +34,6 @@ const authContext = new AsyncLocalStorage<AuthUser | null>();
 
 const credentialSourceContext = new AsyncLocalStorage<CredentialSource>();
 
-function runWithAuthUser<T>(user: AuthUser | null, callback: () => T | Promise<T>): T | Promise<T> {
-	return authContext.run(user, callback);
-}
-
 /** Install both stores and return exactly what the callback returns. */
 function runWithAuthContext<R>(
 	user: AuthUser | null,
@@ -68,5 +64,4 @@ export {
 	currentCredentialSource,
 	isTokenCredential,
 	runWithAuthContext,
-	runWithAuthUser,
 };

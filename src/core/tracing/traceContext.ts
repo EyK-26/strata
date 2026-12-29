@@ -26,6 +26,18 @@ function validTraceparent(value: unknown): value is string {
 	);
 }
 
+/**
+ * The identity that a request's `traceparent` names, read as OpenTelemetry reads it: a later
+ * version counts as version 00, without the fields it adds.
+ */
+function receivedTraceparent(header: string): string | undefined {
+	const parent = `00${header.slice(2, 55)}`;
+
+	const later = header.length <= 256 && /^(?!00|ff)[0-9a-f]{2}.{53}(?:-|$)/.test(header);
+
+	return (later || header === parent) && validTraceparent(parent) ? parent : undefined;
+}
+
 function currentTraceparent(): string | undefined {
 	const context = traceContextStorage.getStore();
 
@@ -69,6 +81,7 @@ function currentTraceId(): string | null {
 export {
 	currentTraceId,
 	currentTraceparent,
+	receivedTraceparent,
 	runWithTraceContext,
 	runWithTraceparent,
 	traceContextStorage,

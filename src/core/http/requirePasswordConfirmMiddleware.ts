@@ -9,7 +9,6 @@ import { requestPrefersJson } from './contentNegotiation';
 import { sourcePage } from './formState';
 import type { Middleware } from './middleware';
 import { signInRedirect } from './requireWebAuthMiddleware';
-import { errorResponse } from './response';
 import { sanitizeInternalPath } from './safeInternalPath';
 
 const PASSWORD_CONFIRM_MESSAGE = 'Password confirmation required.';
@@ -27,7 +26,7 @@ function createRequirePasswordConfirmMiddleware(
 
 		if (!user) {
 			if (json) {
-				return errorResponse(new UnauthorizedError('Authentication required.'));
+				throw new UnauthorizedError('Authentication required.');
 			}
 
 			return signInRedirect(request, intendedUrl);
@@ -38,7 +37,7 @@ function createRequirePasswordConfirmMiddleware(
 		}
 
 		if (json) {
-			return errorResponse(new HttpError(423, PASSWORD_CONFIRM_MESSAGE));
+			throw new HttpError(423, PASSWORD_CONFIRM_MESSAGE);
 		}
 
 		const url = new URL(request.url);

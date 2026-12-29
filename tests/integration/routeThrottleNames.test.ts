@@ -262,15 +262,11 @@ describe('applications register named route throttles', () => {
 			store.dispose();
 		}
 
-		const invalid = kernelWith(store, {}, (owned) =>
-			owned.set(CORE_HTTP_THROTTLES_TOKEN, { register: { maxAttempts: 1, decaySeconds: 1 } }),
-		);
-
-		// Built-ins resolve without the application map; a named route validates it.
-		expect(() => invalid.route(ok, { throttle: 'register' })).not.toThrow();
-		expect(() => invalid.route(ok, { throttle: 'uploads' })).toThrow(
-			'The "register" throttle is built in and cannot be redefined.',
-		);
+		expect(() =>
+			kernelWith(store, {}, (owned) =>
+				owned.set(CORE_HTTP_THROTTLES_TOKEN, { register: { maxAttempts: 1, decaySeconds: 1 } }),
+			),
+		).toThrow('The "register" throttle is built in and cannot be redefined.');
 	});
 
 	test('route declarations refuse malformed and unknown throttle names', () => {

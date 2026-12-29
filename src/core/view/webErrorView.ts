@@ -1,3 +1,4 @@
+import { pullFlash, withFlashClear } from '../http/flashSession';
 import { currentRequestMeta } from '../http/requestMetaContext';
 import { sanitizeInternalPath } from '../http/safeInternalPath';
 import { language, visitorText } from '../language/language';
@@ -137,16 +138,9 @@ function errorTemplateName(status: number): string {
 	return 'errors/error';
 }
 
-async function renderWebErrorHtml(
-	input: WebErrorViewInput,
-	render: WebErrorView = currentRequestMeta().webErrorView ?? createWebErrorView(),
-): Promise<string> {
-	return render(input);
-}
-
 async function htmlErrorResponse(
 	input: WebErrorViewInput & { status: number },
-	render?: WebErrorView,
+	render: WebErrorView = currentRequestMeta().webErrorView ?? createWebErrorView(),
 ): Promise<Response> {
 	const shown = {
 		...input,
@@ -154,30 +148,26 @@ async function htmlErrorResponse(
 		message: visitorText(input.message),
 	};
 
-	const response = htmlResponse(await renderWebErrorHtml(shown, render), { status: input.status });
+	const response = htmlResponse(await render(shown), { status: input.status });
 
 	response.headers.set('Cache-Control', 'no-store');
 
-	return response;
+	const { forms, request: served, webErrorView } = currentRequestMeta();
+
+	const request = input.request ?? served;
+
+	// The application's own error page has a layout, which shows the waiting message too.
+	return render === webErrorView && forms && request && pullFlash(request, forms.flash)
+		? withFlashClear(response, forms.flash)
+		: response;
 }
 
-async function notFoundHtmlResponse(body?: string, render?: WebErrorView): Promise<Response> {
-	if (body !== undefined) {
-		const response = htmlResponse(body, { status: 404 });
-
-		response.headers.set('Cache-Control', 'no-store');
-
-		return response;
-	}
-
-	return htmlErrorResponse(
-		{
-			status: 404,
-			title: 'Not Found',
-			message: 'The page you requested was not found.',
-		},
-		render,
-	);
+async function notFoundHtmlResponse(): Promise<Response> {
+	return htmlErrorResponse({
+		status: 404,
+		title: 'Not Found',
+		message: 'The page you requested was not found.',
+	});
 }
 
 export type { WebErrorView, WebErrorViewInput, WebErrorViewOptions };
@@ -187,5 +177,4 @@ export {
 	htmlErrorResponse,
 	notFoundHtmlResponse,
 	renderKernelErrorChrome,
-	renderWebErrorHtml,
 };

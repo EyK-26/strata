@@ -55,6 +55,7 @@ import {
 import type { JobManifestEntry } from '../discovery';
 import { createEventBindings } from '../events';
 import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
+import type { HttpResponsePolicy } from '../httpResponsePolicy';
 import { throttleStoreFactory } from '../httpThrottles';
 import { createBillingService } from '../integrations/billingService';
 import { withApplicationModelScope } from '../modelInvocation';
@@ -373,7 +374,7 @@ interface FrameworkServiceOptions {
 	readonly appConfig: ReturnType<typeof loadApplicationConfig>;
 	readonly workspaceSelection: WorkspaceSelection | undefined;
 	readonly http: HttpPersistenceOptions;
-	readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
+	readonly responsePolicy: HttpResponsePolicy;
 	readonly policies: ReadonlyMap<string, Policy>;
 	/** The application's one resolver, under which its routes are named. */
 	readonly services: ServiceResolver;
@@ -433,7 +434,7 @@ export function createFrameworkServices({
 function jobThrottle(
 	store: SharedThrottleStore,
 	services: ServiceResolver,
-	{ namespace, memoryThrottle }: NonNullable<HttpPersistenceOptions['responsePolicy']>,
+	{ namespace, memoryThrottle }: HttpResponsePolicy,
 ): Pick<ThrottleStore, 'attempt'> {
 	return Object.freeze({
 		attempt: (key, attempt) =>

@@ -16,12 +16,11 @@ import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
-import type { HttpPersistenceOptions } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { webServerResource } from '../../src/bootstrap/web/server';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { bindHttpOptions } from '../helpers/httpOptions';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -59,7 +58,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 
 	const container = new ServiceContainer();
 
-	const options: HttpPersistenceOptions = {
+	bindHttpOptions(container, {
 		workspaces: false,
 		production: true,
 		allowWorkspaceDevHeaders: false,
@@ -79,9 +78,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 			workspaceAbilities: () => [],
 			workspace: async () => null,
 		}),
-	};
-
-	container.set(HTTP_PERSISTENCE_OPTIONS, options);
+	});
 	const kernel = createHttpKernel({
 		invoke,
 		container,
@@ -214,7 +211,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 
 	const container = new ServiceContainer();
 
-	container.set(HTTP_PERSISTENCE_OPTIONS, {
+	bindHttpOptions(container, {
 		workspaces: false,
 		production: false,
 		allowWorkspaceDevHeaders: false,
@@ -228,7 +225,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 			workspaceAbilities: () => [],
 			workspace: async () => null,
 		}),
-	} satisfies HttpPersistenceOptions);
+	});
 	const kernel = createHttpKernel({
 		invoke,
 		container,

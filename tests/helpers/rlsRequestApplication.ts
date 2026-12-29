@@ -9,7 +9,7 @@ import {
 	createAccountServices,
 	defineAccountDirectory,
 } from '#bootstrap/auth/accounts';
-import type { HttpPersistenceOptions, MetadataFactory } from '#bootstrap/persistenceContracts';
+import type { MetadataFactory } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineModel, field } from '#core/database/modelAuthoring';
@@ -26,6 +26,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 import { createAccountFlowSchema, User } from './accountFlowFixture';
 import { encryptionKeyring } from './encryptionKeyring';
 import { enterTransport } from './enterTransport';
+import type { HttpOptionChanges } from './httpOptions';
 import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
 import { ensurePostgresAppRole } from './postgresAppRole';
 import { createPostgresWireCounter } from './postgresWireCounter';
@@ -48,7 +49,7 @@ interface Settings {
 	readonly guards?: readonly ('api' | 'session')[];
 	readonly environment?: Readonly<Record<string, string>>;
 	readonly services?: Partial<AccountServicesOptions>;
-	readonly http?: Partial<HttpPersistenceOptions>;
+	readonly http?: HttpOptionChanges;
 	/** Seconds a request waits for the one connection. */
 	readonly poolTimeout?: number;
 }

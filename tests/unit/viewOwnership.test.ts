@@ -92,7 +92,11 @@ test('custom error pages, chrome, and owner data remain isolated across interlea
 		);
 
 		expect(responses).toHaveLength(8);
-		const missing = await view.notFoundHtmlResponse(undefined, first);
+
+		const missing = await runWithRequestMeta(
+			{ ipAddress: null, userAgent: null, webErrorView: first },
+			view.notFoundHtmlResponse,
+		);
 
 		expect(await missing.text()).toBe(
 			'<main>first:first:<h1>first:not-found:The page you requested was not found.</h1></main>',
@@ -134,7 +138,7 @@ test('missing and failed owned templates use escaped safe chrome without borrowi
 	const [customHtml, safeHtml, defaultHtml] = await Promise.all([
 		custom(input),
 		broken(input),
-		view.renderWebErrorHtml(input),
+		view.createWebErrorView()(input),
 	]);
 
 	expect(customHtml).toContain('custom:custom');

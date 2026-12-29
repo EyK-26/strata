@@ -2,7 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
-import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import type { AuthUser } from '#core/auth/authContext';
 import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
@@ -13,18 +13,16 @@ import { defineTable } from '#core/database/table';
 import { ForbiddenError, NotFoundError } from '#core/errors/http';
 import { etagFromModel } from '#core/http/etag';
 import type { RouteRequest } from '#core/http/route';
-import {
-	bindRecord,
-	type RouteModelAuthorization,
-	type RouteModelBindingPorts,
-} from '#core/http/securedRouteModelBinding';
+import type { RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
 import { createApplication } from '#core/runtime/application';
 import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { bindTestRecord, type RecordPorts } from '../helpers/boundRecord';
 import { enterTransport } from '../helpers/enterTransport';
+import { bindHttpOptions } from '../helpers/httpOptions';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -64,11 +62,11 @@ function bind(
 	resolver: (id: number | string, request: RouteRequest<Params>) => Promise<Row>,
 	authorization: RouteModelAuthorization,
 	handler: (request: RouteRequest<Params>, model: Row) => Promise<Response>,
-	ports: RouteModelBindingPorts,
+	ports: RecordPorts,
 ) {
 	return kind === 'numeric'
-		? bindRecord({ param: 'id', find: byId(resolver), authorization }, handler, ports)
-		: bindRecord({ param: 'id', find: byKey(resolver), authorization }, handler, ports);
+		? bindTestRecord({ param: 'id', find: byId(resolver), authorization }, handler, ports)
+		: bindTestRecord({ param: 'id', find: byKey(resolver), authorization }, handler, ports);
 }
 
 for (const kind of ['numeric', 'key'] as const) {
@@ -79,10 +77,11 @@ for (const kind of ['numeric', 'key'] as const) {
 
 			const events: string[] = [];
 
+			let calls = 0;
+
 			const auth = {
-				calls: 0,
 				async resolve(_request?: Request): Promise<AuthUser | null> {
-					this.calls++;
+					calls++;
 					events.push('auth');
 
 					return { isActive: true, authVersion: 0, id: 7 };
@@ -93,7 +92,6 @@ for (const kind of ['numeric', 'key'] as const) {
 				auth,
 				etagEnabled: true,
 				async authorize(_resource: string, _action: string, user: AuthUser | null, model: unknown) {
-					assert.strictEqual(this, ports);
 					assert.equal(user?.id, 7);
 					assert.strictEqual(model, row);
 					events.push('authorize');
@@ -121,9 +119,6 @@ for (const kind of ['numeric', 'key'] as const) {
 				ports,
 			);
 
-			auth.resolve = async () => {
-				throw new Error('replacement auth must not run');
-			};
 			ports.authorize = async () => {
 				throw new Error('replacement gate must not run');
 			};
@@ -156,7 +151,7 @@ for (const kind of ['numeric', 'key'] as const) {
 				assert.strictEqual(result.error, opaque);
 			}
 
-			assert.equal(auth.calls, 1);
+			assert.equal(calls, 1);
 			assert.ok(!events.includes('handler'));
 		}
 	});
@@ -237,7 +232,7 @@ for (const kind of ['numeric', 'key'] as const) {
 	test(`${kind} binding retains parse, null model, auth rejection and view ETag options`, async () => {
 		let calls = 0;
 
-		const ports: RouteModelBindingPorts = {
+		const ports: RecordPorts = {
 			auth: {
 				resolve: async () => {
 					calls++;
@@ -265,7 +260,7 @@ for (const kind of ['numeric', 'key'] as const) {
 		assert.equal(calls, 0);
 		const missing =
 			kind === 'numeric'
-				? bindRecord(
+				? bindTestRecord(
 						{
 							param: 'id',
 							find: byId(async () => null),
@@ -278,7 +273,7 @@ for (const kind of ['numeric', 'key'] as const) {
 						},
 						ports,
 					)
-				: bindRecord(
+				: bindTestRecord(
 						{
 							param: 'id',
 							find: byKey(async () => null),
@@ -440,9 +435,13 @@ test('two actual composed applications retain their own gate, selected workspace
 			emailVerificationRequired: false,
 			viewsEnabled: false,
 			etagEnabled,
+			sessionEnabled: true,
+			tokenEnabled: true,
+			basicEnabled: true,
 		};
 
-		const http: HttpPersistenceOptions = {
+		container.set(HTTP_PERSISTENCE_OPTIONS, {
+			...bindHttpOptions(container),
 			features,
 			workspaces: true,
 			production: false,
@@ -457,9 +456,7 @@ test('two actual composed applications retain their own gate, selected workspace
 				workspaceAbilities: () => [],
 				workspace: async (id) => ({ id, slug: name }),
 			}),
-		};
-
-		container.set(HTTP_PERSISTENCE_OPTIONS, http);
+		});
 		const selectedKernel = createHttpKernel({
 			container,
 			invoke,
@@ -471,43 +468,37 @@ test('two actual composed applications retain their own gate, selected workspace
 
 		const route = (action: 'view' | 'update') =>
 			enterTransport(
-				selectedKernel.route<RouteRequest<Params>>(
-					async (req, ports) => {
-						const records = ports.database.table(widgets);
+				selectedKernel.bindRecord<Row, Params>(
+					{
+						param: 'id',
+						find: byId(
+							async (
+								id: number,
+								_request: Request,
+								{ database, established }: BusinessRequestPorts,
+							) =>
+								(
+									await database
+										.table(widgets)
+										.where({ id, workspace_id: established.workspace.id })
+										.get()
+								)[0],
+						),
+						authorization: {
+							resource: 'widget',
+							action,
+							etag: action === 'view',
+							requireIfMatch: action === 'update',
+						},
+					},
+					async (_request, record, { database }) => {
+						handlers++;
 
-						return bindRecord(
-							{
-								param: 'id',
-								find: byId(async (id) => {
-									const record = (
-										await records
-											.clone()
-											.where({ id, workspace_id: ports.established.workspace.id })
-											.get()
-									)[0];
+						if (action === 'update') {
+							await database.table(widgets).updateById(record.id, { name: `${name} updated` });
+						}
 
-									assert.ok(record);
-
-									return record;
-								}),
-								authorization: {
-									resource: 'widget',
-									action,
-									etag: action === 'view',
-									requireIfMatch: action === 'update',
-								},
-							},
-							async (_request, record) => {
-								handlers++;
-
-								if (action === 'update') {
-									await records.updateById(record.id, { name: `${name} updated` });
-								}
-
-								return Response.json(record);
-							},
-							selectedKernel.routeModelBindingPorts(ports.auth),
-						)(req);
+						return Response.json(record);
 					},
 					{ auth: 'required' },
 				),

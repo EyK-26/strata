@@ -16,16 +16,13 @@ import {
 	CORE_POLICY_GATE_TOKEN,
 } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { ownedHttpRoute, ownedPublicHttpRoute } from '../../src/bootstrap/ownedHttpRoute';
-import type {
-	BusinessRequestPorts,
-	HttpPersistenceOptions,
-} from '../../src/bootstrap/persistenceContracts';
+import type { BusinessRequestPorts } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { routeRecord } from '../../src/bootstrap/routeRecord';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { enterTransport } from '../helpers/enterTransport';
+import { bindHttpOptions } from '../helpers/httpOptions';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -67,11 +64,10 @@ async function fixture() {
 	original.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
 	original.set(CORE_HTTP_THROTTLE_STORE_TOKEN, sharedThrottles());
 	original.set(CORE_ABILITY_CHECKER_TOKEN, { tokenCan: () => true, requireAbility: () => {} });
-	const http: HttpPersistenceOptions = {
+	bindHttpOptions(original, {
 		workspaces: false,
 		production: false,
 		allowWorkspaceDevHeaders: false,
-		features: { viewsEnabled: false, emailVerificationRequired: false },
 		passwordConfirmation: {
 			cookieName: 'boundary_confirm',
 			secret: 'boundary-fixture-secret',
@@ -88,9 +84,7 @@ async function fixture() {
 				workspace: async () => null,
 			};
 		},
-	};
-
-	original.set(HTTP_PERSISTENCE_OPTIONS, http);
+	});
 	const container = new Proxy(original, {
 		get(target, property) {
 			const value = Reflect.get(target, property);

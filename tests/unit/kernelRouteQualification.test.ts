@@ -25,6 +25,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { enterTransport } from '../helpers/enterTransport';
+import type { HttpOptionChanges } from '../helpers/httpOptions';
 import { inProcess, serverOptions } from '../helpers/openServer';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 
@@ -104,10 +105,7 @@ test('nested transports isolate CSRF demand and apply private caching to plain J
 	}
 });
 
-function instrumentedKernel(
-	http: Partial<HttpPersistenceOptions> = {},
-	container = new ServiceContainer(),
-) {
+function instrumentedKernel(http: HttpOptionChanges = {}, container = new ServiceContainer()) {
 	const invocations: unknown[] = [];
 
 	const descriptors: unknown[] = [];

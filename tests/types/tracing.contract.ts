@@ -1,7 +1,10 @@
 /** Compiled by the type check; never executed. */
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+
 import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import { renderTracingMetrics, type TracingMetricsSnapshot } from '#core/tracing/health';
 import {
+	type CollectedTracingOptions,
 	createTracingMiddleware,
 	createTracingRuntime,
 	type TracingOptions,
@@ -9,8 +12,9 @@ import {
 } from '#core/tracing/tracingMiddleware';
 
 export async function tracingContracts(): Promise<void> {
-	const options: TracingOptions = {
+	const options: CollectedTracingOptions = {
 		env: {},
+		exporter: new InMemorySpanExporter(),
 		sampleRatio: 0.1,
 		maxQueueSize: 1024,
 		exportTimeoutMillis: 3000,
@@ -39,7 +43,11 @@ export async function tracingContracts(): Promise<void> {
 	await runtime.forceFlush();
 	await runtime.shutdown();
 	// @ts-expect-error Sampling ratios are numeric, never implicit string flags.
-	createTracingRuntime({ env: {}, sampleRatio: '0.1' });
+	createTracingRuntime({ ...options, sampleRatio: '0.1' });
+	const uncollected: TracingOptions = { env: {} };
+
+	// @ts-expect-error A runtime needs the exporter of a collector.
+	createTracingRuntime(uncollected);
 	// @ts-expect-error Exporter implementations must satisfy the SDK ownership contract.
 	createTracingRuntime({ env: {}, exporter: {} });
 	void [response, identity];

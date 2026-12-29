@@ -20,6 +20,9 @@ type TracingOptions = {
 	exportTimeoutMillis?: number;
 };
 
+/** Options with the transport to a collector, without which nothing is traced. */
+type CollectedTracingOptions = TracingOptions & { exporter: SpanExporter };
+
 type TracingRuntime = {
 	tracer: Tracer;
 	propagator: W3CTraceContextPropagator;
@@ -186,8 +189,8 @@ function tracingRuntimeOptions(options: TracingOptions) {
 	return { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay };
 }
 
-function createTracingRuntime(options: TracingOptions): TracingRuntime {
-	const { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay } =
+function createTracingRuntime(options: CollectedTracingOptions): TracingRuntime {
+	const { env, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay } =
 		tracingRuntimeOptions(options);
 
 	const { context }: typeof import('@opentelemetry/api') = requireTelemetry('@opentelemetry/api');
@@ -217,33 +220,27 @@ function createTracingRuntime(options: TracingOptions): TracingRuntime {
 				? new AlwaysOffSampler()
 				: new TraceIdRatioBasedSampler(ratio);
 
-	const sampler = disabled
-		? new AlwaysOffSampler()
-		: samplerName.startsWith('parentbased_')
-			? new ParentBasedSampler({ root: rootSampler })
-			: rootSampler;
+	const sampler = samplerName.startsWith('parentbased_')
+		? new ParentBasedSampler({ root: rootSampler })
+		: rootSampler;
 
-	const exporter = captureTracingOptions({ ...options, env }).exporter;
-
-	const health = createTracingHealth(!disabled, exporter !== undefined, timeout);
+	const health = createTracingHealth(timeout);
 
 	const provider = new TracerProvider({
 		resource: resourceFromAttributes({
 			'service.name': options.serviceName ?? otelServiceName(env),
 		}),
 		sampler,
-		spanProcessors: exporter
-			? [
-					new BatchSpanProcessor({
-						exporter: health.wrap(exporter),
-						selfObsMeterProvider: health.meterProvider,
-						maxQueueSize: queueSize,
-						maxExportBatchSize: batchSize,
-						scheduledDelayMillis: delay,
-						exportTimeoutMillis: timeout,
-					}),
-				]
-			: [],
+		spanProcessors: [
+			new BatchSpanProcessor({
+				exporter: health.wrap(options.exporter),
+				selfObsMeterProvider: health.meterProvider,
+				maxQueueSize: queueSize,
+				maxExportBatchSize: batchSize,
+				scheduledDelayMillis: delay,
+				exportTimeoutMillis: timeout,
+			}),
+		],
 		spanLimits: {
 			attributeCountLimit: 16,
 			attributeValueLengthLimit: 256,
@@ -280,34 +277,5 @@ function createTracingRuntime(options: TracingOptions): TracingRuntime {
 	};
 }
 
-/**
- * A runtime whose traces nobody collects: their ids still name a request in its answer and in the
- * log. The SDK loads with the first of them, so a process that serves none does without it.
- */
-function createUncollectedTracingRuntime(options: TracingOptions): TracingRuntime {
-	let loaded: TracingRuntime | undefined;
-
-	const runtime = () => (loaded ??= createTracingRuntime(options));
-
-	return {
-		get tracer() {
-			return runtime().tracer;
-		},
-		get propagator() {
-			return runtime().propagator;
-		},
-		run: (parent, callback) => runtime().run(parent, callback),
-		metrics: () => runtime().metrics(),
-		forceFlush: async () => await loaded?.forceFlush(),
-		shutdown: async () => await loaded?.shutdown(),
-	};
-}
-
-export type { TracingOptions, TracingRuntime };
-export {
-	captureTracingOptions,
-	createTracingRuntime,
-	createUncollectedTracingRuntime,
-	resolveTracingEndpoint,
-	tracingEnvSchema,
-};
+export type { CollectedTracingOptions, TracingOptions, TracingRuntime };
+export { captureTracingOptions, createTracingRuntime, resolveTracingEndpoint, tracingEnvSchema };

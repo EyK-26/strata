@@ -77,7 +77,7 @@ function assertRoutes({ auth, definition }: Assembled, routes: AppRouteMap): voi
 
 	if (auth.grantedAbilities) {
 		assertGrantedAbilities(getRouteInventory(routes), auth.grantedAbilities, {
-			tokens: Boolean(auth.config.tokenEnabled),
+			tokens: auth.config.tokenEnabled,
 		});
 	}
 }

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createCorsMiddleware, resolveCorsConfig } from '#core/http/corsMiddleware';
+import { resolveCorsConfig } from '#core/http/corsMiddleware';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { corsAnswers } from '../helpers/cors';
 
 const corsOptions = () => resolveHttpResponsePolicy(process.env).cors;
 
@@ -33,20 +34,20 @@ afterEach(() => {
 });
 
 async function run(origin: string | null, method = 'GET'): Promise<Response> {
-	const middleware = createCorsMiddleware(corsOptions());
+	const cors = corsAnswers(corsOptions());
 
 	const request = new Request('http://app.test/api/things', {
 		method,
 		headers: origin ? { origin } : {},
 	});
 
-	return await middleware(request, async () => new Response('ok', { status: 200 }));
+	return await cors(request, async () => new Response('ok', { status: 200 }));
 }
 
-describe('createCorsMiddleware', () => {
+describe('CORS headers and preflight', () => {
 	test('preserves representation Vary fields and wildcard for allowed, denied and absent origins', async () => {
 		setEnv({ CORS_ALLOWED_ORIGINS: 'https://app.example' });
-		const middleware = createCorsMiddleware(corsOptions());
+		const cors = corsAnswers(corsOptions());
 
 		for (const origin of ['https://app.example', 'https://evil.example', null]) {
 			for (const vary of [
@@ -54,7 +55,7 @@ describe('createCorsMiddleware', () => {
 				'origin, Accept',
 				'*',
 			]) {
-				const response = await middleware(
+				const response = await cors(
 					new Request('http://app.test/', { headers: origin ? { origin } : {} }),
 					async () => new Response('fragment', { status: 202, headers: { Vary: vary } }),
 				);
@@ -139,10 +140,10 @@ describe('createCorsMiddleware', () => {
 
 	test('exposes to a listed origin the headers a client reads, and nothing to another', async () => {
 		setEnv({ CORS_ALLOWED_ORIGINS: 'https://app.example' });
-		const middleware = createCorsMiddleware(corsOptions());
+		const cors = corsAnswers(corsOptions());
 
 		const answer = (origin: string, exposed?: string) =>
-			middleware(
+			cors(
 				new Request('http://app.test/api/things', { headers: { origin } }),
 				async () =>
 					new Response('ok', {
@@ -189,11 +190,11 @@ describe('application-approved CORS headers', () => {
 			CORS_ADDITIONAL_ALLOWED_HEADERS:
 				' Idempotency-Key, authorization, IDEMPOTENCY-KEY, X-Correlation-Id ',
 		});
-		const middleware = createCorsMiddleware(corsOptions());
+		const cors = corsAnswers(corsOptions());
 
 		let calls = 0;
 
-		const response = await middleware(
+		const response = await cors(
 			new Request('http://api.example/orders', {
 				method: 'OPTIONS',
 				headers: new Headers({
@@ -230,13 +231,13 @@ describe('application-approved CORS headers', () => {
 		});
 		const names = ['Idempotency-Key', 'AUTHORIZATION'];
 
-		const middleware = createCorsMiddleware({
+		const cors = corsAnswers({
 			...corsOptions(),
 			additionalAllowedHeaders: [...(corsOptions()?.additionalAllowedHeaders ?? []), ...names],
 		});
 
 		names.push('X-Unapproved');
-		const response = await middleware(
+		const response = await cors(
 			new Request('http://api.example/orders', { headers: { Origin: 'https://app.example' } }),
 			async () =>
 				new Response('body', { headers: { etag: 'fixture', 'content-type': 'text/plain' } }),
@@ -278,7 +279,7 @@ describe('application-approved CORS headers', () => {
 		expect(response.headers.get('access-control-allow-credentials')).toBeNull();
 	});
 
-	test('invalid env names fail at middleware construction before admission', () => {
+	test('invalid env names fail at construction, before a request', () => {
 		for (const value of [
 			'*',
 			'X-Key,*',
@@ -291,14 +292,14 @@ describe('application-approved CORS headers', () => {
 			'X-Key\r\nInjected: true',
 		]) {
 			setEnv({ CORS_ADDITIONAL_ALLOWED_HEADERS: value });
-			expect(() => createCorsMiddleware(corsOptions())).toThrow(TypeError);
+			expect(() => corsAnswers(corsOptions())).toThrow(TypeError);
 		}
 	});
 
 	test('invalid options fail closed and all HTTP field-name token characters are accepted', () => {
 		for (const value of [null, 'X-Key', [1], [''], ['*'], [' X-Key '], ['X-Key\nBad']]) {
 			expect(() =>
-				createCorsMiddleware({ additionalAllowedHeaders: value as unknown as readonly string[] }),
+				corsAnswers({ additionalAllowedHeaders: value as unknown as readonly string[] }),
 			).toThrow(TypeError);
 		}
 
@@ -312,14 +313,14 @@ describe('application-approved CORS headers', () => {
 			CORS_ALLOWED_ORIGINS: 'https://app.example',
 			CORS_ADDITIONAL_ALLOWED_HEADERS: 'Idempotency-Key',
 		});
-		const middleware = createCorsMiddleware(corsOptions());
+		const cors = corsAnswers(corsOptions());
 
 		let calls = 0;
 
 		const server = Bun.serve({
 			port: 0,
 			fetch: (request) =>
-				middleware(request, async () => {
+				cors(request, async () => {
 					calls++;
 
 					return Response.json({ key: request.headers.get('idempotency-key') });

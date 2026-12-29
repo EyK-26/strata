@@ -15,9 +15,10 @@ import { resourceService, type ServiceDeclaration, valueService } from '#core/co
 import { createServiceToken } from '#core/contracts/token';
 import { type RequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
-import { appLogger } from '#core/logging/logger';
-import { currentTraceId } from '#core/tracing/traceContext';
+import { appLogger, Logger } from '#core/logging/logger';
+import { currentTraceId, currentTraceparent } from '#core/tracing/traceContext';
 import {
+	createCorrelationMiddleware,
 	createTracingMiddleware,
 	createTracingRuntime,
 	type TracingRuntime,
@@ -26,6 +27,7 @@ import {
 import { createTracingServices } from '../../src/bootstrap/application/tracing';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { collectedTracing } from '../helpers/collectedTracing';
 import { enterTransport } from '../helpers/enterTransport';
 import { startServices } from '../helpers/startServices';
 
@@ -58,13 +60,21 @@ function startTraced(services: readonly ServiceDeclaration[]) {
 
 const incoming = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
 
-test('HTTP kernel retains trace correlation and emits timing only outside production', async () => {
+test('a kernel answers with the ids of the trace, and with its timing only outside production', async () => {
 	const { runtime } = memory();
 
-	for (const production of [false, true]) {
+	for (const [collector, production] of [
+		[true, false],
+		[true, true],
+		[false, false],
+		[false, true],
+	] as const) {
 		const container = new ServiceContainer();
 
-		container.set(CORE_TRACING_RUNTIME_TOKEN, runtime);
+		if (collector) {
+			container.set(CORE_TRACING_RUNTIME_TOKEN, runtime);
+		}
+
 		const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 			production,
 		});
@@ -80,6 +90,116 @@ test('HTTP kernel retains trace correlation and emits timing only outside produc
 	}
 });
 
+const TRACE = 'a'.repeat(32);
+
+const SPAN = 'b'.repeat(16);
+
+test.each([
+	['no header', undefined, undefined],
+	['sampled', `00-${TRACE}-${SPAN}-01`, '01'],
+	['not sampled', `00-${TRACE}-${SPAN}-00`, '00'],
+	['other flags', `00-${TRACE}-${SPAN}-fe`, '00'],
+	['spaces around it', ` 00-${TRACE}-${SPAN}-01 `, '01'],
+	['a later version', `01-${TRACE}-${SPAN}-01`, '01'],
+	['a later version with a field', `cc-${TRACE}-${SPAN}-01-field`, '01'],
+	['a later version with a long field', `cc-${TRACE}-${SPAN}-01-${'f'.repeat(300)}`, undefined],
+	['a later version without a separator', `01-${TRACE}-${SPAN}-01field`, undefined],
+	['the invalid version', `ff-${TRACE}-${SPAN}-01`, undefined],
+	['an extra field', `00-${TRACE}-${SPAN}-01-field`, undefined],
+	['two values', `00-${TRACE}-${SPAN}-01, 00-${TRACE}-${SPAN}-01`, undefined],
+	['upper case', `00-${TRACE.toUpperCase()}-${SPAN}-01`, undefined],
+	['a trace of zeros', `00-${'0'.repeat(32)}-${SPAN}-01`, undefined],
+	['a span of zeros', `00-${TRACE}-${'0'.repeat(16)}-01`, undefined],
+	['no flags', `00-${TRACE}-${SPAN}`, undefined],
+	['short flags', `00-${TRACE}-${SPAN}-1`, undefined],
+	['a long value', 'a'.repeat(5000), undefined],
+] as const)(
+	'the traceparent of a request reads alike with and without a collector: %s',
+	async (_name, header, flags) => {
+		const lines: Array<Record<string, unknown>> = [];
+
+		const logger = new Logger('app', {
+			level: 'info',
+			sink: { write: (line) => void lines.push(JSON.parse(line)) },
+		});
+
+		for (const step of [memory().middleware, createCorrelationMiddleware()]) {
+			let inside: string | undefined;
+
+			const response = await step(
+				new Request('http://shop', {
+					headers: {
+						'x-trace-id': 'c'.repeat(32),
+						...(header === undefined ? {} : { traceparent: header }),
+					},
+				}),
+				async () => {
+					inside = currentTraceparent();
+					logger.info('handled');
+
+					return new Response('ok', { headers: { tracestate: 'handler=1' } });
+				},
+			);
+
+			const [traceId, spanId] = ['x-trace-id', 'x-span-id'].map((name) =>
+				response.headers.get(name),
+			);
+
+			expect(traceId).toMatch(/^(?!0+$)[0-9a-f]{32}$/);
+			expect(spanId).toMatch(/^(?!0+$)[0-9a-f]{16}$/);
+			expect(traceId === TRACE).toBe(flags !== undefined);
+			expect(traceId).not.toBe('c'.repeat(32));
+			expect(spanId).not.toBe(SPAN);
+			expect(response.headers.get('traceparent')).toBe(`00-${traceId}-${spanId}-${flags ?? '01'}`);
+			expect(response.headers.has('tracestate')).toBe(false);
+			expect(inside).toBe(response.headers.get('traceparent') ?? '');
+			expect(lines.pop()).toMatchObject({ message: 'handled', traceId, spanId });
+			expect(await response.text()).toBe('ok');
+		}
+	},
+);
+
+test('without a collector requests get ids of their own, and failures and terminal answers pass', async () => {
+	const step = createCorrelationMiddleware();
+
+	const answers = await Promise.all(
+		Array.from({ length: 24 }, (_, index) =>
+			step(new Request('http://shop'), async () => {
+				const identity = currentTraceId();
+
+				await Bun.sleep(index % 3);
+				expect(currentTraceId()).toBe(identity);
+
+				return new Response();
+			}),
+		),
+	);
+
+	for (const name of ['x-trace-id', 'x-span-id']) {
+		expect(new Set(answers.map(({ headers }) => headers.get(name))).size).toBe(24);
+	}
+
+	const failure = new Error('handler failure');
+
+	const terminal = new Response(null, { status: 504 });
+
+	const transport: NonNullable<RequestMeta['transport']> = {};
+
+	const request = new Request('http://shop/orders');
+
+	await expect(
+		runWithRequestMeta({ ipAddress: null, userAgent: null, transport }, () =>
+			step(request, async () => {
+				transport.status = 504;
+				expect(await step(request, async () => terminal)).toBe(terminal);
+				expect(terminal.headers.has('traceparent')).toBe(false);
+				throw failure;
+			}),
+		),
+	).rejects.toBe(failure);
+	expect(currentTraceId()).toBeNull();
+});
+
 test('Bun collector receives consistent W3C identities, epoch timestamps and server error status', async () => {
 	const payloads: unknown[] = [];
 
@@ -92,7 +212,7 @@ test('Bun collector receives consistent W3C identities, epoch timestamps and ser
 		},
 	});
 
-	const runtime = createTracingRuntime({
+	const runtime = collectedTracing({
 		env: {},
 		endpoint: new URL('/v1/traces', collector.url).href,
 		serviceName: 'test-shop',
@@ -364,13 +484,16 @@ test('shutdown flushes queued spans before resource close through the lifecycle 
 	expect((await lifecycle.shutdown()).successful).toBe(true);
 });
 
-test('disabled tracing declares nothing, from the setting captured at declaration', () => {
-	const env = { OTEL_SDK_DISABLED: 'true' };
+test('nothing is declared without a collector or while tracing is disabled', () => {
+	expect(createTracingServices({ env: {} })).toEqual([]);
 
-	const services = createTracingServices({ env });
-
-	env.OTEL_SDK_DISABLED = 'false';
-	expect(services).toEqual([]);
+	for (const collector of [
+		{ exporter: new InMemorySpanExporter() },
+		{ endpoint: 'http://127.0.0.1:4318/v1/traces' },
+	]) {
+		expect(createTracingServices({ env: {}, ...collector })).toHaveLength(1);
+		expect(createTracingServices({ env: { OTEL_SDK_DISABLED: 'true' }, ...collector })).toEqual([]);
+	}
 });
 
 test('stopping flushes the spans before anything closes, and shuts down before the logger', async () => {
@@ -385,7 +508,7 @@ test('stopping flushes the spans before anything closes, and shuts down before t
 	});
 
 	const { application, container } = await startServices([
-		...createTracingServices({ env: { OTEL_SDK_DISABLED: 'false' } }),
+		...createTracingServices({ env: {}, exporter: new InMemorySpanExporter() }),
 		// Opened after tracing, so it closes before it.
 		resourceService(createServiceToken<object>('fixture.peer'), {
 			dependencies: [LOGGER_TOKEN],
@@ -560,33 +683,7 @@ test('invalid operational tracing configuration fails visibly', () => {
 		{ endpoint: 'file:///tmp/trace' },
 		{ endpoint: 'http://user:password@collector' },
 	]) {
-		expect(() => createTracingRuntime({ env: {}, ...options })).toThrow();
 		expect(() => createTracingServices({ env: {}, ...options })).toThrow();
-	}
-});
-
-test('without an exporter an application that served no request stops, and one that served some reports its own', async () => {
-	for (const requests of [0, 2]) {
-		const { application, container } = await startTraced(createTracingServices({ env: {} }));
-
-		const runtime = container.resolve(CORE_TRACING_RUNTIME_TOKEN);
-
-		const traced = createTracingMiddleware(runtime);
-
-		const answers: Array<string | null> = [];
-
-		for (let sent = 0; sent < requests; sent++) {
-			const response = await traced(new Request('http://a'), async () =>
-				Response.json({ traceId: currentTraceId() }),
-			);
-
-			answers.push(response.headers.get('x-trace-id'));
-			expect(await response.json()).toEqual({ traceId: answers[sent] });
-		}
-
-		expect(new Set(answers).size).toBe(requests);
-		expect((await application.stop()).successful).toBe(true);
-		expect(runtime.metrics()).toMatchObject({ enabled: true, exporterConfigured: false });
 	}
 });
 
@@ -634,7 +731,7 @@ test('real HTTP collector outage times out, preserves request availability and c
 		},
 	});
 
-	const runtime = createTracingRuntime({
+	const runtime = collectedTracing({
 		env: {},
 		endpoint: new URL('/v1/traces', collector.url).href,
 		// Leave transport startup room under coverage; the external deadline remains bounded.
@@ -712,11 +809,8 @@ test('real HTTP collector outage times out, preserves request availability and c
 	expect(shutdownMillis).toBeLessThan(1500);
 });
 
-test('standard sampler and SDK-disabled settings are honored', async () => {
-	const previous = {
-		sampler: process.env.OTEL_TRACES_SAMPLER,
-		disabled: process.env.OTEL_SDK_DISABLED,
-	};
+test('the standard sampler setting is honored', async () => {
+	const previous = process.env.OTEL_TRACES_SAMPLER;
 
 	try {
 		process.env.OTEL_TRACES_SAMPLER = 'always_off';
@@ -736,28 +830,15 @@ test('standard sampler and SDK-disabled settings are honored', async () => {
 		await on.middleware(new Request('http://shop'), async () => new Response());
 		await on.runtime.forceFlush();
 		expect(on.exporter.getFinishedSpans()).toHaveLength(1);
-		process.env.OTEL_SDK_DISABLED = 'true';
-		const disabled = memory();
-
-		await disabled.middleware(new Request('http://shop'), async () => new Response());
-		await disabled.runtime.forceFlush();
-		expect(disabled.exporter.getFinishedSpans()).toHaveLength(0);
-		delete process.env.OTEL_SDK_DISABLED;
 		process.env.OTEL_TRACES_SAMPLER = 'unsupported';
-		expect(() => createTracingRuntime({ env: process.env })).toThrow(
+		expect(() => createTracingServices({ env: process.env })).toThrow(
 			'OTEL_TRACES_SAMPLER="unsupported": expected one of always_on, always_off, traceidratio',
 		);
 	} finally {
-		if (previous.sampler === undefined) {
+		if (previous === undefined) {
 			delete process.env.OTEL_TRACES_SAMPLER;
 		} else {
-			process.env.OTEL_TRACES_SAMPLER = previous.sampler;
-		}
-
-		if (previous.disabled === undefined) {
-			delete process.env.OTEL_SDK_DISABLED;
-		} else {
-			process.env.OTEL_SDK_DISABLED = previous.disabled;
+			process.env.OTEL_TRACES_SAMPLER = previous;
 		}
 	}
 });

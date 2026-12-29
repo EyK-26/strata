@@ -23,17 +23,23 @@ describe('readRequestCookie', () => {
 		expect(readRequestCookie(request, 'missing')).toBeNull();
 	});
 
-	test('prefers request.cookies when available', () => {
-		const request = new Request('http://example.test/') as Request & {
-			cookies: { get: (name: string) => string | null };
-		};
+	test('a routed request reads the values that any other request reads', async () => {
+		const read = (request: Request) => ({
+			session: readRequestCookie(request, 'session'),
+			valid: readRequestCookie(request, 'valid'),
+		});
 
-		request.cookies = {
-			get(name: string) {
-				return name === 'session' ? 'from-map' : null;
-			},
-		};
+		using server = Bun.serve({
+			port: 0,
+			routes: { '/': (request) => Response.json(read(request)) },
+		});
 
-		expect(readRequestCookie(request, 'session')).toBe('from-map');
+		for (const session of ['first; session=second', 'a%20b', '%E0%A4', '"quoted"', 'a=b', '']) {
+			const headers = { cookie: `session=${session}; valid=hello%20world` };
+
+			const routed = await fetch(String(server.url), { headers });
+
+			expect(await routed.json()).toEqual(read(new Request(String(server.url), { headers })));
+		}
 	});
 });

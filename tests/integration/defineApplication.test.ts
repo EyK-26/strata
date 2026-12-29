@@ -1344,6 +1344,8 @@ test('a boot takes only application-lifetime service declarations', async () => 
 test('native HTTP owns health/metrics, public routes and cleanup independently of ambient env', async () => {
 	let healthy = true;
 
+	using collector = Bun.serve({ port: 0, fetch: () => new Response() });
+
 	const { root, app } = await fixture({
 		metrics: { failedJobs: {}, outbox: {} },
 		health: async () => {
@@ -1362,6 +1364,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 class ProbePolicy extends Policy {}
 export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	);
+	process.env.OTEL_EXPORTER_OTLP_ENDPOINT = String(collector.url);
 	const boot = await app.boot({
 		mode: 'http',
 		server: { port: 0, hostname: '127.0.0.1' },
@@ -1395,7 +1398,7 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 	expect(scraped).toContain('strata_outbox_collector_success');
 	// The pool and the application's tracing need no entry in the definition.
 	expect(scraped).toContain('strata_database_pool_collector_success 1');
-	expect(scraped).toContain('strata_tracing_enabled 1');
+	expect(scraped).toContain('strata_tracing_active 1');
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	await expect(fetch(new URL('/health', url))).rejects.toBeDefined();
 });

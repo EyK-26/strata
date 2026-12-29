@@ -162,18 +162,15 @@ import { defineApplication } from '@getstrata/framework/application';
 
 export default defineApplication({
 	name: 'shop',
-	throttles: { exports: { maxAttempts: 5, decaySeconds: 60 } },
+	throttles: {
+		exports: { maxAttempts: 5, decaySeconds: 60 },
+		// API requests per minute for this caller. Return a number, not a promise.
+		api: { quota: ({ workspace, maxAttempts }) => (workspace?.id === 1 ? 1000 : maxAttempts) },
+	},
 });
 ```
 
-```ts
-// src/routes/api.ts
-import { defineRoutes, get } from '@getstrata/framework/routes';
-
-export default defineRoutes({
-	export: get('/export', () => ({ started: true }), { throttle: 'exports' }),
-});
-```
+A route names its limit: `{ throttle: 'exports' }`.
 
 A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For uploads, set
 `request: { maxBodyBytes: 5_000_000 }`. A handler has 9 seconds to start its response; set
@@ -185,8 +182,8 @@ Throw an [error](responses.md#errors) such as `NotFoundError`. An API answers
 `{ "error": "...", "code": "..." }`, and clients decide by `code`; a browser gets the page in
 `resources/js/pages/errors/`.
 
-With `APP_ENV=local`, server errors show their stack in the browser, and the server listens
-on `127.0.0.1` only. Set `HOST=0.0.0.0` only on a network you trust.
+With `APP_ENV=local`, server errors show their stack in the browser: set `HOST=0.0.0.0` only on a
+network you trust.
 
 ## When something fails
 

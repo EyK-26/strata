@@ -108,30 +108,20 @@ export interface HttpPersistenceOptions {
 	readonly extensions?: ApplicationHttpExtensions;
 	readonly authEvents?: import('#core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
-	readonly features?: Readonly<{
+	readonly features: Readonly<{
 		emailVerificationRequired: boolean;
 		viewsEnabled: boolean;
-		etagEnabled?: boolean;
-		sessionEnabled?: boolean;
-		tokenEnabled?: boolean;
-		basicEnabled?: boolean;
+		etagEnabled: boolean;
+		sessionEnabled: boolean;
+		tokenEnabled: boolean;
+		basicEnabled: boolean;
 	}>;
 	readonly intendedUrl?: import('#core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
 	readonly flash?: import('#core/http/flashSession').FlashSessionOptions;
 	readonly cookies?: import('#core/http/cookieJar').CookieJarOptions;
 	/** Expire only a supplied cookie rejected by the session authenticator; never retries as guest. */
 	readonly invalidSessionCookie?: Readonly<{ name: string; expiredHeader: string }>;
-	readonly responsePolicy?: Readonly<{
-		securityHeaders?: import('#core/http/contentSecurityPolicy').ContentSecurityPolicyOptions;
-		cors?: import('#core/http/corsMiddleware').CorsOptions;
-		maxBodyBytes?: number;
-		rateLimitPerMinute?: number;
-		/** Bounds of the in-memory throttle store used when no Redis URL is configured. */
-		memoryThrottle?: import('#core/http/memoryThrottleMiddleware').MemoryThrottleStoreOptions;
-		namespace?: string;
-		loginRateLimit?: import('./rateLimit').LoginRateLimitConfig;
-		registerRateLimit?: import('./rateLimit').LoginRateLimitConfig;
-	}>;
+	readonly responsePolicy: import('./httpResponsePolicy').HttpResponsePolicy;
 	readonly csrf?: import('#core/http/csrfProtection').CsrfOptions;
 	readonly scim?: (
 		request: Request,

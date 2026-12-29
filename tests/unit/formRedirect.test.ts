@@ -12,7 +12,7 @@ import {
 	resource,
 	view,
 } from '#bootstrap/routes';
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
 import { defineModel, field } from '#core/database/modelAuthoring';
@@ -712,8 +712,9 @@ describe('the form cookie', () => {
 		work: () => T,
 	) =>
 		runWithWorkspace({ id: workspace, slug: 'w' }, () =>
-			runWithAuthUser(
+			runWithAuthContext(
 				{ id: user, role: 'member', authVersion: 0, isActive: true, abilities: [] },
+				null,
 				() =>
 					runWithRequestMeta(
 						{ ipAddress: null, userAgent: null, forms: options, transport: {} },

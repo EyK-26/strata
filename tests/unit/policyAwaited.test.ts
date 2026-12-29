@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '#core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
-import { bindRecord } from '#core/http/securedRouteModelBinding';
 import { createApplication } from '#core/runtime/application';
 
 import { deferred } from '../fixtures/applicationOwnershipSupport';
+import { bindTestRecord } from '../helpers/boundRecord';
 import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { byId } from '../helpers/recordFinders';
 
@@ -117,16 +117,15 @@ describe('awaited policy decisions', () => {
 			gate.register('records', new PendingPolicy());
 			let handled = false;
 
-			const response = createAuthorizeMiddleware(
-				gate,
-				guest,
-				'records',
-				'viewAny',
-			)(request(), async () => {
-				handled = true;
+			const middleware = createAuthorizeMiddleware(gate, 'records', 'viewAny');
 
-				return new Response('ok');
-			});
+			const response = withJsonErrorHandling((request: Request) =>
+				middleware(request, async () => {
+					handled = true;
+
+					return new Response('ok');
+				}),
+			)(request());
 
 			await entered.promise;
 			expect(handled).toBe(false);
@@ -148,7 +147,7 @@ describe('awaited policy decisions', () => {
 		gate.register('records', new BrokenPolicy());
 		let handled = false;
 
-		const middleware = createAuthorizeMiddleware(gate, guest, 'records', 'viewAny');
+		const middleware = createAuthorizeMiddleware(gate, 'records', 'viewAny');
 
 		const response = await withJsonErrorHandling((request: Request) =>
 			middleware(request, async () => {
@@ -174,7 +173,7 @@ describe('awaited policy decisions', () => {
 		gate.register('records', new DenyPolicy());
 		let handled = false;
 
-		const handler = bindRecord(
+		const handler = bindTestRecord(
 			{
 				param: 'id',
 				find: byId(async (id) => ({ id })),
@@ -214,7 +213,7 @@ describe('awaited policy decisions', () => {
 
 		await Promise.all(
 			actors.map((actor) =>
-				runWithAuthUser({ isActive: true, authVersion: 0, id: 1 }, async () => {
+				runWithAuthContext({ isActive: true, authVersion: 0, id: 1 }, null, async () => {
 					expect(await gate.allows('records', 'viewAny', actor)).toBe(true);
 					expect(await gate.allows('records', 'viewAny', undefined)).toBe(false);
 					expect(await gate.allows('records', 'viewAny', null)).toBe(false);
@@ -237,34 +236,38 @@ describe('awaited policy decisions', () => {
 
 		await app.start();
 		try {
-			await runWithAuthUser({ isActive: true, authVersion: 0, id: 2, role: 'admin' }, async () => {
-				await app.run(
-					{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
-					async (scope) => {
-						const actor = scope.context.actor;
+			await runWithAuthContext(
+				{ isActive: true, authVersion: 0, id: 2, role: 'admin' },
+				null,
+				async () => {
+					await app.run(
+						{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await gate.authorize('jobs', 'execute', actor);
-					},
-				);
-				await app.run(
-					{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
-					async (scope) => {
-						const actor = scope.context.actor;
+							await gate.authorize('jobs', 'execute', actor);
+						},
+					);
+					await app.run(
+						{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
-							PolicyDeniedError,
-						);
-					},
-				);
-			});
+							await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
+								PolicyDeniedError,
+							);
+						},
+					);
+				},
+			);
 		} finally {
 			await app.stop();
 		}

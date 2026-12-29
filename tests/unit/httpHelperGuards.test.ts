@@ -2,13 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError } from '#core/errors/http';
 import { resolveHtmlContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
-import { applyConditionalGet } from '#core/http/etag';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
-import { bindRecord } from '#core/http/securedRouteModelBinding';
 import { redirectResponse } from '#core/view/htmlResponse';
-
-import { byId } from '../helpers/recordFinders';
 
 describe('pageContentSecurityPolicy', () => {
 	test('serializes the page baseline without inline allowances', () => {
@@ -27,19 +23,6 @@ describe('pageContentSecurityPolicy', () => {
 		expect(policy).toContain("style-src 'self' 'nonce-abc123'");
 		expect(policy).toContain("form-action 'self'");
 		expect(policy).not.toContain("'unsafe-inline'");
-	});
-});
-
-describe('applyConditionalGet policy guard', () => {
-	test('rejects a non-boolean explicit ETag policy', () => {
-		expect(() =>
-			applyConditionalGet(
-				new Request('http://example.test/widgets/1'),
-				new Response('{}'),
-				'W/"abc"',
-				{ etagEnabled: 'true' } as never,
-			),
-		).toThrow(new TypeError('Conditional GET requires a boolean ETag policy.'));
 	});
 });
 
@@ -70,35 +53,6 @@ describe('sanitizeInternalPath nested queries', () => {
 			'/search?q=books&page=2',
 		);
 	});
-});
-
-describe('bindRecord ports', () => {
-	const resolver = async () => ({ id: 1 });
-
-	const handler = () => new Response('ok');
-
-	const authorization = { resource: 'widgets', action: 'view' as const };
-
-	const message = 'Secured model binding requires explicit auth, authorization and ETag policy.';
-
-	const valid = {
-		auth: { resolve: async () => null },
-		authorize: () => undefined,
-		etagEnabled: false,
-	};
-
-	for (const [name, ports] of [
-		['missing ports', undefined],
-		['missing auth resolver', { ...valid, auth: {} }],
-		['missing authorizer', { ...valid, authorize: undefined }],
-		['non-boolean ETag policy', { ...valid, etagEnabled: 'false' }],
-	] as const) {
-		test(`rejects ${name}`, () => {
-			expect(() =>
-				bindRecord({ param: 'id', find: byId(resolver), authorization }, handler, ports as never),
-			).toThrow(new TypeError(message));
-		});
-	}
 });
 
 describe('redirectResponse', () => {
