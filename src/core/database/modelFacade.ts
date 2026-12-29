@@ -99,7 +99,7 @@ function creationInput(
 
 	assertWhereObject(match);
 	assertWriteData(values);
-	assignableValues(facade, values);
+	const given = assignableValues(facade, values);
 
 	const keys = Reflect.ownKeys(match);
 
@@ -117,7 +117,7 @@ function creationInput(
 		}
 	}
 
-	return input;
+	return { match, values: given };
 }
 
 class BoundModelFacade<
@@ -138,14 +138,14 @@ class BoundModelFacade<
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
 		input: A,
-		accept = (captured: A) => captured,
+		accept = (given: A) => given,
 	): Promise<V> {
 		return takeInput(
 			() => {
 				getBindingPorts(this.binding).assertActive();
 
 				return {
-					captured: accept(snapshotQueryPlan(input)),
+					captured: snapshotQueryPlan(accept(input)),
 					query: snapshotModelQuery(this.query()),
 				};
 			},

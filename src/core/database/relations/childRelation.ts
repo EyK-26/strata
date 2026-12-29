@@ -1,7 +1,7 @@
 import type { Model } from '../model.ts';
 import { followModel, isModel, saveRelatedModel } from '../modelAccess.ts';
 import { assignableValues } from '../modelAttributes.ts';
-import { takeInput } from '../ormInternal';
+import { getBindingPorts, takeInput } from '../ormInternal';
 import { qualifyColumn } from '../querySql.ts';
 
 import { Relation, type RelationModelQuery } from './relation.ts';
@@ -95,6 +95,8 @@ abstract class ChildRelation<
 
 		return takeInput(
 			() => {
+				getBindingPorts(relationBinding(this.parent)).assertActive();
+
 				if (followModel(related).session !== relationBinding(this.parent).session) {
 					throw new TypeError('Related model requires the exact active session.');
 				}

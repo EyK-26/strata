@@ -298,7 +298,7 @@ function applyTimestampsOnCreate(
 	for (const column of ['created_at', 'updated_at']) {
 		const given = result[column] ?? null;
 
-		if (columns.includes(column) && (!given || isDeepStrictEqual(given, loaded[column]))) {
+		if (columns.includes(column) && (given === null || isDeepStrictEqual(given, loaded[column]))) {
 			result[column] = now;
 		}
 	}

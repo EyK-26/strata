@@ -568,7 +568,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#mutateSnapshot<A, V>(
 		input: A,
 		work: (attributes: TEntity, id: TEntity[PrimaryKey], captured: A) => V | Promise<V>,
-		accept = (captured: A) => captured,
+		accept = (given: A) => given,
 	): Promise<V> {
 		return takeInput(
 			() => {
@@ -578,7 +578,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 				return {
 					attributes: snapshotAttributes(this.#attributes),
-					captured: accept(snapshotQueryPlan(input)),
+					captured: snapshotQueryPlan(accept(input)),
 				};
 			},
 			({ attributes, captured }) => {

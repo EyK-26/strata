@@ -93,7 +93,7 @@ abstract class Relation<
 	protected terminal<V, A>(
 		work: (plan: this, input: A) => Promise<V>,
 		input: A,
-		accept = (captured: A) => captured,
+		accept = (given: A) => given,
 	): Promise<V> {
 		const binding = relationBinding(this.parent);
 
@@ -101,7 +101,7 @@ abstract class Relation<
 			() => {
 				getBindingPorts(binding).assertActive();
 
-				return { plan: this.snapshot(), captured: accept(snapshotQueryPlan(input)) };
+				return { plan: this.snapshot(), captured: snapshotQueryPlan(accept(input)) };
 			},
 			({ plan, captured }) => binding.run(() => work(plan, captured)),
 		);

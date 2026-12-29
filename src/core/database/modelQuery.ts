@@ -441,14 +441,14 @@ class ModelQuery<
 		return takeInput(
 			() => {
 				getBindingPorts(binding).assertActive();
-				const captured = snapshotQueryPlan(input);
+				const captured = snapshotQueryPlan(accept ? accept(input) : input);
 
 				const plan = this.snapshot();
 
 				// The plan is this run's own copy, and its statements belong to this operation.
 				admitTerminals(plan.#query);
 
-				return { plan, captured: accept ? accept(captured) : captured };
+				return { plan, captured };
 			},
 			({ plan, captured }) => binding.run(() => work(plan, captured)),
 		);

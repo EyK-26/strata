@@ -300,6 +300,31 @@ test('a supplied error view renders HTML for an unmatched path with default sett
 	expect(rendered).toEqual([{ status: 404, path: '/unlisted' }]);
 });
 
+test('a visitor with a cookie gets no page where the application answers JSON', async () => {
+	const headers = { accept: 'text/html', cookie: 'session=1' };
+
+	for (const [mode, path] of [
+		['api', '/nowhere'],
+		['react', '/api/nowhere'],
+	] as const) {
+		const server = started({
+			env: { FRONTEND_MODE: mode },
+			missingPage: async () => new Response('a page', { status: 404 }),
+		});
+
+		const visit = async (init: RequestInit) => {
+			const response = await fetch(`http://127.0.0.1:${server.port}${path}`, init);
+
+			return [response.status, await response.json()];
+		};
+
+		const visited = await visit({ headers });
+
+		expect(visited).toEqual([404, expect.objectContaining({ error: 'Not Found' })]);
+		expect(visited).toEqual(await visit({ headers: { accept: 'text/html' } }));
+	}
+});
+
 test('unmatched browser pages with a cookie render through the missing page hook', async () => {
 	const seen: string[] = [];
 

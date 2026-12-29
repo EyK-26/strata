@@ -145,17 +145,18 @@ function trackOperation<T>(active: Set<Promise<unknown>>, running: Promise<T>): 
 }
 
 /**
- * The response for a path no route serves. An API-only application (its response policy marks
- * views disabled) always answers JSON; otherwise a request that prefers JSON (an `/api/` path or
- * an `Accept: application/json` without `text/html`) gets JSON and every other request the HTML
- * page.
+ * Whether a path no route serves is answered with a page. An application without pages answers
+ * JSON, and so does every other one to a request that prefers it: an `/api/` path or an
+ * `Accept: application/json` without `text/html`.
  */
-async function missingRouteResponse(request: Request): Promise<Response> {
-	if (currentRequestMeta().viewsEnabled === false || requestPrefersJson(request)) {
-		return errorResponse(new NotFoundError(), request);
-	}
+function missesPage(request: Request): boolean {
+	return currentRequestMeta().viewsEnabled !== false && !requestPrefersJson(request);
+}
 
-	return await notFoundHtmlResponse();
+async function missingRouteResponse(request: Request): Promise<Response> {
+	return missesPage(request)
+		? await notFoundHtmlResponse()
+		: errorResponse(new NotFoundError(), request);
 }
 
 /**
@@ -579,7 +580,8 @@ export function createTransport(
 				missingPage &&
 				request.method === 'GET' &&
 				request.headers.has('cookie') &&
-				request.headers.get('accept')?.includes('text/html')
+				request.headers.get('accept')?.includes('text/html') &&
+				missesPage(request)
 			) {
 				return missingPage(request);
 			}

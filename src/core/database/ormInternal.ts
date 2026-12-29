@@ -113,7 +113,8 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
 
 /**
  * Takes what a call was given before anything waits, so that the stack of a refusal names the
- * caller, and hands it to `work`. A refusal nobody awaits is observed, as every failed call is.
+ * caller, and hands it to `work`. Every refusal rejects, and a write nobody awaits can be refused
+ * without an unhandled rejection.
  */
 export function takeInput<A, V>(take: () => A, work: (input: A) => Promise<V>): Promise<V> {
 	try {

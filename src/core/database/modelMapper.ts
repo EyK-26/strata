@@ -112,7 +112,8 @@ class ModelMapper<R extends object, K extends keyof R & string, M extends Model<
 
 		const state: ModelState<R> = {
 			attributes,
-			original: snapshotAttributes(attributes),
+			// What the row held when it was loaded, which a record without a row has not been.
+			original: exists ? snapshotAttributes(attributes) : {},
 			exists,
 			hidden: [],
 			visible: undefined,

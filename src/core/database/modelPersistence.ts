@@ -430,8 +430,16 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 				const session = facade.binding.session;
 
+				const stamped = applyTimestampsOnCreate(
+					facade.binding.table.columns,
+					finalPayload,
+					facade.$timestamps,
+				);
+
+				const times = changedAttributes(stamped, finalPayload);
+
 				const insert = writePayload<R>(
-					applyTimestampsOnCreate(facade.binding.table.columns, finalPayload, facade.$timestamps),
+					{ ...stamped, ...(await facade.dehydrateAttributes(times)) },
 					facade.$casts,
 				);
 
@@ -459,7 +467,7 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 		() => {
 			getBindingPorts(facade.binding).assertActive();
 
-			return snapshotQueryPlan(values).map((row) => assignableValues(facade, row));
+			return snapshotQueryPlan(values.map((row) => assignableValues(facade, row)));
 		},
 		(captured) =>
 			facade.binding.run(async () => {
@@ -472,11 +480,11 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 				for (const attributes of captured) {
 					const stamped = applyTimestampsOnCreate(
 						facade.binding.table.columns,
-						await facade.dehydrateAttributes(attributes),
+						attributes,
 						facade.$timestamps,
 					);
 
-					rows.push(writePayload<R>(stamped, facade.$casts));
+					rows.push(writePayload<R>(await facade.dehydrateAttributes(stamped), facade.$casts));
 				}
 
 				const affected = await insertRows(facade.binding, rows);
