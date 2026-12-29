@@ -541,7 +541,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		);
 	});
 
-	test('browser sign-in redirects to the intended page or to the MFA challenge', async () => {
+	test('browser sign-in hands out a new CSRF token and redirects to the intended page or the MFA challenge', async () => {
 		const { email } = await createUser();
 
 		const mfa = generateTotpSecret();
@@ -567,6 +567,10 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 
 		expect(signed.response.headers.get('location')).toBe('/');
 		expect(signed.response.headers.getSetCookie().join('\n')).toContain('Max-Age=0');
+		// The browser gets a CSRF token of its own for the new session.
+		expect(signed.response.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^[^=;]*csrf[^=;]*=[^;]+/i),
+		);
 
 		const challenge = await run((ports) =>
 			flows.signInBrowser(ports, request(), { email: enrolled.email, password }),
@@ -622,15 +626,39 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			await run((ports) => flows.completeMfaChallenge(ports, pendingRequest(), '000000')),
 		).toEqual({ status: 'invalid-code' });
 
+		const code = generateTotp(mfa);
+
 		const completed = await run((ports) =>
-			flows.completeMfaChallenge(ports, pendingRequest(), ` ${generateTotp(mfa)} `),
+			flows.completeMfaChallenge(ports, pendingRequest(), ` ${code} `),
 		);
 
 		if (completed.status !== 'signed-in') {
 			throw new Error('Expected a completed challenge');
 		}
 
+		// The browser gets a session and is told to drop the pending proof.
+		expect(completed.response.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/_mfa_pending=;.*Max-Age=0/),
+		);
 		expect(completed.response.headers.getSetCookie().length).toBeGreaterThanOrEqual(3);
+
+		// The code of an accepted challenge does not complete the next one.
+		const second = await run((ports) =>
+			flows.signInBrowser(ports, request(), { email: enrolled.email, password }),
+		);
+
+		if (second.status !== 'challenge') {
+			throw new Error('Expected a second MFA challenge');
+		}
+
+		const secondPending = request('/login/mfa', {
+			method: 'POST',
+			headers: { cookie: cookieOf(second.response.headers.get('set-cookie') ?? '') },
+		});
+
+		await expect(
+			run((ports) => flows.completeMfaChallenge(ports, secondPending, code)),
+		).rejects.toMatchObject({ code: 'mfa_invalid' });
 
 		// The proof is bound to the account epoch: a changed account restarts the login.
 		await admin.unsafe('UPDATE users SET auth_version = auth_version + 1 WHERE id=$1', [
@@ -1476,6 +1504,9 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		try {
 			setSystemTime(new Date(Number(expiresAt) + 1));
 			expect((await browse(proposalCookie)).secret).not.toBe(first.secret);
+			// Nor one that would outlive a setup issued now.
+			setSystemTime(new Date(Number(expiresAt) - 600_001));
+			expect((await browse(proposalCookie)).secret).not.toBe(first.secret);
 		} finally {
 			setSystemTime();
 		}
@@ -1827,17 +1858,19 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			flows.signIn(ports, request(), { email: account.email, password }),
 		);
 
-		const issued = await run((ports) =>
-			flows.issueToken(ports, request(), {
-				email: account.email,
-				password,
-				tokenName: 'cli',
-				abilities: [],
-			}),
-		);
+		const issue = (tokenName: string) =>
+			run((ports) =>
+				flows.issueToken(ports, request(), {
+					email: account.email,
+					password,
+					tokenName,
+					abilities: [],
+				}),
+			);
 
 		expect(login.status).toBe('signed-in');
-		expect(issued.status).toBe('issued');
+		expect((await issue('cli')).status).toBe('issued');
+		expect((await issue('deploy')).status).toBe('issued');
 		expect(
 			await run((ports) =>
 				flows.manageCredentials(ports, request(), principal, { password: 'wrong' }),
@@ -1861,13 +1894,16 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 		expect(listed.tokens?.[0]?.token).toStartWith('token:');
 		const device = String(listed.devices?.[0]?.device).slice('device:'.length);
 
-		const tokenId = Number(String(listed.tokens?.[0]?.token).slice('token:'.length));
+		const cli = listed.tokens?.find(({ name }) => name === 'cli');
+
+		const tokenId = Number(String(cli?.token).slice('token:'.length));
 
 		const revoked = await run((ports) =>
 			flows.manageCredentials(ports, request(), principal, { password, device, tokenId }),
 		);
 
-		expect(revoked).toMatchObject({ status: 'managed', tokens: [] });
+		// The one named token is removed.
+		expect(revoked).toMatchObject({ status: 'managed', tokens: [{ name: 'deploy' }] });
 		expect(revoked.status === 'managed' && revoked.devices).toHaveLength(
 			(listed.devices?.length ?? 0) - 1,
 		);
@@ -1877,7 +1913,7 @@ describe.each([false, true])('account flows with encryptEmail %s', (encryptEmail
 			await run((ports) =>
 				tokenServices.workflows.manageCredentials(ports, request(), principal, { password }),
 			),
-		).toEqual({ status: 'managed', devices: undefined, tokens: [] });
+		).toMatchObject({ status: 'managed', devices: undefined, tokens: [{ name: 'deploy' }] });
 		expect(
 			await run((ports) =>
 				sessionServices.workflows.manageCredentials(ports, request(), principal, { password }),

@@ -106,6 +106,35 @@ for (const driver of ['array', 'redis'] as const) {
 				);
 			});
 
+			test(`flushing a tag keeps the value under a key that does not carry it (${where})`, async () => {
+				await usingStore((cache) =>
+					within(async () => {
+						await cache.set('dashboard', 'stored', null, ['projects']);
+						const loading = Promise.withResolvers<void>();
+
+						const release = Promise.withResolvers<string>();
+
+						// This read asks for a tag the stored value lacks, and is still loading.
+						const read = cache.getOrSetTagged(
+							'dashboard',
+							() => {
+								loading.resolve();
+
+								return release.promise;
+							},
+							['users'],
+						);
+
+						await loading.promise;
+						await cache.flushTags(['users']);
+						expect(await cache.get('dashboard')).toBe('stored');
+						release.resolve('loaded');
+						expect(await read).toBe('loaded');
+						expect(await cache.get('dashboard')).toBe('stored');
+					}),
+				);
+			});
+
 			test(`rewriting a key with a new tag each time never reaches the tag limit (${where})`, async () => {
 				await usingStore((cache) =>
 					within(async () => {

@@ -1,12 +1,11 @@
 /** The account page, the members page and `services.workspaces.members()`, through HTTP. */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { GitHubOAuthProvider } from '#core/auth/oauth/providers';
 import { defineModel, encrypted } from '#core/database/modelAuthoring';
 import { postgresUrlOptions } from '#core/database/postgresNative';
 
@@ -19,12 +18,10 @@ import { getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { defineRoutes, get, type ModuleServices } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import type { TestResponse } from '../../src/bootstrap/testing/response';
-import { enrol } from '../helpers/accountApplication';
+import { accountApplication, enrol } from '../helpers/accountApplication';
 import { userFields } from '../helpers/accountFlowFixture';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
 import { openAccount } from '../helpers/openAccount';
-import { testDatabase } from '../helpers/testDatabase';
 
 let services: ModuleServices;
 
@@ -55,6 +52,7 @@ const application = defineApplication({
 		encryptEmail: true,
 		registration: true,
 		passkeys: true,
+		github: true,
 		workspaceGrants: { owner: [], admin: [], member: [] },
 	}),
 	register: {
@@ -152,50 +150,28 @@ export default function Layout({ children, currentUser, flash, title }) {
 
 /** The application on disk and its database. */
 function fixture() {
-	const database = testDatabase('journey');
+	const directory = accountApplication('journey', {
+		rls: true,
+		environment: {
+			GITHUB_CLIENT_ID: 'journey-client',
+			GITHUB_CLIENT_SECRET: 'journey-client-secret',
+		},
+	});
 
-	const root = mkdtempSync(join(tmpdir(), 'strata-journey-'));
+	const { root } = directory;
 
 	return {
-		root,
-		environment: {
-			APP_ENV: 'test',
-			OTEL_SDK_DISABLED: 'true',
-			APP_NAME: '',
-			APP_KEY_PREFIX: '',
-			SESSION_SECRET: 'journey-session-secret-of-sufficient-length',
-			SIGNED_URL_SECRET: 'journey-signing-secret-of-sufficient-length',
-			TOKEN_HASH_PEPPER: 'journey-token-pepper-of-sufficient-length',
-			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-			...database.urls,
-		},
+		...directory,
 		async create() {
-			await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+			await directory.create();
 			await mkdir(join(root, 'resources/js/pages/auth'), { recursive: true });
 			await symlink(resolve(import.meta.dir, '../../node_modules'), join(root, 'node_modules'));
-			await writeFile(join(root, 'src/app.ts'), '');
 			await writeFile(join(root, 'resources/js/layout.tsx'), LAYOUT);
 			await mkdir(join(root, 'resources/js/pages/errors'), { recursive: true });
 			await writeFile(join(root, 'resources/js/pages/errors/error.tsx'), page({}));
 			for (const [page, contents] of Object.entries(PAGES)) {
 				await writeFile(join(root, `resources/js/pages/auth/${page}.tsx`), contents);
 			}
-
-			await writeFile(
-				join(root, 'src/db/migrations/0001_framework.ts'),
-				`import { createFrameworkSchemaMigration } from ${source('src/core/database/migrations/runner.ts')};
-export default createFrameworkSchemaMigration('0001_framework', { rls: true });`,
-			);
-			await writeFile(
-				join(root, 'src/db/migrations/0002_accounts.ts'),
-				`import { createAccountSchemaMigration } from ${source('src/bootstrap/auth/accountSchema.ts')};
-export default createAccountSchemaMigration('0002_accounts', { rls: true });`,
-			);
-			await database.create();
-		},
-		async drop() {
-			await database.drop();
-			await rm(root, { recursive: true, force: true });
 		},
 	};
 }
@@ -207,6 +183,8 @@ interface Shown {
 		readonly owner?: boolean;
 		readonly members?: readonly WorkspaceMember[];
 		readonly invitations?: readonly { readonly id: string }[];
+		readonly passwordless?: boolean;
+		readonly providers?: readonly { readonly href: string }[];
 		readonly moreMembers?: string | null;
 		readonly moreInvitations?: string | null;
 	};
@@ -526,6 +504,53 @@ describe('account and members pages', () => {
 		]);
 	});
 
+	test('an account without a password confirms by signing in with its provider again', async () => {
+		const { member } = await workspace();
+
+		const client = app.actingAs(member);
+
+		await app.run(async (db) => {
+			await openAccount(db, member.id);
+			await db.execute({
+				text: "UPDATE users SET password = '' WHERE id = $1",
+				params: [member.id],
+			});
+		});
+
+		(await client.get('/account/mfa')).assertRedirect(
+			'/confirm-password?redirect=%2Faccount%2Fmfa',
+		);
+
+		const asked = shown((await client.get('/confirm-password')).assertOk()).props;
+
+		expect(asked.passwordless).toBe(true);
+		expect(asked.providers?.map(({ href }) => href)).toEqual(['/auth/github']);
+
+		const exchange = spyOn(GitHubOAuthProvider.prototype, 'exchangeCode').mockResolvedValue({
+			providerUserId: '1',
+			email: member.email,
+			name: 'Mia Member',
+		});
+
+		try {
+			const started = await client.get('/auth/github');
+
+			started.assertStatus(302);
+
+			const location = new URL(started.headers.get('location') ?? '');
+
+			expect(location.origin).toBe('https://github.com');
+
+			const state = location.searchParams.get('state');
+
+			(await client.get(`/auth/github/callback?code=ok&state=${state}`)).assertStatus(302);
+		} finally {
+			exchange.mockRestore();
+		}
+
+		(await client.get('/account/mfa')).assertOk();
+	});
+
 	const removal = (password?: string) => ({ action: 'remove', id: 'device', password });
 
 	const fromTheApplication = () => ({
@@ -734,6 +759,55 @@ describe('account and members pages', () => {
 		(await app.actingAs(member).get('/api/v1/directory/beside'))
 			.assertOk()
 			.assertExactJson([2, 2, 2, 2, 2, 2]);
+	});
+
+	test('an invitation whose address cannot be read is listed without it and revoked by its id', async () => {
+		const { owner } = await workspace();
+
+		const other = await app.workspace('other');
+
+		const operations = new SQL({
+			...postgresUrlOptions(String(app.environment.TEST_OPERATIONS_DATABASE_URL)),
+			max: 1,
+		});
+
+		try {
+			const stored = async (workspaceId: number) => {
+				const [row] = await operations.unsafe<{ id: string }[]>(
+					`INSERT INTO workspace_invitations
+						(workspace_id, email, email_lookup, role, created_at, expires_at)
+						VALUES ($1, 'unreadable', 'unreadable', 'member', now(), now() + interval '1 day')
+						RETURNING id`,
+					[workspaceId],
+				);
+
+				return row?.id ?? '';
+			};
+
+			const own = await stored(1);
+
+			const theirs = await stored(other.id);
+
+			const client = app.actingAs(owner);
+
+			const listed = async () =>
+				(
+					(await client.get('/api/v1/workspace/invitations')).assertOk().json as {
+						invitations: { id: string; email: string | null }[];
+					}
+				).invitations;
+
+			expect(await listed()).toMatchObject([{ id: own, email: null }]);
+
+			const revoke = (invitationId: string) =>
+				client.post('/members', form({ action: 'revoke', invitationId }));
+
+			(await revoke(theirs)).assertNotFound();
+			(await revoke(own)).assertRedirect('/members');
+			expect(await listed()).toEqual([]);
+		} finally {
+			await operations.close();
+		}
 	});
 
 	test('an owner invites, changes, suspends, resumes and removes on the members page', async () => {

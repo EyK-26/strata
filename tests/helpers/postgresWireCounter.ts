@@ -66,7 +66,7 @@ function boundParameters(body: Buffer, offset: number): (string | null)[] {
 	return values;
 }
 
-/** A test that counts statements alone, not round trips, needs no `replyDelayMs`. */
+/** A test that counts statements alone, not round trips, sets `replyDelayMs` to 0. */
 export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = REPLY_DELAY_MS) {
 	const target = new URL(databaseUrl);
 
@@ -145,10 +145,17 @@ export function createPostgresWireCounter(databaseUrl: string, replyDelayMs = RE
 						data(_server, chunk) {
 							const reply = Buffer.from(chunk);
 
-							setTimeout(() => {
+							const forward = () => {
 								link.waiting = false;
 								client.write(reply);
-							}, replyDelayMs);
+							};
+
+							// A timer of 0 ms still takes a turn, and an application asks a thousand times.
+							if (replyDelayMs) {
+								setTimeout(forward, replyDelayMs);
+							} else {
+								forward();
+							}
 						},
 						// After the replies that are still held: the last one can say why.
 						close: () => void setTimeout(() => client.end(), replyDelayMs),

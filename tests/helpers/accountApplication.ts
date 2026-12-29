@@ -25,19 +25,20 @@ export function accountApplication(
 	{
 		rls,
 		environment = {},
-		migrations,
+		migrations = {},
+		root = mkdtempSync(join(tmpdir(), `strata-${label}-`)),
 	}: {
 		readonly rls: boolean;
 		readonly environment?: Readonly<Record<string, string>>;
 		/** The text of the migrations after those of the framework and the accounts, by name. */
-		readonly migrations: Readonly<Record<string, string>>;
+		readonly migrations?: Readonly<Record<string, string>>;
+		/** The application's directory, where pages must resolve from it; a new one by default. */
+		readonly root?: string;
 	},
 ) {
 	const database = testDatabase(label);
 
 	const wire = createPostgresWireCounter(database.urls.TEST_DATABASE_URL, 0);
-
-	const root = mkdtempSync(join(tmpdir(), `strata-${label}-`));
 
 	const urls = wire.through(database.urls);
 
@@ -51,6 +52,9 @@ export default createAccountSchemaMigration('0002_accounts', { rls: ${rls} });`,
 
 	return {
 		root,
+		/** The server's superuser login, for what a test reads past the application. */
+		server: database.server,
+		/** Counts the statements the application's logins send. */
 		wire,
 		environment: {
 			APP_ENV: 'test',

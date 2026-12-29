@@ -9,13 +9,10 @@ import {
 	beforeEach,
 	describe,
 	expect,
+	setSystemTime,
 	spyOn,
 	test,
 } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
@@ -23,6 +20,7 @@ import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '#core/contracts/serviceTokens';
 import { defineModel } from '#core/database/modelAuthoring';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { generateTotp } from '#core/security/totp';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
@@ -33,11 +31,9 @@ import {
 	useApplication,
 } from '../../src/bootstrap/testing';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { accountApplication } from '../helpers/accountApplication';
 import { userFields } from '../helpers/accountFlowFixture';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { inProcess } from '../helpers/openServer';
-import { createPostgresWireCounter } from '../helpers/postgresWireCounter';
-import { testDatabase } from '../helpers/testDatabase';
 
 const API = '/api/v1/auth';
 
@@ -48,67 +44,43 @@ const NEW_PASSWORD = 'Another-long-password-1';
 /** Attempts one address has before it is told to wait. */
 const ATTEMPTS = 3;
 
+/** The longest an API token lives here, and how long it lives unless asked for less. */
+const TOKEN_DAYS = 20;
+
 class User extends defineModel({ table: 'users', fields: userFields }) {
 	static $fillable = ['name'] as const;
 	static $timestamps = false;
 }
 
-const database = testDatabase('guarantees');
-
-const wire = createPostgresWireCounter(database.urls.TEST_DATABASE_URL, 0);
-
-/** Every login of the application goes through the counter: its tests ask for one server. */
-const counted = wire.through(database.urls);
-
-const root = mkdtempSync(join(tmpdir(), 'strata-guarantees-'));
-
-const source = (path: string) => JSON.stringify(resolve(import.meta.dir, '../..', path));
-
-beforeAll(async () => {
-	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
-	await writeFile(join(root, 'src/app.ts'), '');
-	await writeFile(
-		join(root, 'src/db/migrations/0001_framework.ts'),
-		`import { createFrameworkSchemaMigration } from ${source('src/core/database/migrations/runner.ts')};
-export default createFrameworkSchemaMigration('0001_framework', { rls: true });`,
-	);
-	await writeFile(
-		join(root, 'src/db/migrations/0002_accounts.ts'),
-		`import { createAccountSchemaMigration } from ${source('src/bootstrap/auth/accountSchema.ts')};
-export default createAccountSchemaMigration('0002_accounts', { rls: true });`,
-	);
-	await database.create();
+const directory = accountApplication('guarantees', {
+	rls: true,
+	environment: {
+		AUTH_BASIC_ENABLED: 'true',
+		LOGIN_RATE_LIMIT_PER_WINDOW: String(ATTEMPTS),
+		API_TOKEN_DEFAULT_EXPIRY_DAYS: String(TOKEN_DAYS),
+		TOKEN_HASH_PEPPER: PEPPER,
+	},
 });
 
+const { wire } = directory;
+
+beforeAll(directory.create);
+
 const app = useApplication({
-	root,
+	root: directory.root,
 	app: defineApplication({
 		name: 'guarantees',
 		workspaces: { subdomains: true },
 		auth: defineAuth({ model: User, guards: ['session', 'api'], registration: true }),
 	}),
-	environment: {
-		APP_ENV: 'test',
-		OTEL_SDK_DISABLED: 'true',
-		APP_NAME: '',
-		APP_KEY_PREFIX: '',
-		AUTH_BASIC_ENABLED: 'true',
-		LOGIN_RATE_LIMIT_PER_WINDOW: String(ATTEMPTS),
-		SESSION_SECRET: 'guarantees-session-secret-of-sufficient-length',
-		SIGNED_URL_SECRET: 'guarantees-signing-secret-of-sufficient-length',
-		TOKEN_HASH_PEPPER: PEPPER,
-		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		...counted,
-	},
+	environment: directory.environment,
 });
 
-afterAll(async () => {
-	wire.stop();
-	await database.drop();
-	await rm(root, { recursive: true, force: true });
-});
+afterAll(directory.drop);
 
 const verifyPassword = Bun.password.verify.bind(Bun.password);
+
+const hashPassword = Bun.password.hash.bind(Bun.password);
 
 const hash = spyOn(Bun.password, 'hash');
 
@@ -117,7 +89,7 @@ const verify = spyOn(Bun.password, 'verify');
 let admin: SQL;
 
 beforeEach(() => {
-	const target = new URL(database.server);
+	const target = new URL(directory.server);
 
 	target.pathname = new URL(app.environment.DATABASE_URL ?? '').pathname;
 	admin = new SQL({ ...postgresUrlOptions(target.href), max: 2 });
@@ -330,6 +302,25 @@ describe('a password is verified before the lock and counts for the account unde
 		});
 	}
 
+	test('a password reset hashes the new password before it locks the account', async () => {
+		const user = await app.user();
+
+		const link = await resetLink(user.email);
+
+		hash.mockClear();
+		hash.mockImplementationOnce(async (...input) => {
+			// Another connection writes the account's row while the new password is hashed.
+			await admin.begin(async (other) => {
+				await other.unsafe("SET LOCAL lock_timeout = '2s'");
+				await other.unsafe('UPDATE users SET name = name WHERE id = $1', [user.id]);
+			});
+
+			return hashPassword(...input);
+		});
+		(await visitor().post(link, { password: NEW_PASSWORD })).assertOk();
+		expect(hash).toHaveBeenCalledTimes(1);
+	});
+
 	test('an unknown address never signs in to the account whose row it locks', async () => {
 		const user = await app.user();
 
@@ -368,20 +359,46 @@ test('a registration whose link cannot be stored leaves nothing and can be repea
 	(await signIn('new@example.test', NEW_PASSWORD)).assertOk();
 });
 
-test('an API token lives no longer than the application allows', async () => {
+test('an API token lives as long as the application allows at most, and that long by default', async () => {
 	const { email, password } = await app.user();
 
-	const issue = (days: number) =>
-		visitor().post(`${API}/tokens`, { email, password, expires_in_days: days });
+	const issue = (days?: number) =>
+		visitor().post(`${API}/tokens`, {
+			email,
+			password,
+			...(days === undefined ? {} : { expires_in_days: days }),
+		});
 
-	(await issue(366)).assertStatus(422);
+	const lifetimes = () =>
+		admin.unsafe(
+			'SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days FROM api_tokens ORDER BY id',
+		);
+
+	(await issue(TOKEN_DAYS + 1)).assertStatus(422);
 	expect(await admin.unsafe('SELECT id FROM api_tokens')).toHaveLength(0);
-	(await issue(2)).assertOk();
-	expect(
-		await admin.unsafe(
-			'SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days FROM api_tokens',
-		),
-	).toEqual([{ days: 2 }]);
+	const issued = (await issue(2)).assertOk().json as { token: string };
+
+	const unasked = (await issue()).assertOk().json as { expires_at: string };
+
+	expect([...(await lifetimes())]).toEqual([{ days: 2 }, { days: TOKEN_DAYS }]);
+
+	const [stored] = await admin.unsafe<{ expires_at: Date }[]>(
+		'SELECT expires_at FROM api_tokens ORDER BY id DESC LIMIT 1',
+	);
+
+	expect(new Date(unasked.expires_at)).toEqual(new Date(stored?.expires_at ?? 0));
+
+	const me = () =>
+		visitor().get(`${API}/me`, { headers: { authorization: `Bearer ${issued.token}` } });
+
+	(await me()).assertOk();
+
+	try {
+		setSystemTime(new Date(Date.now() + 2 * 86_400_000 + 1000));
+		(await me()).assertUnauthorized();
+	} finally {
+		setSystemTime();
+	}
 });
 
 test('a Basic request is signed in with the whole proof alone', async () => {
@@ -447,6 +464,24 @@ describe('a proof is good once', () => {
 		});
 	}
 
+	test('the second factor that regenerated the recovery codes', async () => {
+		const user = await app.user({ mfa: true });
+
+		const code = user.code();
+
+		const client = app.actingAs(user);
+
+		(await client.post(`${API}/confirm-password`, { password: user.password })).assertOk();
+		(
+			await client.post(`${API}/mfa/management`, {
+				action: 'regenerate',
+				password: user.password,
+				code,
+			})
+		).assertOk();
+		expect((await signIn(user.email, user.password, code)).status).toBe(422);
+	});
+
 	test('a password reset link', async () => {
 		const user = await app.user();
 
@@ -467,6 +502,17 @@ describe('a proof is good once', () => {
 				status === 200 ? 200 : 422,
 			);
 		}
+	});
+
+	test('a mailed link that a newer one replaced', async () => {
+		const user = await app.user();
+
+		const first = await resetLink(user.email);
+
+		const second = await resetLink(user.email);
+
+		(await visitor().post(first, { password: NEW_PASSWORD })).assertStatus(403);
+		(await visitor().post(second, { password: NEW_PASSWORD })).assertOk();
 	});
 
 	test('a password reset link whose write failed stays good', async () => {
@@ -538,6 +584,75 @@ describe('a credential ends with the state of its account', () => {
 		(await me(other)).assertOk();
 	});
 
+	test('a mailed link does nothing for a suspended account', async () => {
+		const user = await app.user();
+
+		const link = await resetLink(user.email);
+
+		await admin.unsafe('UPDATE users SET is_active = false WHERE id = $1', [user.id]);
+		(await visitor().post(link, { password: NEW_PASSWORD })).assertForbidden();
+		await admin.unsafe('UPDATE users SET is_active = true WHERE id = $1', [user.id]);
+		(await signIn(user.email, user.password)).assertOk();
+	});
+
+	test('a suspended member and an owner without a verified address are issued no token with abilities', async () => {
+		const owner = () => app.user({ role: 'owner', mfa: true });
+
+		const [active, suspended, unverified] = [await owner(), await owner(), await owner()];
+
+		const issue = (user: TestUser) =>
+			visitor().post(`${API}/tokens`, {
+				email: user.email,
+				password: user.password,
+				mfa_code: user.code(),
+				abilities: ['workspace:manage'],
+			});
+
+		await admin.unsafe("UPDATE workspace_memberships SET status = 'suspended' WHERE user_id = $1", [
+			suspended.id,
+		]);
+		await admin.unsafe('UPDATE users SET email_verified_at = NULL WHERE id = $1', [unverified.id]);
+		(await issue(suspended)).assertForbidden();
+		// Without a verified address an owner has the abilities of a member.
+		(await issue(unverified)).assertStatus(422);
+		expect(await admin.unsafe('SELECT id FROM api_tokens')).toHaveLength(0);
+		(await issue(active)).assertOk();
+	});
+
+	test('an authenticator setup begun before a password change enrols nothing', async () => {
+		const user = await app.user();
+
+		const confirmed = async (password: string) => {
+			const client = app.actingAs(user);
+
+			(await client.post(`${API}/confirm-password`, { password })).assertOk();
+
+			return client;
+		};
+
+		const begin = async (client: TestCalls) =>
+			(await client.get(`${API}/mfa`)).assertOk().json as { secret: string; setupToken: string };
+
+		const enrol = (client: TestCalls, { secret, setupToken }: Awaited<ReturnType<typeof begin>>) =>
+			client.post(`${API}/mfa`, { setupToken, code: generateTotp(secret) });
+
+		const earlier = await confirmed(user.password);
+
+		const stale = await begin(earlier);
+
+		(
+			await earlier.patch(`${API}/password`, {
+				current_password: user.password,
+				password: NEW_PASSWORD,
+			})
+		).assertOk();
+
+		const later = await confirmed(NEW_PASSWORD);
+
+		(await enrol(later, stale)).assertStatus(422);
+		(await enrol(later, await begin(later))).assertOk();
+	});
+
 	test('a session of an earlier epoch is refused, and every credential of an inactive account', async () => {
 		const { user, clients } = await credentials();
 
@@ -593,6 +708,10 @@ describe('a credential ends with the state of its account', () => {
 			clients: [session, other, token],
 		} = await credentials();
 
+		const otherToken = app.actingAs(user, { abilities: [] });
+
+		(await me(otherToken)).assertOk();
+
 		/** How many cookies the browser is told to replace. */
 		const signOut = async (client: TestCalls) => {
 			const answer = await client.post(`${API}/logout`);
@@ -604,6 +723,7 @@ describe('a credential ends with the state of its account', () => {
 
 		expect(await signOut(token)).toBe(0);
 		expect((await me(token)).status).toBe(401);
+		expect((await me(otherToken)).status).toBe(200);
 		expect((await me(session)).status).toBe(200);
 		expect(await signOut(session)).toBe(2);
 		expect((await me(session)).status).toBe(401);

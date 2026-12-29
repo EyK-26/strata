@@ -1,8 +1,6 @@
 /** Account mails of an application whose front end is its own: `links` in `defineAuth`. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineModel } from '#core/database/modelAuthoring';
@@ -11,9 +9,8 @@ import { composeApplication } from '../../src/bootstrap/application/compose';
 import { defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { useApplication } from '../../src/bootstrap/testing';
+import { accountApplication } from '../helpers/accountApplication';
 import { userFields } from '../helpers/accountFlowFixture';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { testDatabase } from '../helpers/testDatabase';
 
 class User extends defineModel({ table: 'users', fields: userFields }) {
 	static $fillable = ['name', 'email', 'password'] as const;
@@ -38,46 +35,21 @@ const application = accounts({
 	invitation: 'https://front.test/join',
 });
 
-const source = (path: string) => JSON.stringify(resolve(import.meta.dir, '../..', path));
+const directory = accountApplication('links', { rls: true });
 
-const database = testDatabase('links');
+const { root } = directory;
 
-const root = mkdtempSync(join(tmpdir(), 'strata-links-'));
-
-const environment = {
-	APP_ENV: 'test',
-	OTEL_SDK_DISABLED: 'true',
-	SESSION_SECRET: 'links-session-secret-of-sufficient-length',
-	SIGNED_URL_SECRET: 'links-signing-secret-of-sufficient-length',
-	TOKEN_HASH_PEPPER: 'links-token-pepper-of-sufficient-length',
-	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-	...database.urls,
-};
+const environment: Readonly<Record<string, string>> = directory.environment;
 
 beforeAll(async () => {
-	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+	await directory.create();
 	await symlink(resolve(import.meta.dir, '../../node_modules'), join(root, 'node_modules'));
-	await writeFile(join(root, 'src/app.ts'), '');
-	await writeFile(
-		join(root, 'src/db/migrations/0001_framework.ts'),
-		`import { createFrameworkSchemaMigration } from ${source('src/core/database/migrations/runner.ts')};
-export default createFrameworkSchemaMigration('0001_framework', { rls: true });`,
-	);
-	await writeFile(
-		join(root, 'src/db/migrations/0002_accounts.ts'),
-		`import { createAccountSchemaMigration } from ${source('src/bootstrap/auth/accountSchema.ts')};
-export default createAccountSchemaMigration('0002_accounts', { rls: true });`,
-	);
-	await database.create();
 });
 
 describe('account mails with a front end of their own', () => {
 	const app = useApplication({ app: application, root, environment });
 
-	afterAll(async () => {
-		await database.drop();
-		await rm(root, { recursive: true, force: true });
-	});
+	afterAll(directory.drop);
 
 	/** The one link of the latest mail to `address`, once delivery after the response is done. */
 	async function mailed(address: string): Promise<URL> {
@@ -178,8 +150,8 @@ describe('account mails with a front end of their own', () => {
 				composeApplication(accounts(links), { root }).boot({
 					environment: {
 						...environment,
-						DATABASE_URL: database.urls.TEST_DATABASE_URL,
-						OPERATIONS_DATABASE_URL: database.urls.TEST_OPERATIONS_DATABASE_URL,
+						DATABASE_URL: environment.TEST_DATABASE_URL,
+						OPERATIONS_DATABASE_URL: environment.TEST_OPERATIONS_DATABASE_URL,
 					},
 					mode: 'command',
 					migrate: false,

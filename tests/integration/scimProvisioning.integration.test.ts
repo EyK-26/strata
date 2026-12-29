@@ -397,7 +397,7 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			);
 
 			for (const filter of [
-				'userName eq "northuser"',
+				'userName eq "NORTHUSER"',
 				'emails.value eq "AVERY@example.test"',
 				'externalId eq "north-id"',
 				`id eq "${user.id}"`,
@@ -586,14 +586,13 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			).toEqual(replacement);
 
 			for (const active of [false, true]) {
-				const toggled = await scimJson(
-					await request('PATCH', path, {
-						body: patch({ op: 'replace', path: 'active', value: active }),
-					}),
-					200,
-				);
+				const toggle = () =>
+					request('PATCH', path, { body: patch({ op: 'replace', path: 'active', value: active }) });
 
-				expect(toggled.active).toBe(active);
+				// A change repeated at once is one change: one session revocation and one event.
+				for (const response of await Promise.all([toggle(), toggle()])) {
+					expect((await scimJson(response, 200)).active).toBe(active);
+				}
 			}
 
 			const removed = await request('DELETE', path, { headers: { 'if-match': '*' } });
@@ -628,6 +627,57 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 				event('account-reactivation'),
 				event('account-deletion'),
 			]);
+		}));
+
+	test('a listing is paged in one order and refuses a page that is not a whole number', () =>
+		withScim(true, encryptEmail, async ({ request }) => {
+			for (const name of ['first', 'second', 'third']) {
+				await scimUser(
+					await request('POST', '/Users', {
+						body: profile({ userName: `${name}@example.test` }),
+					}),
+					201,
+				);
+			}
+
+			const page = async (query: string) => {
+				const body = await scimJson(await request('GET', `/Users?${query}`), 200);
+
+				const resources = body.Resources as { id: string }[];
+
+				return { startIndex: body.startIndex, ids: resources.map(({ id }) => id) };
+			};
+
+			const all = (await page('')).ids;
+
+			expect(all).toEqual(all.toSorted());
+			expect(await page('startIndex=2&count=1')).toEqual({ startIndex: 2, ids: [all[1] ?? ''] });
+			expect(await page('startIndex=0&count=-1')).toEqual({ startIndex: 1, ids: [] });
+
+			for (const query of ['startIndex=abc', 'count=2.5', 'startIndex=99999999999999999999']) {
+				await scimError(
+					await request('GET', `/Users?${query}`),
+					400,
+					'startIndex and count must be integers.',
+					'invalidValue',
+				);
+			}
+		}));
+
+	test('a user that a directory creates inactive stays inactive and holds nothing', () =>
+		withScim(false, encryptEmail, async ({ admin, request }) => {
+			const created = await request('POST', '/Users', {
+				body: profile({ userName: 'inactive@example.test', active: false }),
+			});
+
+			const user = await scimUser(created, 201);
+
+			expect(user.active).toBe(false);
+			expect(created.headers.getSetCookie()).toEqual([]);
+			expect((await scimJson(await request('GET', `/Users/${user.id}`), 200)).active).toBe(false);
+			expect([
+				...(await admin.unsafe('SELECT is_active, auth_version, password FROM users')),
+			]).toEqual([{ is_active: false, auth_version: 0, password: '' }]);
 		}));
 
 	test('SCIM without RLS rolls back failed lifecycle writes and reports an unavailable directory', () =>
@@ -692,10 +742,19 @@ describe.each([false, true])('with encryptEmail %s', (encryptEmail) => {
 			expect([...(await admin.unsafe('SELECT id FROM sessions'))]).toEqual([]);
 			expect([...(await admin.unsafe('SELECT id FROM api_tokens'))]).toEqual([]);
 			expect([...(await admin.unsafe('SELECT id FROM auth_one_time_tokens'))]).toEqual([]);
+			// A deletion is reported once it has committed: one whose commit fails is not.
+			await admin.unsafe(`CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql
+				AS $$ BEGIN RAISE EXCEPTION 'The commit is refused.'; END $$`);
+			await admin.unsafe(`CREATE CONSTRAINT TRIGGER refuse_commit AFTER UPDATE ON auth_scim_profiles
+				DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()`);
+			await scimError(await request('DELETE', path), 500, 'Provisioning failed.');
+			await admin.unsafe('DROP FUNCTION refuse_commit() CASCADE');
+			expect((await request('GET', path)).status).toBe(200);
 			expect(events).toEqual([
 				event('provisioning'),
 				event('provisioning', 'unavailable'),
 				event('account-email-change'),
+				event('provisioning', 'unavailable'),
 			]);
 		}));
 });

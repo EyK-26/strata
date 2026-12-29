@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineApplication } from '../../src/bootstrap/application/definition';
@@ -12,10 +12,9 @@ import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { type Context, defineRoutes, get, post, redirect, view } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import type { TestResponse } from '../../src/bootstrap/testing/response';
+import { accountApplication } from '../helpers/accountApplication';
 import { User } from '../helpers/accountFlowFixture';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { expectMarked, markedLanguage } from '../helpers/markedLanguage';
-import { testDatabase } from '../helpers/testDatabase';
 
 // Inside the repository, where pages resolve React and the framework as an application's do.
 const temporary = join(import.meta.dir, '../.tmp');
@@ -37,15 +36,8 @@ export default function Page() {
 `;
 
 const FILES: Readonly<Record<string, string>> = {
-	'src/app.ts': '',
 	'src/lang/de.ts': `import { markedLanguage } from ${source('tests/helpers/markedLanguage.ts')};
 export default { ...markedLanguage.messages, '${OWN_TEXT}': '[[${OWN_TEXT}]]' };
-`,
-	'src/db/migrations/0001_framework.ts': `import { createFrameworkSchemaMigration } from ${source('src/core/database/migrations/runner.ts')};
-export default createFrameworkSchemaMigration('0001_framework');
-`,
-	'src/db/migrations/0002_accounts.ts': `import { createAccountSchemaMigration } from ${source('src/bootstrap/auth/accountSchema.ts')};
-export default createAccountSchemaMigration('0002_accounts');
 `,
 	'resources/js/layout.tsx': `import { useLanguage } from '@getstrata/framework/react';
 import type { ReactNode } from 'react';
@@ -115,19 +107,7 @@ const application = defineApplication({
 	},
 });
 
-const database = testDatabase('visit');
-
-const environment = {
-	APP_ENV: 'test',
-	OTEL_SDK_DISABLED: 'true',
-	APP_NAME: '',
-	APP_KEY_PREFIX: '',
-	SESSION_SECRET: 'visit-session-secret-of-sufficient-length',
-	SIGNED_URL_SECRET: 'visit-signing-secret-of-sufficient-length',
-	TOKEN_HASH_PEPPER: 'visit-token-pepper-of-sufficient-length',
-	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-	...database.urls,
-};
+const directory = accountApplication('visit', { rls: false, root });
 
 const GERMAN = { headers: { 'accept-language': 'de-AT' } };
 
@@ -158,16 +138,13 @@ beforeAll(async () => {
 		await writeFile(join(root, path), contents);
 	}
 
-	await database.create();
+	await directory.create();
 });
 
-afterAll(async () => {
-	await database.drop();
-	await rm(root, { recursive: true, force: true });
-});
+afterAll(directory.drop);
 
 describe('a German visitor', () => {
-	const app = useApplication({ app: application, root, environment });
+	const app = useApplication({ app: application, root, environment: directory.environment });
 
 	/** A mail may leave after its response; the test's timeout bounds the wait. */
 	async function mailTo(address: string, subject: string) {

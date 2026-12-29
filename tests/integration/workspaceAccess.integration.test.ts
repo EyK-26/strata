@@ -2,9 +2,9 @@
  * Under row-level security a signed-in identity reaches a workspace's routes only as its member,
  * whatever it signed in with and whether or not `workspaceGrants` adds abilities.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
@@ -12,6 +12,7 @@ import { SQL } from 'bun';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { currentAuthUser } from '#core/auth/authContext';
 import { hashPassword } from '#core/auth/password';
+import { Mailer } from '#core/mail/mailer';
 import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application';
@@ -24,11 +25,10 @@ import {
 	useApplication,
 } from '../../src/bootstrap/testing';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { accountApplication, source } from '../helpers/accountApplication';
 import { User } from '../helpers/accountFlowFixture';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
-import { testDatabase } from '../helpers/testDatabase';
 
 class WorkspaceController {
 	constructor(private readonly services: ModuleServices) {}
@@ -97,21 +97,7 @@ function definition(
 	});
 }
 
-const database = testDatabase('access');
-
-const { server } = database;
-
 const password = `Access-${crypto.randomUUID()}`;
-
-const environment = {
-	APP_ENV: 'test',
-	OTEL_SDK_DISABLED: 'true',
-	SESSION_SECRET: 's'.repeat(48),
-	TOKEN_HASH_PEPPER: 'p'.repeat(48),
-	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-	AUTH_BASIC_ENABLED: 'true',
-	...database.urls,
-};
 
 const PROPS_PAGE =
 	'export default function Page(props) { return <main>{JSON.stringify(props)}</main>; }\n';
@@ -123,6 +109,18 @@ const root = await pageRoot({
 	'pages/auth/register.tsx': PROPS_PAGE,
 	'pages/auth/verify-email.tsx': PROPS_PAGE,
 });
+
+const directory = accountApplication('access', {
+	rls: true,
+	root,
+	environment: { AUTH_BASIC_ENABLED: 'true' },
+	migrations: {
+		'0003_webhooks_schema': `import { createWebhooksSchemaMigration } from ${source('bootstrap/integrations/schema.ts')};
+export default createWebhooksSchemaMigration('0003_webhooks_schema', { rls: true });`,
+	},
+});
+
+const { environment, server } = directory;
 
 /** As the server's superuser, in the database the application under test runs on. */
 async function administer<Row>(app: TestHarness, statement: string, params: unknown[] = []) {
@@ -188,34 +186,11 @@ async function whileHeld(
 }
 
 beforeAll(async () => {
-	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
-	await writeFile(join(root, 'src/app.ts'), '');
+	await directory.create();
 	await writeSourceTsconfig(join(root, 'tsconfig.json'));
-	await writeFile(
-		join(root, 'src/db/migrations/0001_framework.ts'),
-		`import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
-export default createFrameworkSchemaMigration('0001_framework', { rls: true });
-`,
-	);
-	await writeFile(
-		join(root, 'src/db/migrations/0002_account_schema.ts'),
-		`import { createAccountSchemaMigration } from '#bootstrap/auth/accountSchema';
-export default createAccountSchemaMigration('0002_account_schema', { rls: true });
-`,
-	);
-	await writeFile(
-		join(root, 'src/db/migrations/0003_webhooks_schema.ts'),
-		`import { createWebhooksSchemaMigration } from '#bootstrap/integrations/schema';
-export default createWebhooksSchemaMigration('0003_webhooks_schema', { rls: true });
-`,
-	);
-	await database.create();
 });
 
-afterAll(async () => {
-	await database.drop();
-	await rm(root, { recursive: true, force: true });
-});
+afterAll(directory.drop);
 
 const STATES = ['member', 'admin', 'outsider', 'suspended'] as const;
 
@@ -567,11 +542,8 @@ describe.each([
 		(await workspace.change({ action: 'revoke', email })).assertNotFound();
 		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertNotFound();
 
-		const sent = app.mail.sent().length;
-
-		// Inviting again mails nothing yet; the first link grants what the invitation now says.
+		// The first link grants what the invitation now says.
 		(await workspace.change({ action: 'invite', email, role: 'admin' })).assertStatus(202);
-		expect(app.mail.sent()).toHaveLength(sent);
 
 		(await app.post(sameQuery(link, '/api/v1/auth/register'), account)).assertStatus(201);
 
@@ -581,6 +553,50 @@ describe.each([
 			verified: true,
 		});
 		(await app.post(`${workspace.base}/api/v1/auth/login`, { email, password })).assertOk();
+	});
+
+	test('lets an invitation be accepted for seven days', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		await workspace.invite('week@example.test');
+
+		expect(
+			await administer(
+				app,
+				'SELECT round(extract(epoch FROM expires_at - now()) / 3600)::int AS hours FROM workspace_invitations',
+			),
+		).toEqual([{ hours: 7 * 24 }]);
+	});
+
+	test('keeps an ended invitation through its mail window, then deletes it', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const email = 'ended@example.test';
+
+		const change = (action: string) => workspace.change({ action, email });
+
+		const listed = async () => {
+			(await workspace.owner.get(`${workspace.base}/api/v1/workspace/invitations`)).assertOk();
+
+			return await administer(app, 'SELECT email FROM workspace_invitations');
+		};
+
+		await workspace.invite(email);
+		(await change('revoke')).assertOk();
+
+		const sent = app.mail.sent().length;
+
+		// Inviting again within the window mails nothing.
+		(await change('invite')).assertStatus(202);
+		expect(app.mail.sent()).toHaveLength(sent);
+		(await change('revoke')).assertOk();
+		expect(await listed()).toEqual([{ email }]);
+
+		await administer(
+			app,
+			"UPDATE workspace_invitations SET mailed_at = now() - interval '2 hours'",
+		);
+		expect(await listed()).toEqual([]);
 	});
 
 	test('lets an administrator invite again what an owner revoked', async () => {
@@ -805,12 +821,10 @@ describe.each([
 		);
 
 		// No policy shows an invitation to a connection that names no account, address or link.
-		const applicationUrl = new URL(database.urls.TEST_DATABASE_URL);
-
-		applicationUrl.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+		const applicationUrl = String(app.environment.TEST_DATABASE_URL);
 
 		const reader = new SQL({
-			...postgresUrlOptions(applicationUrl.href),
+			...postgresUrlOptions(applicationUrl),
 			max: 1,
 		});
 
@@ -837,7 +851,7 @@ describe.each([
 		// The invited account reads its invitation and can end it, on no terms but its own.
 		const invitee = await app.user({ email: 'elsewhere@example.test', workspace: workspace.id });
 
-		const asInvitee = new SQL({ ...postgresUrlOptions(applicationUrl.href), max: 1 });
+		const asInvitee = new SQL({ ...postgresUrlOptions(applicationUrl), max: 1 });
 
 		const act = (identifier: string, ...statements: string[]) =>
 			asInvitee.begin(async (tx) => {
@@ -1000,6 +1014,143 @@ describe.each([
 		expect(given(await verified.get(dead)).state).toBe('invited');
 		(await verified.post(dead, form())).assertRedirect('/');
 		expect((await workspace.role('next@example.test'))?.status).toBe('active');
+	});
+});
+
+describe('the mail of invitations', () => {
+	const app = useApplication({
+		app: definition(undefined, { subdomains: true }),
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	/** Moves every mail an invitation sent into the past. */
+	const later = (minutes: number) =>
+		administer(
+			app,
+			`UPDATE workspace_invitations SET mailed_at = mailed_at - interval '${minutes} minutes'`,
+		);
+
+	test('an address is mailed again five minutes after a refused delivery and an hour after an accepted one', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const invite = async () => {
+			const answer = await workspace.change({ action: 'invite', email: 'guest@example.test' });
+
+			answer.assertStatus(202);
+		};
+
+		const sent = app.mail.sent().length;
+
+		const refused = spyOn(Mailer.prototype, 'send').mockRejectedValueOnce(
+			new Error('The mail server refused the message.'),
+		);
+
+		try {
+			await invite();
+			await invite();
+			expect(refused).toHaveBeenCalledTimes(1);
+			await later(6);
+			await invite();
+			expect(app.mail.sent()).toHaveLength(sent + 1);
+			await later(6);
+			await invite();
+			expect(app.mail.sent()).toHaveLength(sent + 1);
+			await later(55);
+			await invite();
+			expect(app.mail.sent()).toHaveLength(sent + 2);
+		} finally {
+			refused.mockRestore();
+		}
+	});
+
+	test('a workspace mails at most fifty addresses within an hour', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		await administer(
+			app,
+			`INSERT INTO workspace_invitations
+				(workspace_id, email_lookup, email, role, created_at, expires_at, mailed_at)
+				SELECT $1, 'sent ' || i, 'sent ' || i, 'member', now(), now() + interval '1 day', now()
+				FROM generate_series(1, 49) i`,
+			[workspace.id],
+		);
+
+		const invite = (email: string) => workspace.change({ action: 'invite', email });
+
+		(await invite('fiftieth@example.test')).assertStatus(202);
+		(await invite('one-more@example.test')).assertStatus(429);
+		// An address that is within its window sends nothing, so it is not counted again.
+		(await invite('fiftieth@example.test')).assertStatus(202);
+		await later(61);
+		(await invite('one-more@example.test')).assertStatus(202);
+	});
+});
+
+describe('what an earlier invitation and a role allow', () => {
+	const app = useApplication({
+		app: definition(undefined, { subdomains: true }),
+		root,
+		environment: { ...environment, APP_URL: 'http://test.local' },
+	});
+
+	test('what an owner granted an administrator stays out of the reach of another', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const administrator = async () =>
+			app.user({ workspace: workspace.id, role: 'admin', mfa: true });
+
+		const other = await administrator();
+
+		const client = app.actingAs(await administrator());
+
+		const change = (command: Record<string, unknown>) =>
+			client.post(`${workspace.base}/api/v1/workspace/memberships`, command);
+
+		await workspace.invite('next-admin@example.test', 'admin');
+
+		(await change({ action: 'revoke', email: 'next-admin@example.test' })).assertNotFound();
+		(await change({ action: 'remove', userId: other.id })).assertNotFound();
+		expect(await workspace.role(other.email)).toMatchObject({ role: 'admin', status: 'active' });
+		(await workspace.change({ action: 'revoke', email: 'next-admin@example.test' })).assertOk();
+		(await workspace.change({ action: 'remove', userId: other.id })).assertOk();
+	});
+
+	test('open registration gives no membership of the workspace it was made on', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		(
+			await app.post(`${workspace.base}/api/v1/auth/register`, {
+				name: 'Public',
+				email: 'public@example.test',
+				password,
+			})
+		).assertStatus(201);
+		expect(await workspace.role('public@example.test')).toMatchObject({ role: null });
+	});
+
+	test('a removed or suspended member does not come back through an earlier invitation', async () => {
+		const workspace = await workspaceOf(app, 'acme');
+
+		const member = await app.user({ workspace: workspace.id });
+
+		const invite = () => workspace.change({ action: 'invite', email: member.email });
+
+		const accept = () =>
+			app.actingAs(member).post(`${workspace.base}/api/v1/auth/workspace-invitation`, {});
+
+		// Recorded while the account still belonged.
+		(await invite()).assertStatus(202);
+		(await workspace.change({ action: 'remove', userId: member.id })).assertOk();
+		(await accept()).assertNotFound();
+		expect((await workspace.role(member.email))?.role).toBeNull();
+
+		(await invite()).assertStatus(202);
+		(await accept()).assertOk();
+		(await workspace.change({ action: 'suspend', userId: member.id })).assertOk();
+		(await invite()).assertStatus(202);
+		(await accept()).assertNotFound();
+		expect(await workspace.role(member.email)).toMatchObject({ status: 'suspended' });
 	});
 });
 

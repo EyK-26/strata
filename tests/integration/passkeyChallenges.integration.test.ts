@@ -13,7 +13,7 @@ const config = { appName: 'Example', appUrl: 'https://example.test', tokenPepper
 const answer = (challenge: string) =>
 	Buffer.from(JSON.stringify({ challenge })).toString('base64url');
 
-test('several challenges stay open, and an assertion spends its own alone, in its own workspace', async () => {
+test('several challenges stay open, and an assertion spends its own alone, for its own account, workspace and purpose', async () => {
 	const isolated = await createIsolatedPostgres('passkey_challenges');
 
 	const sql = new SQL(postgresUrlOptions(isolated.url));
@@ -21,7 +21,7 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 	try {
 		await createAccountSchemaMigration('0001_account_schema', { rls: false }).up(sql);
 		await sql.unsafe(
-			"INSERT INTO users (id,name,email,email_lookup,password) VALUES (1,'One','one@test','one@test','x')",
+			"INSERT INTO users (id,name,email,email_lookup,password) VALUES (1,'One','one@test','one@test','x'),(2,'Two','two@test','two@test','x')",
 		);
 
 		const database = {
@@ -31,7 +31,7 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 
 		const verified: string[] = [];
 
-		const inWorkspace = (workspaceId: number) =>
+		const account = ({ id = 1, epoch = 1, workspace = 1 } = {}) =>
 			passkeyAccount(
 				{
 					...protocol,
@@ -43,12 +43,12 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 				},
 				config,
 				database,
-				{ id: 1, email: 'one@test', auth_version: 1 },
-				workspaceId,
+				{ id, email: 'account@test', auth_version: epoch },
+				workspace,
 				config.appUrl,
 			);
 
-		const keys = inWorkspace(1);
+		const keys = account();
 
 		const owner = await keys.begin('session');
 
@@ -57,7 +57,7 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 
 		await passkeySignInOptions(protocol, config, database, null, 'session', 1);
 		await sql.unsafe(
-			"INSERT INTO auth_passkeys (id,user_id,name,public_key,counter,device_type,backed_up) VALUES ('key',1,'Laptop','AA',0,'singleDevice',false)",
+			"INSERT INTO auth_passkeys (id,user_id,name,public_key,counter,device_type,backed_up) VALUES ('key',1,'Laptop','AA',0,'singleDevice',false),('other',2,'Phone','AA',0,'singleDevice',false)",
 		);
 
 		const open = async () =>
@@ -69,10 +69,15 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 
 		expect(await open()).toEqual([1, 1, null]);
 
-		const assert = (challenge: string, account = keys) =>
-			account.authenticate('session', {
-				id: 'key',
-				rawId: 'key',
+		const assert = (
+			challenge: string,
+			signer = keys,
+			purpose: 'session' | 'token' = 'session',
+			{ key = 'key', owner = 1 } = {},
+		) =>
+			signer.authenticate(purpose, {
+				id: key,
+				rawId: key,
 				type: 'public-key',
 				clientExtensionResults: {},
 				response: {
@@ -80,13 +85,18 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 					authenticatorData: 'AA',
 					signature: 'AA',
 					userHandle: new Bun.CryptoHasher('sha256', config.tokenPepper)
-						.update('passkey:1')
+						.update(`passkey:${owner}`)
 						.digest('base64url'),
 				},
 			});
 
-		// In another workspace the same account's answer leaves the challenge open.
-		expect(await assert(owner.challenge, inWorkspace(2))).toBe(false);
+		const second = { key: 'other', owner: 2 };
+
+		// Another workspace, purpose or account, or a later epoch of the account, leaves it open.
+		expect(await assert(owner.challenge, account({ workspace: 2 }))).toBe(false);
+		expect(await assert(owner.challenge, keys, 'token')).toBe(false);
+		expect(await assert(owner.challenge, account({ id: 2 }), 'session', second)).toBe(false);
+		expect(await assert(owner.challenge, account({ epoch: 2 }))).toBe(false);
 		expect(verified).toEqual([]);
 		expect(await open()).toEqual([1, 1, null]);
 
@@ -97,6 +107,15 @@ test('several challenges stay open, and an assertion spends its own alone, in it
 		await assert(other.challenge);
 		expect(verified).toEqual([owner.challenge, other.challenge]);
 		expect(await open()).toEqual([null]);
+
+		// The passkey and the handle of another account sign nobody in to this one.
+		for (const theirs of [{ key: 'other' }, { owner: 2 }]) {
+			const { challenge } = await keys.begin('session');
+
+			expect(await assert(challenge, keys, 'session', theirs)).toBe(false);
+		}
+
+		expect(verified).toHaveLength(2);
 	} finally {
 		await sql.close();
 		await isolated.drop();
