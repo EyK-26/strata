@@ -120,11 +120,11 @@ test('copies and deeply freezes inventory without freezing caller-owned metadata
 	expect(Object.isFrozen(plan.routes['/items'])).toBe(true);
 });
 
-test('rejects executable and cyclic metadata', () => {
+test('rejects metadata that is no plain JSON', () => {
 	const cycle: Record<string, unknown> = {};
 
 	cycle.self = cycle;
-	for (const schema of [{ default: () => {} }, cycle]) {
+	for (const schema of [{ default: () => {} }, cycle, new Date()]) {
 		expect(() =>
 			compile([
 				{
